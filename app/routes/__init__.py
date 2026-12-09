@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify
 from app.routes.auth import auth_bp
 from app.routes.main import listings_bp
 from app.routes.reports import reports_bp
+from app.routes.voice import voice_bp
 
 # Merkez API Blueprint'i
 api_bp = Blueprint('api', __name__)
@@ -10,6 +11,7 @@ api_bp = Blueprint('api', __name__)
 api_bp.register_blueprint(auth_bp)
 api_bp.register_blueprint(listings_bp)
 api_bp.register_blueprint(reports_bp)
+api_bp.register_blueprint(voice_bp)
 
 
 @api_bp.route('/health')

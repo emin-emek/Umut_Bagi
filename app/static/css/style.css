@@ -1192,3 +1192,40 @@ body.high-contrast .card-description {
     box-shadow: 0 4px 15px rgba(255, 140, 0, 0.5);
     animation: pulse 2s infinite alternate; 
 }
+
+/* =========================================
+   SESLİ ASİSTAN (Erişilebilir AI) TASARIMI
+   ========================================= */
+.voice-mic-btn {
+    position: relative;
+}
+
+.voice-mic-btn.listening {
+    background-color: #dc2626 !important;
+    animation: voicePulse 1.3s ease-out infinite;
+}
+
+@keyframes voicePulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55);
+    }
+    70% {
+        box-shadow: 0 0 0 22px rgba(220, 38, 38, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+    }
+}
+
+body.high-contrast #voice-assistant-modal-content {
+    background-color: #000000 !important;
+    color: #ffff00 !important;
+    border: 2px solid #ffff00 !important;
+}
+
+body.high-contrast #voice-assistant-modal-content input,
+body.high-contrast #voice-assistant-modal-content textarea {
+    background-color: #111111 !important;
+    color: #ffffff !important;
+    border-color: #ffff00 !important;
+}

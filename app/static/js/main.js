@@ -48,6 +48,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         await loadListings();
         setupListingForm();
         setupVerificationForm();
+        setupVoiceAssistant();
     }
 
     if (window.location.pathname.includes("/auth/view") || window.location.pathname.includes("/auth")) {
@@ -484,8 +485,12 @@ function displayListings(listings) {
             : `<span class="px-3 py-1 bg-indigo-50 text-indigo-600 text-xs font-bold rounded-full uppercase tracking-wider"><i class="fa-solid fa-gift mr-1"></i> BAĞIŞ: ${escapeHtml(l.category)}</span>`;
 
         let locationMarkup = "";
-        if (l.listing_type === 'need' && l.city && l.district) {
-            locationMarkup = `<div class="text-xs text-orange-600 mt-2 flex items-center gap-1 font-medium"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(l.city)} / ${escapeHtml(l.district)}</div>`;
+        if (l.city && l.district) {
+            const locColor = l.listing_type === 'need' ? 'text-orange-600' : 'text-indigo-600';
+            locationMarkup = `<div class="text-xs ${locColor} mt-2 flex items-center gap-1 font-medium"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(l.city)} / ${escapeHtml(l.district)}</div>`;
+        } else if (l.city) {
+            const locColor = l.listing_type === 'need' ? 'text-orange-600' : 'text-indigo-600';
+            locationMarkup = `<div class="text-xs ${locColor} mt-2 flex items-center gap-1 font-medium"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(l.city)}</div>`;
         }
 
         return `
@@ -829,12 +834,16 @@ function setupListingForm() {
             const title = document.getElementById("listing-title").value;
             const category = document.getElementById("listing-category").value;
             const description = document.getElementById("listing-description").value;
+            const cityEl = document.getElementById("listing-city");
+            const districtEl = document.getElementById("listing-district");
 
             const formData = new FormData();
             formData.append("title", title);
             formData.append("category", category);
             formData.append("description", description);
             formData.append("listing_type", "donation");
+            if (cityEl && cityEl.value.trim()) formData.append("city", cityEl.value.trim());
+            if (districtEl && districtEl.value.trim()) formData.append("district", districtEl.value.trim());
 
             if (imageInput && imageInput.files.length > 0) {
                 formData.append("image", imageInput.files[0]);
@@ -913,9 +922,11 @@ function setupListingForm() {
             const district = document.getElementById("need-district").value;
             const phone = document.getElementById("need-phone").value;
             const address = document.getElementById("need-address").value;
-            const category = "Genel İhtiyaç";
+            const categoryEl = document.getElementById("need-category");
+            const titleEl = document.getElementById("need-title");
+            const category = (categoryEl && categoryEl.value.trim()) ? categoryEl.value.trim() : "Genel İhtiyaç";
             const description = document.getElementById("need-description").value;
-            const title = `${activeUser.name} kullanıcısının İhtiyacı`;
+            const title = (titleEl && titleEl.value.trim()) ? titleEl.value.trim() : `${activeUser.name} kullanıcısının İhtiyacı`;
 
             const formData = new FormData();
             formData.append("title", title);
@@ -1169,17 +1180,508 @@ document.addEventListener("DOMContentLoaded", () => {
         const claimModal = document.getElementById("claim-modal");
         const newNeedModal = document.getElementById("new-need-modal");
         const newDonationModal = document.getElementById("new-listing-modal");
+        const voiceModal = document.getElementById("voice-assistant-modal");
 
         const isAnyModalOpen =
             (claimModal && claimModal.style.display !== "none") ||
             (newNeedModal && newNeedModal.style.display !== "none") ||
-            (newDonationModal && newDonationModal.style.display !== "none");
+            (newDonationModal && newDonationModal.style.display !== "none") ||
+            (voiceModal && voiceModal.style.display !== "none");
 
         if (!isAnyModalOpen) {
             loadListings(true);
         }
     }, 5000);
 });
+
+// =========================================
+// ERİŞİLEBİLİRLİK SESLİ AI ASİSTAN (STT + LLM + TTS)
+// =========================================
+function setupVoiceAssistant() {
+    const openVoiceBtn = document.getElementById("btn-voice-assistant");
+    const openVoiceLabel = document.getElementById("btn-voice-assistant-label");
+    const voiceModal = document.getElementById("voice-assistant-modal");
+    const voiceModalContent = document.getElementById("voice-assistant-modal-content");
+    const closeVoiceBtn = document.getElementById("btn-close-voice-modal");
+
+    const micBtn = document.getElementById("btn-voice-mic");
+    const micIcon = document.getElementById("voice-mic-icon");
+    const statusText = document.getElementById("voice-status-text");
+    const browserHint = document.getElementById("voice-browser-hint");
+    const sampleChips = document.getElementById("voice-sample-chips");
+    const transcriptInput = document.getElementById("voice-transcript-input");
+    const analyzeBtn = document.getElementById("btn-voice-analyze");
+
+    const followupBox = document.getElementById("voice-followup-box");
+    const followupText = document.getElementById("voice-followup-text");
+    const answerMicBtn = document.getElementById("btn-voice-answer-mic");
+
+    const draftBox = document.getElementById("voice-draft-box");
+    const engineBadge = document.getElementById("voice-engine-badge");
+    const replayTtsBtn = document.getElementById("btn-voice-replay-tts");
+    const previewTitle = document.getElementById("voice-preview-title");
+    const previewCategory = document.getElementById("voice-preview-category");
+    const previewLocation = document.getElementById("voice-preview-location");
+    const previewExtraWrap = document.getElementById("voice-preview-extra-wrap");
+    const previewExtraLabel = document.getElementById("voice-preview-extra-label");
+    const previewExtra = document.getElementById("voice-preview-extra");
+    const previewDescription = document.getElementById("voice-preview-description");
+
+    const needContactFields = document.getElementById("voice-need-contact-fields");
+    const voiceNeedPhone = document.getElementById("voice-need-phone");
+    const voiceNeedAddress = document.getElementById("voice-need-address");
+
+    const toFormBtn = document.getElementById("btn-voice-to-form");
+    const publishBtn = document.getElementById("btn-voice-publish");
+
+    const listingVoiceSwitch = document.getElementById("btn-listing-voice-switch");
+    const needVoiceSwitch = document.getElementById("btn-need-voice-switch");
+
+    if (!openVoiceBtn || !voiceModal) return;
+
+    const user = getLoggedInUser();
+    if (user && (user.role === "donor" || user.role === "disabled")) {
+        openVoiceBtn.style.display = "inline-flex";
+        if (openVoiceLabel) {
+            openVoiceLabel.textContent = user.role === "disabled" ? "Sesle Talep Aç" : "Sesle Bağış İlanı Aç";
+        }
+    } else {
+        openVoiceBtn.style.display = "none";
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isListening = false;
+    let listeningMode = "command";
+    let currentDraft = null;
+    let lastConfirmationSpeech = "";
+
+    if (!SpeechRecognition && browserHint) {
+        browserHint.textContent = "Tarayıcınız sesli mikrofonu desteklemiyor; metin kutusuna yazarak veya örneklerle devam edebilirsiniz.";
+    }
+
+    function speakTurkish(text, onDone = null) {
+        if (!text) {
+            if (onDone) onDone();
+            return;
+        }
+        if ("speechSynthesis" in window) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = "tr-TR";
+            utterance.rate = 1.0;
+            if (onDone) {
+                utterance.onend = () => onDone();
+                utterance.onerror = () => onDone();
+            }
+            window.speechSynthesis.speak(utterance);
+        } else if (onDone) {
+            onDone();
+        }
+    }
+
+    function stopListeningUI() {
+        isListening = false;
+        if (micBtn) micBtn.classList.remove("listening");
+        if (micIcon) micIcon.className = "fa-solid fa-microphone";
+    }
+
+    function renderSampleChips(activeUser) {
+        if (!sampleChips || !activeUser) return;
+        const samples = activeUser.role === "disabled"
+            ? [
+                {
+                    label: "Tekerlekli Sandalye Talebi",
+                    text: "Merhaba, ben Antalya Muratpaşa'dan arıyorum. Babam için manuel bir tekerlekli sandalyeye ihtiyacımız var, kendisi yaklaşık 85 kilo. Mümkünse katlanabilir olursa arabaya koymamız kolay olur, acil lazım."
+                },
+                {
+                    label: "İşitme Cihazı Pili (Eksik Bilgi)",
+                    text: "İşitme cihazı piline ihtiyacım var."
+                }
+            ]
+            : [
+                {
+                    label: "Tekerlekli Sandalye Bağışı",
+                    text: "Elimde az kullanılmış katlanabilir manuel tekerlekli sandalye var, Ankara Çankaya'dayım, bağışlamak istiyorum."
+                },
+                {
+                    label: "Braille Kitap Bağışı",
+                    text: "İstanbul Kadıköy'den yazıyorum, sıfır durumda Braille alfabesi eğitim kitap seti bağışlamak istiyorum."
+                }
+            ];
+
+        sampleChips.innerHTML = "";
+        samples.forEach((s) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold transition-colors";
+            btn.textContent = s.label;
+            btn.addEventListener("click", () => {
+                transcriptInput.value = s.text;
+                analyzeTranscript(s.text);
+            });
+            sampleChips.appendChild(btn);
+        });
+    }
+
+    function resetVoiceState() {
+        currentDraft = null;
+        lastConfirmationSpeech = "";
+        listeningMode = "command";
+        if (transcriptInput) transcriptInput.value = "";
+        if (followupBox) followupBox.style.display = "none";
+        if (draftBox) draftBox.style.display = "none";
+        if (needContactFields) needContactFields.style.display = "none";
+        if (statusText) statusText.textContent = "Konuşmak için mikrofona dokunun";
+        stopListeningUI();
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    }
+
+    function openVoiceModal() {
+        const activeUser = getLoggedInUser();
+        if (!activeUser || (activeUser.role !== "donor" && activeUser.role !== "disabled")) {
+            showToast("Sesli asistanı kullanmak için ihtiyaç sahibi veya bağışçı olarak giriş yapın.", "warning");
+            return;
+        }
+        resetVoiceState();
+        renderSampleChips(activeUser);
+        const subtitle = document.getElementById("voice-modal-subtitle");
+        if (subtitle) {
+            subtitle.textContent = activeUser.role === "disabled"
+                ? "İhtiyacınız olan cihazı ve bulunduğunuz il/ilçeyi doğal bir şekilde anlatın."
+                : "Bağışlamak istediğiniz ürünü, durumunu ve şehrinizi doğal bir şekilde anlatın.";
+        }
+
+        voiceModal.style.display = "flex";
+        setTimeout(() => {
+            voiceModal.style.opacity = "1";
+            voiceModal.style.pointerEvents = "auto";
+            if (voiceModalContent) voiceModalContent.classList.remove("scale-95", "opacity-0");
+        }, 10);
+    }
+
+    function closeVoiceModal() {
+        if (recognition && isListening) {
+            try { recognition.stop(); } catch (_) {}
+        }
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        stopListeningUI();
+        if (voiceModalContent) voiceModalContent.classList.add("scale-95", "opacity-0");
+        voiceModal.style.opacity = "0";
+        voiceModal.style.pointerEvents = "none";
+        setTimeout(() => {
+            voiceModal.style.display = "none";
+        }, 300);
+    }
+
+    async function analyzeTranscript(rawText) {
+        const text = (rawText || "").trim();
+        const activeUser = getLoggedInUser();
+        if (!activeUser) return;
+        if (!text) {
+            showToast("Lütfen önce konuşun veya metin girin.", "warning");
+            return;
+        }
+
+        if (statusText) statusText.textContent = "Yapay zekâ konuşmanızı analiz ediyor...";
+        if (analyzeBtn) analyzeBtn.disabled = true;
+
+        const listingType = activeUser.role === "disabled" ? "need" : "donation";
+
+        try {
+            const response = await fetch("/api/voice/parse", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": getCsrfToken()
+                },
+                body: JSON.stringify({
+                    transcript: text,
+                    listing_type: listingType,
+                    current_draft: currentDraft
+                })
+            });
+
+            const data = await response.json();
+            if (!response.ok) {
+                showToast(data.error || "Sesli komut analiz edilemedi.", "danger");
+                if (statusText) statusText.textContent = "Tekrar denemek için mikrofona basın";
+                return;
+            }
+
+            currentDraft = data.draft;
+            lastConfirmationSpeech = data.confirmation_speech || "";
+
+            if (draftBox) draftBox.style.display = "flex";
+            if (engineBadge) {
+                engineBadge.textContent = data.engine === "gemini" ? "Gemini AI" : "Akıllı Yerel Analiz";
+            }
+            if (previewTitle) previewTitle.textContent = data.draft.title || "";
+            if (previewCategory) previewCategory.textContent = data.draft.category || "Diğer";
+            if (previewLocation) {
+                if (data.draft.city && data.draft.district) {
+                    previewLocation.textContent = `${data.draft.city} / ${data.draft.district}`;
+                } else if (data.draft.city) {
+                    previewLocation.textContent = data.draft.city;
+                } else {
+                    previewLocation.textContent = "Belirtilmedi";
+                }
+            }
+            if (previewDescription) previewDescription.textContent = data.draft.description || "";
+
+            if (previewExtraWrap && previewExtraLabel && previewExtra) {
+                const extras = [];
+                if (data.draft.sub_type) extras.push(data.draft.sub_type);
+                if (data.draft.specs && data.draft.specs.kilo_kg) extras.push(`${data.draft.specs.kilo_kg} kg`);
+                if (data.draft.specs && data.draft.specs.pil_numarasi) extras.push(`${data.draft.specs.pil_numarasi} No Pil`);
+                if (data.draft.condition) extras.push(data.draft.condition);
+                if (data.listing_type === "need" && data.draft.urgency_score >= 8) extras.push("Acil Öncelik");
+
+                if (extras.length > 0) {
+                    previewExtraWrap.style.display = "inline";
+                    previewExtraLabel.textContent = "Detay:";
+                    previewExtra.textContent = extras.join(" • ");
+                } else {
+                    previewExtraWrap.style.display = "none";
+                }
+            }
+
+            if (needContactFields) {
+                needContactFields.style.display = listingType === "need" ? "block" : "none";
+            }
+
+            if (data.needs_follow_up && data.follow_up_question) {
+                listeningMode = "command";
+                if (followupBox) followupBox.style.display = "flex";
+                if (followupText) followupText.textContent = data.follow_up_question;
+                if (statusText) statusText.textContent = "Eksik bilgi bekleniyor — cevabı sesle veya yazarak ekleyin";
+                transcriptInput.value = "";
+                speakTurkish(data.follow_up_question);
+            } else {
+                listeningMode = "confirm";
+                if (followupBox) followupBox.style.display = "none";
+                if (statusText) statusText.textContent = "Taslak hazır! 'Evet, onayla' diyebilir veya düğmeye basabilirsiniz.";
+                speakTurkish(lastConfirmationSpeech);
+            }
+        } catch (err) {
+            showToast("Sesli analiz sırasında bağlantı hatası oluştu.", "danger");
+            if (statusText) statusText.textContent = "Bağlantı hatası — tekrar deneyin";
+        } finally {
+            if (analyzeBtn) analyzeBtn.disabled = false;
+        }
+    }
+
+    function startListening() {
+        if (!SpeechRecognition) {
+            showToast("Bu tarayıcıda Web Speech API desteklenmiyor. Metin alanını kullanabilirsiniz.", "warning");
+            return;
+        }
+
+        if (isListening && recognition) {
+            recognition.stop();
+            return;
+        }
+
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+
+        recognition = new SpeechRecognition();
+        recognition.lang = "tr-TR";
+        recognition.interimResults = true;
+        recognition.continuous = false;
+
+        isListening = true;
+        if (micBtn) micBtn.classList.add("listening");
+        if (micIcon) micIcon.className = "fa-solid fa-stop";
+        if (statusText) {
+            statusText.textContent = listeningMode === "confirm"
+                ? "Dinleniyor... 'Evet, onayla' veya ek bilginizi söyleyin"
+                : "Dinleniyor... Lütfen konuşun";
+        }
+
+        let finalTranscript = "";
+
+        recognition.onresult = (event) => {
+            let interim = "";
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                const piece = event.results[i][0].transcript;
+                if (event.results[i].isFinal) {
+                    finalTranscript += piece + " ";
+                } else {
+                    interim += piece;
+                }
+            }
+            if (transcriptInput) {
+                transcriptInput.value = (finalTranscript + interim).trim();
+            }
+        };
+
+        recognition.onerror = (event) => {
+            stopListeningUI();
+            if (event.error !== "aborted") {
+                showToast("Mikrofon algılamasında sorun oluştu, metin girişini de kullanabilirsiniz.", "warning");
+                if (statusText) statusText.textContent = "Mikrofon durdu — tekrar dokunun veya yazın";
+            }
+        };
+
+        recognition.onend = () => {
+            stopListeningUI();
+            const spoken = (transcriptInput ? transcriptInput.value : finalTranscript).trim();
+            if (!spoken) {
+                if (statusText) statusText.textContent = "Ses algılanamadı — tekrar mikrofona dokunun";
+                return;
+            }
+
+            if (listeningMode === "confirm" && currentDraft) {
+                if (/^(?:evet|onayla|onaylıyorum|yayınla|gönder|tamam)\b/i.test(spoken)) {
+                    publishVoiceDraft();
+                    return;
+                }
+                if (/^(?:hayır|iptal|vazgeç)\b/i.test(spoken)) {
+                    listeningMode = "command";
+                    if (statusText) statusText.textContent = "Düzenleme için yeni bilginizi söyleyebilirsiniz";
+                    speakTurkish("İlan henüz yayınlanmadı. Eklemek veya değiştirmek istediğiniz bilgiyi söyleyebilirsiniz.");
+                    return;
+                }
+            }
+
+            analyzeTranscript(spoken);
+        };
+
+        try {
+            recognition.start();
+        } catch (err) {
+            stopListeningUI();
+            showToast("Mikrofon başlatılamadı.", "danger");
+        }
+    }
+
+    async function publishVoiceDraft() {
+        const activeUser = getLoggedInUser();
+        if (!activeUser || !currentDraft) return;
+
+        const listingType = activeUser.role === "disabled" ? "need" : "donation";
+        const formData = new FormData();
+        formData.append("title", currentDraft.title || "Sesli İlan");
+        formData.append("category", currentDraft.category || "Diğer");
+        formData.append("description", currentDraft.description || currentDraft.title);
+        formData.append("listing_type", listingType);
+        if (currentDraft.city) formData.append("city", currentDraft.city);
+        if (currentDraft.district) formData.append("district", currentDraft.district);
+
+        if (listingType === "need") {
+            const phone = voiceNeedPhone ? voiceNeedPhone.value.trim() : "";
+            const address = voiceNeedAddress ? voiceNeedAddress.value.trim() : "";
+            if (!phone || !address) {
+                showToast("KVKK gereği sesle alınmayan telefon ve teslimat adresini lütfen doldurun.", "warning");
+                speakTurkish("Onayınız alındı. Güvenlik nedeniyle telefon ve teslimat adresinizi kutulara girdikten sonra Yayınla düğmesine basın.");
+                if (voiceNeedPhone && !phone) voiceNeedPhone.focus();
+                else if (voiceNeedAddress && !address) voiceNeedAddress.focus();
+                return;
+            }
+            formData.append("contact_phone", phone);
+            formData.append("contact_address", address);
+        }
+
+        if (publishBtn) publishBtn.disabled = true;
+        showToast("İlanınız yayınlanıyor...", "warning");
+
+        try {
+            const response = await fetch("/api/listings", {
+                method: "POST",
+                headers: { "X-CSRF-Token": getCsrfToken() },
+                body: formData
+            });
+            const data = await response.json();
+            if (response.ok) {
+                showToast(data.message || "İlanınız başarıyla oluşturuldu.");
+                speakTurkish(
+                    listingType === "need"
+                        ? "İhtiyaç talebiniz oluşturuldu ve yönetici doğrulama sırasına alındı."
+                        : "Bağış ilanınız başarıyla yayınlandı."
+                );
+                closeVoiceModal();
+                loadListings();
+            } else {
+                showToast(data.error || "İlan oluşturulamadı.", "danger");
+            }
+        } catch (err) {
+            showToast("Sunucu ile bağlantı hatası.", "danger");
+        } finally {
+            if (publishBtn) publishBtn.disabled = false;
+        }
+    }
+
+    function transferDraftToStandardForm() {
+        const activeUser = getLoggedInUser();
+        if (!activeUser || !currentDraft) return;
+        const draftCopy = { ...currentDraft };
+        const phoneCopy = voiceNeedPhone ? voiceNeedPhone.value : "";
+        const addressCopy = voiceNeedAddress ? voiceNeedAddress.value : "";
+        closeVoiceModal();
+
+        if (activeUser.role === "donor") {
+            const titleEl = document.getElementById("listing-title");
+            const catEl = document.getElementById("listing-category");
+            const descEl = document.getElementById("listing-description");
+            const cityEl = document.getElementById("listing-city");
+            const distEl = document.getElementById("listing-district");
+            if (titleEl) titleEl.value = draftCopy.title || "";
+            if (catEl && draftCopy.category) catEl.value = draftCopy.category;
+            if (descEl) descEl.value = draftCopy.description || "";
+            if (cityEl) cityEl.value = draftCopy.city || "";
+            if (distEl) distEl.value = draftCopy.district || "";
+            const openListingBtn = document.getElementById("btn-new-listing");
+            if (openListingBtn) openListingBtn.click();
+        } else {
+            const titleEl = document.getElementById("need-title");
+            const catEl = document.getElementById("need-category");
+            const cityEl = document.getElementById("need-city");
+            const distEl = document.getElementById("need-district");
+            const phoneEl = document.getElementById("need-phone");
+            const addrEl = document.getElementById("need-address");
+            const descEl = document.getElementById("need-description");
+            if (titleEl) titleEl.value = draftCopy.title || "";
+            if (catEl && draftCopy.category) catEl.value = draftCopy.category;
+            if (cityEl) cityEl.value = draftCopy.city || "";
+            if (distEl) distEl.value = draftCopy.district || "";
+            if (phoneEl && phoneCopy) phoneEl.value = phoneCopy;
+            if (addrEl && addressCopy) addrEl.value = addressCopy;
+            if (descEl) descEl.value = draftCopy.description || "";
+            const openNeedBtn = document.getElementById("btn-new-need");
+            if (openNeedBtn) openNeedBtn.click();
+        }
+    }
+
+    openVoiceBtn.addEventListener("click", openVoiceModal);
+    if (closeVoiceBtn) closeVoiceBtn.addEventListener("click", closeVoiceModal);
+    voiceModal.addEventListener("click", (e) => {
+        if (e.target === voiceModal) closeVoiceModal();
+    });
+    if (micBtn) micBtn.addEventListener("click", startListening);
+    if (answerMicBtn) answerMicBtn.addEventListener("click", () => {
+        listeningMode = "command";
+        startListening();
+    });
+    if (analyzeBtn) analyzeBtn.addEventListener("click", () => analyzeTranscript(transcriptInput.value));
+    if (replayTtsBtn) replayTtsBtn.addEventListener("click", () => speakTurkish(lastConfirmationSpeech));
+    if (publishBtn) publishBtn.addEventListener("click", publishVoiceDraft);
+    if (toFormBtn) toFormBtn.addEventListener("click", transferDraftToStandardForm);
+
+    if (listingVoiceSwitch) {
+        listingVoiceSwitch.addEventListener("click", () => {
+            const closeBtn = document.getElementById("btn-close-modal");
+            if (closeBtn) closeBtn.click();
+            setTimeout(openVoiceModal, 320);
+        });
+    }
+    if (needVoiceSwitch) {
+        needVoiceSwitch.addEventListener("click", () => {
+            const closeBtn = document.getElementById("btn-close-need-modal");
+            if (closeBtn) closeBtn.click();
+            setTimeout(openVoiceModal, 320);
+        });
+    }
+}
 
 // =========================================
 // ERİŞİLEBİLİRLİK (A11Y) MODÜLÜ MANTIĞI

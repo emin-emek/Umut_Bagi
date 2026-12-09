@@ -57,6 +57,8 @@ def create_app(test_config=None):
         CSRF_ENABLED=True,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY"),
+        GEMINI_MODEL=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
     )
 
     if test_config is not None:
