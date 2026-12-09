@@ -26,6 +26,13 @@
         </div>
         {% endif %}
 
+        <div style="margin-bottom: 1.25rem;">
+            <button type="button" id="btn-open-voice-register" class="btn btn-primary" style="width: 100%; background: linear-gradient(135deg, #4f46e5, #7c3aed); border: none; padding: 1rem 1.25rem; font-size: 1.05rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; border-radius: 14px; box-shadow: 0 8px 20px rgba(79, 70, 229, 0.25);">
+                <i class="fa-solid fa-microphone fa-lg"></i>
+                <span>Sesli Asistan ile Kayıt Ol (Erişilebilir)</span>
+            </button>
+        </div>
+
         <div class="auth-tabs">
             <button class="auth-tab active" id="tab-login">Giriş Yap</button>
             <button class="auth-tab" id="tab-register">Kayıt Ol</button>
@@ -62,6 +69,16 @@
             </div>
 
             <div class="form-group">
+                <label for="register-phone">Telefon Numarası</label>
+                <input type="tel" id="register-phone" placeholder="05xx xxx xx xx" autocomplete="tel">
+            </div>
+
+            <div class="form-group">
+                <label for="register-address">Tam Adres (Teslimat / İkamet)</label>
+                <textarea id="register-address" rows="2" placeholder="İl, İlçe, Mahalle, Sokak, No..."></textarea>
+            </div>
+
+            <div class="form-group">
                 <label for="register-role">Katılım Rolü</label>
                 <select id="register-role" required>
                     <option value="" disabled selected>Rol Seçiniz...</option>
@@ -80,6 +97,81 @@
                 <i class="fa-solid fa-user-plus"></i> Kaydol
             </button>
         </form>
+    </div>
+</div>
+
+<!-- Sesli Kayıt Modalı (Görme Engelli / Erişilebilir Kayıt) -->
+<div class="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm transition-all" id="voice-register-modal" role="dialog" aria-modal="true" aria-labelledby="vreg-modal-title" style="display: none; opacity: 0; pointer-events: none;">
+    <div class="bg-white w-full max-w-2xl max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col transform transition-all m-4 scale-95 opacity-0" id="voice-register-modal-content">
+        <div class="flex items-center justify-between px-7 py-5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
+                    <i class="fa-solid fa-user-plus text-xl"></i>
+                </div>
+                <div>
+                    <h2 id="vreg-modal-title" class="text-xl font-bold">Sesli Kayıt Asistanı</h2>
+                    <p class="text-xs text-indigo-100">Adınızı, rolünüzü, e-postanızı, telefonunuzu ve adresinizi konuşarak söyleyin</p>
+                </div>
+            </div>
+            <button type="button" id="btn-close-vreg-modal" class="p-2 text-white/80 hover:text-white hover:bg-white/15 rounded-full transition-colors" aria-label="Sesli kayıt penceresini kapat">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+        </div>
+
+        <div class="p-6 sm:p-8 flex flex-col gap-5 overflow-y-auto max-h-[82vh]">
+            <div class="flex flex-col items-center justify-center text-center bg-slate-50 border border-slate-200 rounded-3xl p-6 gap-4">
+                <button type="button" id="btn-vreg-mic" class="voice-mic-btn w-24 h-24 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-xl shadow-indigo-600/30 flex items-center justify-center text-3xl transition-all active:scale-95 focus:outline-none focus:ring-4 focus:ring-indigo-400" aria-label="Sesli kayıt konuşmasını başlat veya durdur">
+                    <i id="vreg-mic-icon" class="fa-solid fa-microphone"></i>
+                </button>
+                <div aria-live="polite" class="space-y-1">
+                    <p id="vreg-status-text" class="text-base font-bold text-slate-800">Kayıt için mikrofona dokunun ve konuşun</p>
+                    <p class="text-xs text-slate-500">Örn: "Ben Ayşe Demir, görme engelli ihtiyaç sahibiyim, e-postam ayse et gmail nokta com, telefonum 0532 123 45 67, adresim Antalya Muratpaşa Çaybaşı Mahallesi No 5"</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+                <button type="button" id="btn-vreg-sample" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold transition-colors">
+                    Örnek Sesli Kayıt Dene
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+                <textarea id="vreg-transcript-input" rows="2" placeholder="Söyledikleriniz burada görünür veya yazabilirsiniz..." class="flex-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none text-sm text-slate-800 resize-none"></textarea>
+                <button type="button" id="btn-vreg-analyze" class="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> Analiz Et
+                </button>
+            </div>
+
+            <div id="vreg-followup-box" style="display: none;" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+                <i class="fa-solid fa-circle-question text-amber-600 text-xl mt-0.5"></i>
+                <div class="flex-1">
+                    <div class="text-xs font-bold uppercase tracking-wider text-amber-700 mb-1">Asistanın Sorusu</div>
+                    <p id="vreg-followup-text" class="text-sm font-semibold text-amber-950"></p>
+                    <button type="button" id="btn-vreg-answer-mic" class="mt-2.5 px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-microphone"></i> Cevabı Sesle Söyle
+                    </button>
+                </div>
+            </div>
+
+            <div id="vreg-draft-box" style="display: none;" class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 flex flex-col gap-3">
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-emerald-700"><i class="fa-solid fa-id-card"></i> Kayıt Bilgileri Özeti</span>
+                    <button type="button" id="btn-vreg-replay-tts" class="px-3 py-1 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-xl flex items-center gap-1.5">
+                        <i class="fa-solid fa-volume-high"></i> Sesli Dinle
+                    </button>
+                </div>
+                <div class="bg-white rounded-xl p-4 border border-emerald-100 space-y-1.5 text-sm text-slate-700">
+                    <div><strong class="text-slate-900">Ad Soyad:</strong> <span id="vreg-preview-name">-</span></div>
+                    <div><strong class="text-slate-900">Rol:</strong> <span id="vreg-preview-role">-</span></div>
+                    <div><strong class="text-slate-900">E-Posta:</strong> <span id="vreg-preview-email">-</span></div>
+                    <div><strong class="text-slate-900">Telefon:</strong> <span id="vreg-preview-phone">-</span></div>
+                    <div><strong class="text-slate-900">Adres:</strong> <span id="vreg-preview-address">-</span></div>
+                </div>
+                <button type="button" id="btn-vreg-submit" class="w-full py-3 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-sm shadow-lg shadow-emerald-600/25 transition-colors flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-check"></i> Onayla ve Kaydı Tamamla
+                </button>
+            </div>
+        </div>
     </div>
 </div>
 {% endblock %}

@@ -83,6 +83,15 @@ def create_listing():
 
     user = g.current_user
 
+    if listing_type == 'need':
+        contact_phone = contact_phone or user.phone
+        contact_address = contact_address or user.address
+        # Kullanıcının profilinde telefon/adres eksikse ilk ilanda otomatik kaydet
+        if contact_phone and not user.phone:
+            user.phone = contact_phone[:20]
+        if contact_address and not user.address:
+            user.address = contact_address
+
     if listing_type == 'donation':
         if user.role != 'donor':
             return jsonify({"error": "Sadece bağışçılar 'Bağış' ilanı oluşturabilir."}), 403

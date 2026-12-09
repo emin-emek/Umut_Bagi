@@ -18,6 +18,12 @@ def ensure_schema_columns(app):
     with app.app_context():
         db.create_all()
         inspector = inspect(db.engine)
+        if "users" in inspector.get_table_names():
+            existing_user_cols = {col["name"] for col in inspector.get_columns("users")}
+            if "phone" not in existing_user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
+            if "address" not in existing_user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN address TEXT"))
         if "listings" in inspector.get_table_names():
             existing_columns = {col["name"] for col in inspector.get_columns("listings")}
             if "approval_status" not in existing_columns:
@@ -31,7 +37,7 @@ def ensure_schema_columns(app):
                 db.session.execute(
                     text("ALTER TABLE listings ADD COLUMN rejection_reason VARCHAR(500)")
                 )
-            db.session.commit()
+        db.session.commit()
 
 
 def create_app(test_config=None):

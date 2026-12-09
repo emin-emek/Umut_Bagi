@@ -53,6 +53,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (window.location.pathname.includes("/auth/view") || window.location.pathname.includes("/auth")) {
         setupAuthForms();
+        setupVoiceRegistration();
     }
 });
 
@@ -263,8 +264,12 @@ function setupAuthForms() {
             const email = document.getElementById("register-email").value;
             const role = document.getElementById("register-role").value;
             const disability_summary = document.getElementById("register-disability").value;
+            const phoneEl = document.getElementById("register-phone");
+            const addressEl = document.getElementById("register-address");
 
             const payload = { name, email, role };
+            if (phoneEl && phoneEl.value.trim()) payload.phone = phoneEl.value.trim();
+            if (addressEl && addressEl.value.trim()) payload.address = addressEl.value.trim();
             if (role === "disabled") {
                 payload.disability_summary = disability_summary;
             }
@@ -879,6 +884,13 @@ function setupListingForm() {
     const needForm = document.getElementById("form-new-need");
 
     const openNeedModal = () => {
+        const activeUser = getLoggedInUser();
+        if (activeUser) {
+            const pEl = document.getElementById("need-phone");
+            const aEl = document.getElementById("need-address");
+            if (pEl && !pEl.value && activeUser.phone) pEl.value = activeUser.phone;
+            if (aEl && !aEl.value && activeUser.address) aEl.value = activeUser.address;
+        }
         needModalBackdrop.style.display = "flex";
         setTimeout(() => {
             needModalBackdrop.style.opacity = "1";
@@ -1195,6 +1207,331 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 // =========================================
+// ORTAK TÜRKÇE SES YARDIMCILARI (CONTINUOUS STT + TTS)
+// =========================================
+function speakTurkish(text, onDone = null) {
+    if (!text) {
+        if (onDone) onDone();
+        return;
+    }
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "tr-TR";
+        utterance.rate = 1.0;
+        if (onDone) {
+            utterance.onend = () => onDone();
+            utterance.onerror = () => onDone();
+        }
+        window.speechSynthesis.speak(utterance);
+    } else if (onDone) {
+        onDone();
+    }
+}
+
+function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return null;
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = "tr-TR";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+
+    let committedFinal = "";
+    let latestInterim = "";
+    let stoppedManually = false;
+    let silenceTimer = null;
+    let initialTimer = null;
+
+    const clearTimers = () => {
+        if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+        if (initialTimer) { clearTimeout(initialTimer); initialTimer = null; }
+    };
+
+    const scheduleSilenceStop = () => {
+        if (silenceTimer) clearTimeout(silenceTimer);
+        if (initialTimer) { clearTimeout(initialTimer); initialTimer = null; }
+        silenceTimer = setTimeout(() => {
+            try { recognition.stop(); } catch (_) {}
+        }, 2600);
+    };
+
+    // Konuşma başlamazsa 8 saniye sonra kapat
+    initialTimer = setTimeout(() => {
+        if (!committedFinal.trim() && !latestInterim.trim()) {
+            try { recognition.stop(); } catch (_) {}
+        }
+    }, 8000);
+
+    recognition.onresult = (event) => {
+        let newFinal = "";
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            const piece = event.results[i][0].transcript;
+            if (event.results[i].isFinal) {
+                newFinal += piece + " ";
+            } else {
+                interim += piece;
+            }
+        }
+        if (newFinal) {
+            committedFinal = (committedFinal + " " + newFinal).trim();
+        }
+        latestInterim = interim.trim();
+        const combined = (committedFinal + (latestInterim ? " " + latestInterim : "")).trim();
+        if (combined) {
+            scheduleSilenceStop();
+        }
+        if (onInterim) onInterim(combined);
+    };
+
+    recognition.onerror = (event) => {
+        clearTimers();
+        if (onError) onError(event.error);
+    };
+
+    recognition.onend = () => {
+        clearTimers();
+        const combined = (committedFinal + (latestInterim ? " " + latestInterim : "")).trim();
+        if (onComplete) onComplete(combined, stoppedManually);
+    };
+
+    return {
+        start: () => {
+            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+            setTimeout(() => {
+                try {
+                    recognition.start();
+                } catch (err) {
+                    clearTimers();
+                    if (onError) onError("start_failed");
+                }
+            }, 140);
+        },
+        stop: () => {
+            stoppedManually = true;
+            clearTimers();
+            try { recognition.stop(); } catch (_) {}
+        }
+    };
+}
+
+// =========================================
+// SESLİ KAYIT ASİSTANI (/auth/view)
+// =========================================
+function setupVoiceRegistration() {
+    const openBtn = document.getElementById("btn-open-voice-register");
+    const modal = document.getElementById("voice-register-modal");
+    const modalContent = document.getElementById("voice-register-modal-content");
+    const closeBtn = document.getElementById("btn-close-vreg-modal");
+    const micBtn = document.getElementById("btn-vreg-mic");
+    const micIcon = document.getElementById("vreg-mic-icon");
+    const statusText = document.getElementById("vreg-status-text");
+    const sampleBtn = document.getElementById("btn-vreg-sample");
+    const transcriptInput = document.getElementById("vreg-transcript-input");
+    const analyzeBtn = document.getElementById("btn-vreg-analyze");
+    const followupBox = document.getElementById("vreg-followup-box");
+    const followupText = document.getElementById("vreg-followup-text");
+    const answerMicBtn = document.getElementById("btn-vreg-answer-mic");
+    const draftBox = document.getElementById("vreg-draft-box");
+    const replayBtn = document.getElementById("btn-vreg-replay-tts");
+    const submitBtn = document.getElementById("btn-vreg-submit");
+
+    if (!openBtn || !modal) return;
+
+    let activeSession = null;
+    let isListening = false;
+    let listeningMode = "command";
+    let regDraft = null;
+    let lastSpeech = "";
+
+    function stopUI() {
+        isListening = false;
+        activeSession = null;
+        if (micBtn) micBtn.classList.remove("listening");
+        if (micIcon) micIcon.className = "fa-solid fa-microphone";
+    }
+
+    function openModal() {
+        regDraft = null;
+        lastSpeech = "";
+        listeningMode = "command";
+        if (transcriptInput) transcriptInput.value = "";
+        if (followupBox) followupBox.style.display = "none";
+        if (draftBox) draftBox.style.display = "none";
+        if (statusText) statusText.textContent = "Kayıt için mikrofona dokunun ve konuşun";
+        stopUI();
+        modal.style.display = "flex";
+        setTimeout(() => {
+            modal.style.opacity = "1";
+            modal.style.pointerEvents = "auto";
+            if (modalContent) modalContent.classList.remove("scale-95", "opacity-0");
+        }, 10);
+    }
+
+    function closeModal() {
+        if (activeSession) activeSession.stop();
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        stopUI();
+        if (modalContent) modalContent.classList.add("scale-95", "opacity-0");
+        modal.style.opacity = "0";
+        modal.style.pointerEvents = "none";
+        setTimeout(() => { modal.style.display = "none"; }, 300);
+    }
+
+    async function analyzeReg(rawText) {
+        const text = (rawText || "").trim();
+        if (!text) {
+            showToast("Lütfen önce konuşun veya bilgilerinizi yazın.", "warning");
+            return;
+        }
+        if (statusText) statusText.textContent = "Kayıt bilgileriniz analiz ediliyor...";
+        if (analyzeBtn) analyzeBtn.disabled = true;
+
+        try {
+            const resp = await fetch("/api/voice/register-parse", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": getCsrfToken()
+                },
+                body: JSON.stringify({ transcript: text, current_draft: regDraft })
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+                showToast(data.error || "Kayıt bilgisi analiz edilemedi.", "danger");
+                return;
+            }
+            regDraft = data.draft;
+            lastSpeech = data.confirmation_speech || "";
+
+            if (draftBox) draftBox.style.display = "flex";
+            document.getElementById("vreg-preview-name").textContent = regDraft.name || "Eksik";
+            document.getElementById("vreg-preview-role").textContent =
+                regDraft.role === "disabled" ? "İhtiyaç Sahibi (Engelli Birey)" : (regDraft.role === "donor" ? "Bağışçı" : "Eksik");
+            document.getElementById("vreg-preview-email").textContent = regDraft.email || "Eksik";
+            document.getElementById("vreg-preview-phone").textContent = regDraft.phone || "Eksik";
+            document.getElementById("vreg-preview-address").textContent = regDraft.address || "Eksik";
+
+            if (data.needs_follow_up && data.follow_up_question) {
+                listeningMode = "command";
+                if (followupBox) followupBox.style.display = "flex";
+                if (followupText) followupText.textContent = data.follow_up_question;
+                if (statusText) statusText.textContent = "Eksik bilgi bekleniyor — mikrofonla cevabı söyleyin";
+                transcriptInput.value = "";
+                speakTurkish(data.follow_up_question);
+            } else {
+                listeningMode = "confirm";
+                if (followupBox) followupBox.style.display = "none";
+                if (statusText) statusText.textContent = "Kayıt hazır! 'Evet, onayla' diyebilir veya düğmeye basabilirsiniz.";
+                speakTurkish(lastSpeech);
+            }
+        } catch (err) {
+            showToast("Bağlantı hatası oluştu.", "danger");
+        } finally {
+            if (analyzeBtn) analyzeBtn.disabled = false;
+        }
+    }
+
+    async function submitRegistration() {
+        if (!regDraft || !regDraft.name || !regDraft.email || !regDraft.role) {
+            showToast("Lütfen ad soyad, rol ve e-posta bilgilerini tamamlayın.", "warning");
+            return;
+        }
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+            const resp = await fetch("/api/auth/register", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": getCsrfToken()
+                },
+                body: JSON.stringify({
+                    name: regDraft.name,
+                    email: regDraft.email,
+                    role: regDraft.role,
+                    phone: regDraft.phone || "",
+                    address: regDraft.address || "",
+                    disability_summary: regDraft.disability_summary || "",
+                    auto_login: true
+                })
+            });
+            const data = await resp.json();
+            if (resp.ok) {
+                if (data.csrf_token) setCsrfToken(data.csrf_token);
+                localStorage.setItem("user", JSON.stringify(data.user));
+                showToast("Sesli kaydınız tamamlandı! Yönlendiriliyorsunuz...");
+                speakTurkish("Kaydınız başarıyla tamamlandı. İlanlar sayfasına yönlendiriliyorsunuz.");
+                setTimeout(() => { window.location.href = "/listings-view"; }, 1200);
+            } else {
+                showToast(data.error || "Kayıt tamamlanamadı.", "danger");
+            }
+        } catch (err) {
+            showToast("Sunucu ile bağlantı hatası.", "danger");
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+
+    function startMic() {
+        if (isListening && activeSession) {
+            activeSession.stop();
+            return;
+        }
+        const session = createTurkishVoiceSession({
+            onInterim: (txt) => {
+                if (transcriptInput) transcriptInput.value = txt;
+            },
+            onComplete: (spoken) => {
+                stopUI();
+                if (!spoken) {
+                    if (statusText) statusText.textContent = "Ses algılanamadı — tekrar mikrofona dokunun";
+                    return;
+                }
+                if (listeningMode === "confirm" && regDraft && /^(?:evet|onayla|onaylıyorum|kayıt|tamam)\b/i.test(spoken)) {
+                    submitRegistration();
+                    return;
+                }
+                analyzeReg(spoken);
+            },
+            onError: (errCode) => {
+                stopUI();
+                if (errCode !== "aborted" && errCode !== "no-speech") {
+                    showToast("Mikrofon erişiminde sorun oluştu; metin alanını da kullanabilirsiniz.", "warning");
+                }
+            }
+        });
+        if (!session) {
+            showToast("Bu tarayıcıda ses tanıma desteklenmiyor; metin kutusunu kullanabilirsiniz.", "warning");
+            return;
+        }
+        activeSession = session;
+        isListening = true;
+        if (micBtn) micBtn.classList.add("listening");
+        if (micIcon) micIcon.className = "fa-solid fa-stop";
+        if (statusText) statusText.textContent = "Dinleniyor... Rahatça konuşun (bitince 3 sn bekleyin veya durdurun)";
+        session.start();
+    }
+
+    openBtn.addEventListener("click", openModal);
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+    if (micBtn) micBtn.addEventListener("click", startMic);
+    if (answerMicBtn) answerMicBtn.addEventListener("click", () => { listeningMode = "command"; startMic(); });
+    if (analyzeBtn) analyzeBtn.addEventListener("click", () => analyzeReg(transcriptInput.value));
+    if (replayBtn) replayBtn.addEventListener("click", () => speakTurkish(lastSpeech));
+    if (submitBtn) submitBtn.addEventListener("click", submitRegistration);
+    if (sampleBtn) {
+        sampleBtn.addEventListener("click", () => {
+            const sample = "Ben Ayşe Demir, görme engelli ihtiyaç sahibiyim, e-postam ayse.demir et gmail nokta com, telefonum 0532 123 45 67, adresim Osmaniye Kadirli Şehit Mustafa Yağız Mahallesi 10. Sokak No 5";
+            transcriptInput.value = sample;
+            analyzeReg(sample);
+        });
+    }
+}
+
+// =========================================
 // ERİŞİLEBİLİRLİK SESLİ AI ASİSTAN (STT + LLM + TTS)
 // =========================================
 function setupVoiceAssistant() {
@@ -1230,6 +1567,9 @@ function setupVoiceAssistant() {
     const needContactFields = document.getElementById("voice-need-contact-fields");
     const voiceNeedPhone = document.getElementById("voice-need-phone");
     const voiceNeedAddress = document.getElementById("voice-need-address");
+    const voicePhoneMicBtn = document.getElementById("btn-voice-phone-mic");
+    const voiceAddressMicBtn = document.getElementById("btn-voice-address-mic");
+    const contactPrefillNote = document.getElementById("voice-contact-prefill-note");
 
     const toFormBtn = document.getElementById("btn-voice-to-form");
     const publishBtn = document.getElementById("btn-voice-publish");
@@ -1250,34 +1590,14 @@ function setupVoiceAssistant() {
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let recognition = null;
+    let activeVoiceSession = null;
     let isListening = false;
-    let listeningMode = "command";
+    let listeningMode = "command"; // "command" | "confirm" | "need_phone" | "need_address"
     let currentDraft = null;
     let lastConfirmationSpeech = "";
 
     if (!SpeechRecognition && browserHint) {
         browserHint.textContent = "Tarayıcınız sesli mikrofonu desteklemiyor; metin kutusuna yazarak veya örneklerle devam edebilirsiniz.";
-    }
-
-    function speakTurkish(text, onDone = null) {
-        if (!text) {
-            if (onDone) onDone();
-            return;
-        }
-        if ("speechSynthesis" in window) {
-            window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = "tr-TR";
-            utterance.rate = 1.0;
-            if (onDone) {
-                utterance.onend = () => onDone();
-                utterance.onerror = () => onDone();
-            }
-            window.speechSynthesis.speak(utterance);
-        } else if (onDone) {
-            onDone();
-        }
     }
 
     function stopListeningUI() {
@@ -1332,6 +1652,14 @@ function setupVoiceAssistant() {
         if (followupBox) followupBox.style.display = "none";
         if (draftBox) draftBox.style.display = "none";
         if (needContactFields) needContactFields.style.display = "none";
+        const activeUser = getLoggedInUser();
+        if (voiceNeedPhone) voiceNeedPhone.value = (activeUser && activeUser.phone) ? activeUser.phone : "";
+        if (voiceNeedAddress) voiceNeedAddress.value = (activeUser && activeUser.address) ? activeUser.address : "";
+        if (contactPrefillNote) {
+            contactPrefillNote.innerHTML = (activeUser && activeUser.phone && activeUser.address)
+                ? "<strong>Kayıtlı İletişim Bilgileri Hazır:</strong> Kayıt sırasında verdiğiniz telefon ve adres otomatik dolduruldu; isterseniz değiştirebilirsiniz."
+                : "<strong>KVKK Güvencesi:</strong> Kayıtlı telefon ve adresiniz otomatik alınır; eksikse mikrofonla sesli söyleyebilirsiniz.";
+        }
         if (statusText) statusText.textContent = "Konuşmak için mikrofona dokunun";
         stopListeningUI();
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -1361,8 +1689,8 @@ function setupVoiceAssistant() {
     }
 
     function closeVoiceModal() {
-        if (recognition && isListening) {
-            try { recognition.stop(); } catch (_) {}
+        if (activeVoiceSession && isListening) {
+            activeVoiceSession.stop();
         }
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         stopListeningUI();
@@ -1471,88 +1799,127 @@ function setupVoiceAssistant() {
         }
     }
 
-    function startListening() {
-        if (!SpeechRecognition) {
+    async function handleSpokenContact(field, spokenText) {
+        try {
+            const resp = await fetch("/api/voice/contact-parse", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": getCsrfToken()
+                },
+                body: JSON.stringify({ field, transcript: spokenText })
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+                showToast(data.error || "İletişim bilgisi algılanamadı, lütfen tekrar söyleyin.", "warning");
+                speakTurkish(data.error || "Algılayamadım, lütfen tekrar söyleyin.");
+                return false;
+            }
+            if (field === "phone" && voiceNeedPhone) voiceNeedPhone.value = data.value;
+            if (field === "address" && voiceNeedAddress) voiceNeedAddress.value = data.value;
+            return true;
+        } catch (err) {
+            showToast("İletişim bilgisi işlenirken bağlantı hatası.", "danger");
+            return false;
+        }
+    }
+
+    function startListening(targetMode = null) {
+        if (targetMode) listeningMode = targetMode;
+
+        if (isListening && activeVoiceSession) {
+            activeVoiceSession.stop();
+            return;
+        }
+
+        const session = createTurkishVoiceSession({
+            onInterim: (combined) => {
+                if (transcriptInput && (listeningMode === "command" || listeningMode === "confirm")) {
+                    transcriptInput.value = combined;
+                } else if (listeningMode === "need_phone" && voiceNeedPhone) {
+                    voiceNeedPhone.value = combined;
+                } else if (listeningMode === "need_address" && voiceNeedAddress) {
+                    voiceNeedAddress.value = combined;
+                }
+            },
+            onComplete: async (spoken) => {
+                stopListeningUI();
+                activeVoiceSession = null;
+                if (!spoken) {
+                    if (statusText) statusText.textContent = "Ses algılanamadı — tekrar mikrofona dokunun";
+                    return;
+                }
+
+                if (listeningMode === "need_phone") {
+                    const ok = await handleSpokenContact("phone", spoken);
+                    if (ok && voiceNeedAddress && !voiceNeedAddress.value.trim()) {
+                        listeningMode = "need_address";
+                        if (statusText) statusText.textContent = "Telefon alındı. Şimdi tam teslimat adresinizi söyleyin.";
+                        speakTurkish("Telefon numaranız kaydedildi. Şimdi tam teslimat adresinizi söyler misiniz?", () => startListening("need_address"));
+                    } else if (ok) {
+                        listeningMode = "confirm";
+                        if (statusText) statusText.textContent = "İletişim bilgileriniz tamam! Şimdi yayınlayabilirsiniz.";
+                        speakTurkish("Bilgileriniz tamamlandı. Onaylıyorsanız Evet onayla deyin veya Yayınla düğmesine basın.");
+                    }
+                    return;
+                }
+
+                if (listeningMode === "need_address") {
+                    const ok = await handleSpokenContact("address", spoken);
+                    if (ok) {
+                        listeningMode = "confirm";
+                        if (statusText) statusText.textContent = "Adresiniz alındı! Şimdi yayınlayabilirsiniz.";
+                        speakTurkish("Teslimat adresiniz kaydedildi. Onaylıyorsanız Evet onayla deyin veya Yayınla düğmesine basın.");
+                    }
+                    return;
+                }
+
+                if (listeningMode === "confirm" && currentDraft) {
+                    if (/^(?:evet|onayla|onaylıyorum|yayınla|gönder|tamam)\b/i.test(spoken)) {
+                        publishVoiceDraft();
+                        return;
+                    }
+                    if (/^(?:hayır|iptal|vazgeç)\b/i.test(spoken)) {
+                        listeningMode = "command";
+                        if (statusText) statusText.textContent = "Düzenleme için yeni bilginizi söyleyebilirsiniz";
+                        speakTurkish("İlan henüz yayınlanmadı. Eklemek veya değiştirmek istediğiniz bilgiyi söyleyebilirsiniz.");
+                        return;
+                    }
+                }
+
+                analyzeTranscript(spoken);
+            },
+            onError: (errCode) => {
+                stopListeningUI();
+                activeVoiceSession = null;
+                if (errCode !== "aborted" && errCode !== "no-speech") {
+                    showToast("Mikrofon algılamasında sorun oluştu, metin girişini de kullanabilirsiniz.", "warning");
+                    if (statusText) statusText.textContent = "Mikrofon durdu — tekrar dokunun veya yazın";
+                }
+            }
+        });
+
+        if (!session) {
             showToast("Bu tarayıcıda Web Speech API desteklenmiyor. Metin alanını kullanabilirsiniz.", "warning");
             return;
         }
 
-        if (isListening && recognition) {
-            recognition.stop();
-            return;
-        }
-
-        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-
-        recognition = new SpeechRecognition();
-        recognition.lang = "tr-TR";
-        recognition.interimResults = true;
-        recognition.continuous = false;
-
+        activeVoiceSession = session;
         isListening = true;
         if (micBtn) micBtn.classList.add("listening");
         if (micIcon) micIcon.className = "fa-solid fa-stop";
         if (statusText) {
-            statusText.textContent = listeningMode === "confirm"
-                ? "Dinleniyor... 'Evet, onayla' veya ek bilginizi söyleyin"
-                : "Dinleniyor... Lütfen konuşun";
+            if (listeningMode === "need_phone") {
+                statusText.textContent = "Telefon numaranızı söyleyin (bitince 3 sn bekleyin)...";
+            } else if (listeningMode === "need_address") {
+                statusText.textContent = "Tam teslimat adresinizi söyleyin (bitince 3 sn bekleyin)...";
+            } else if (listeningMode === "confirm") {
+                statusText.textContent = "Dinleniyor... 'Evet, onayla' veya ek bilginizi söyleyin";
+            } else {
+                statusText.textContent = "Dinleniyor... Rahatça konuşun (bitince 3 sn bekleyin veya durdurun)";
+            }
         }
-
-        let finalTranscript = "";
-
-        recognition.onresult = (event) => {
-            let interim = "";
-            for (let i = event.resultIndex; i < event.results.length; i++) {
-                const piece = event.results[i][0].transcript;
-                if (event.results[i].isFinal) {
-                    finalTranscript += piece + " ";
-                } else {
-                    interim += piece;
-                }
-            }
-            if (transcriptInput) {
-                transcriptInput.value = (finalTranscript + interim).trim();
-            }
-        };
-
-        recognition.onerror = (event) => {
-            stopListeningUI();
-            if (event.error !== "aborted") {
-                showToast("Mikrofon algılamasında sorun oluştu, metin girişini de kullanabilirsiniz.", "warning");
-                if (statusText) statusText.textContent = "Mikrofon durdu — tekrar dokunun veya yazın";
-            }
-        };
-
-        recognition.onend = () => {
-            stopListeningUI();
-            const spoken = (transcriptInput ? transcriptInput.value : finalTranscript).trim();
-            if (!spoken) {
-                if (statusText) statusText.textContent = "Ses algılanamadı — tekrar mikrofona dokunun";
-                return;
-            }
-
-            if (listeningMode === "confirm" && currentDraft) {
-                if (/^(?:evet|onayla|onaylıyorum|yayınla|gönder|tamam)\b/i.test(spoken)) {
-                    publishVoiceDraft();
-                    return;
-                }
-                if (/^(?:hayır|iptal|vazgeç)\b/i.test(spoken)) {
-                    listeningMode = "command";
-                    if (statusText) statusText.textContent = "Düzenleme için yeni bilginizi söyleyebilirsiniz";
-                    speakTurkish("İlan henüz yayınlanmadı. Eklemek veya değiştirmek istediğiniz bilgiyi söyleyebilirsiniz.");
-                    return;
-                }
-            }
-
-            analyzeTranscript(spoken);
-        };
-
-        try {
-            recognition.start();
-        } catch (err) {
-            stopListeningUI();
-            showToast("Mikrofon başlatılamadı.", "danger");
-        }
+        session.start();
     }
 
     async function publishVoiceDraft() {
@@ -1569,17 +1936,27 @@ function setupVoiceAssistant() {
         if (currentDraft.district) formData.append("district", currentDraft.district);
 
         if (listingType === "need") {
-            const phone = voiceNeedPhone ? voiceNeedPhone.value.trim() : "";
-            const address = voiceNeedAddress ? voiceNeedAddress.value.trim() : "";
-            if (!phone || !address) {
-                showToast("KVKK gereği sesle alınmayan telefon ve teslimat adresini lütfen doldurun.", "warning");
-                speakTurkish("Onayınız alındı. Güvenlik nedeniyle telefon ve teslimat adresinizi kutulara girdikten sonra Yayınla düğmesine basın.");
-                if (voiceNeedPhone && !phone) voiceNeedPhone.focus();
-                else if (voiceNeedAddress && !address) voiceNeedAddress.focus();
+            const phone = (voiceNeedPhone ? voiceNeedPhone.value.trim() : "") || (activeUser.phone || "");
+            const address = (voiceNeedAddress ? voiceNeedAddress.value.trim() : "") || (activeUser.address || "");
+            if (!phone) {
+                showToast("Telefon numaranızı sesle söyleyebilirsiniz.", "warning");
+                speakTurkish("Yayınlamak için telefon numaranızı sesli olarak söyler misiniz?", () => startListening("need_phone"));
+                return;
+            }
+            if (!address) {
+                showToast("Teslimat adresinizi sesle söyleyebilirsiniz.", "warning");
+                speakTurkish("Yayınlamak için tam teslimat adresinizi sesli olarak söyler misiniz?", () => startListening("need_address"));
                 return;
             }
             formData.append("contact_phone", phone);
             formData.append("contact_address", address);
+
+            // Kullanıcının yerel önbelleğini de güncel tut
+            if (!activeUser.phone || !activeUser.address) {
+                activeUser.phone = activeUser.phone || phone;
+                activeUser.address = activeUser.address || address;
+                localStorage.setItem("user", JSON.stringify(activeUser));
+            }
         }
 
         if (publishBtn) publishBtn.disabled = true;
@@ -1657,10 +2034,13 @@ function setupVoiceAssistant() {
     voiceModal.addEventListener("click", (e) => {
         if (e.target === voiceModal) closeVoiceModal();
     });
-    if (micBtn) micBtn.addEventListener("click", startListening);
-    if (answerMicBtn) answerMicBtn.addEventListener("click", () => {
-        listeningMode = "command";
-        startListening();
+    if (micBtn) micBtn.addEventListener("click", () => startListening());
+    if (answerMicBtn) answerMicBtn.addEventListener("click", () => startListening("command"));
+    if (voicePhoneMicBtn) voicePhoneMicBtn.addEventListener("click", () => {
+        speakTurkish("Telefon numaranızı söyleyin.", () => startListening("need_phone"));
+    });
+    if (voiceAddressMicBtn) voiceAddressMicBtn.addEventListener("click", () => {
+        speakTurkish("Tam teslimat adresinizi söyleyin.", () => startListening("need_address"));
     });
     if (analyzeBtn) analyzeBtn.addEventListener("click", () => analyzeTranscript(transcriptInput.value));
     if (replayTtsBtn) replayTtsBtn.addEventListener("click", () => speakTurkish(lastConfirmationSpeech));

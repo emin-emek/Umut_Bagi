@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
     disability_percentage INTEGER,
     disability_group VARCHAR(100),
     tc_hash VARCHAR(64) UNIQUE,
-    report_expiry_date DATE
+    report_expiry_date DATE,
+    phone VARCHAR(20),
+    address TEXT
 );
 
 -- Listings (İlanlar/İhtiyaçlar) Tablosu

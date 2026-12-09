@@ -127,7 +127,7 @@ _TC_PATTERN = re.compile(r"\b[1-9]\d{10}\b")
 
 _SUFFIX_PATTERN = re.compile(
     r"(?:'|\u2019)(?:da|de|ta|te|dan|den|tan|ten|dayım|deyim|tayım|teyim|dıyım|diyim|dım|dim|lı|li|lu|lü|lıyım|liyim|luyum|lüyüm|ya|ye|a|e)$"
-    r"|(?:dayım|deyim|tayım|teyim|dıyım|diyim|dan|den|tan|ten|lıyım|liyim|luyum|lüyüm|da|de|ta|te|lı|li|lu|lü)$",
+    r"|(?:dayım|deyim|tayım|teyim|dıyım|diyim|lıyım|liyim|luyum|lüyüm|dan|den|tan|ten)$",
     re.IGNORECASE,
 )
 
@@ -255,10 +255,14 @@ def normalize_category(raw_category: Optional[str]) -> str:
 
 def _clean_location_token(token: str) -> str:
     stripped = re.sub(r"^[^\wçğıöşüÇĞİÖŞÜ]+|[^\wçğıöşüÇĞİÖŞÜ]+$", "", token or "")
+    has_apostrophe = ("'" in stripped) or ("\u2019" in stripped)
     no_apostrophe = stripped.split("'")[0].split("\u2019")[0]
     if tr_lower(no_apostrophe) in TURKISH_PROVINCES:
         return no_apostrophe
-    return _SUFFIX_PATTERN.sub("", no_apostrophe)
+    if has_apostrophe:
+        return no_apostrophe
+    candidate = _SUFFIX_PATTERN.sub("", no_apostrophe)
+    return candidate if len(candidate) >= 4 else no_apostrophe
 
 
 def _extract_location(text: str) -> Tuple[Optional[str], Optional[str]]:
@@ -715,3 +719,320 @@ def analyze_voice_transcript(
     result["pii_redacted"] = pii_redacted
     result["fallback_on_error"] = fallback_used_on_error
     return result
+
+
+_TR_DIGITS = {
+    "sıfır": 0,
+    "sifir": 0,
+    "bir": 1,
+    "iki": 2,
+    "üç": 3,
+    "uc": 3,
+    "dört": 4,
+    "dort": 4,
+    "beş": 5,
+    "bes": 5,
+    "altı": 6,
+    "alti": 6,
+    "yedi": 7,
+    "sekiz": 8,
+    "dokuz": 9,
+}
+
+_TR_TENS = {
+    "on": 10,
+    "yirmi": 20,
+    "otuz": 30,
+    "kırk": 40,
+    "kirk": 40,
+    "elli": 50,
+    "altmış": 60,
+    "altmis": 60,
+    "yetmiş": 70,
+    "yetmis": 70,
+    "seksen": 80,
+    "doksan": 90,
+}
+
+
+def normalize_spoken_phone(text: str) -> Optional[str]:
+    """
+    Rakamları veya Türkçe sesli okunan sayıları ('sıfır beş yüz otuz iki...')
+    standart Türkiye telefon numarasına dönüştürür.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return None
+
+    # Önce doğrudan rakam dizisi yakalamayı dene
+    direct_match = _PHONE_PATTERN.search(raw)
+    if direct_match:
+        digits = re.sub(r"\D", "", direct_match.group(0))
+        if digits.startswith("90") and len(digits) == 12:
+            digits = "0" + digits[2:]
+        elif digits.startswith("5") and len(digits) == 10:
+            digits = "0" + digits
+        if len(digits) == 11:
+            return f"{digits[:4]} {digits[4:7]} {digits[7:9]} {digits[9:11]}"
+        return digits
+
+    tokens = re.findall(r"[a-zçğıöşü0-9]+", tr_lower(raw))
+    collected: List[str] = []
+    current_group: Optional[int] = None
+
+    def flush_group():
+        nonlocal current_group
+        if current_group is not None:
+            collected.append(str(current_group))
+            current_group = None
+
+    for tok in tokens:
+        if tok.isdigit():
+            flush_group()
+            collected.append(tok)
+        elif tok in _TR_DIGITS:
+            val = _TR_DIGITS[tok]
+            if val == 0:
+                flush_group()
+                collected.append("0")
+            elif current_group is not None and current_group % 10 == 0 and current_group > 0:
+                current_group += val
+            else:
+                flush_group()
+                current_group = val
+        elif tok in ("yüz", "yuz"):
+            if current_group is not None and 1 <= current_group <= 9:
+                current_group *= 100
+            else:
+                flush_group()
+                current_group = 100
+        elif tok in _TR_TENS:
+            val = _TR_TENS[tok]
+            if current_group is not None and current_group % 100 == 0:
+                current_group += val
+            else:
+                flush_group()
+                current_group = val
+        else:
+            flush_group()
+
+    flush_group()
+    digits = "".join(collected)
+    if digits.startswith("90") and len(digits) >= 12:
+        digits = "0" + digits[2:12]
+    elif digits.startswith("5") and len(digits) == 10:
+        digits = "0" + digits
+
+    if len(digits) >= 10:
+        digits = digits[:11]
+        if len(digits) == 11 and digits.startswith("05"):
+            return f"{digits[:4]} {digits[4:7]} {digits[7:9]} {digits[9:11]}"
+        return digits
+    return None
+
+
+def normalize_spoken_email(text: str) -> Optional[str]:
+    """Konuşma metninden ('ayşe nokta demir et gmail nokta com' dahil) e-posta çıkarır."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+
+    direct = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", raw)
+    if direct:
+        return tr_lower(direct.group(0))
+
+    low = tr_lower(raw)
+    # Türkçe karakterleri e-posta adayı için sadeleştir
+    trans = str.maketrans("çğıöşü", "cgiosu")
+    norm = low.translate(trans)
+    norm = re.sub(r"\b(kuyruklu a|et isareti|at isareti|et|at)\b", "@", norm)
+    norm = re.sub(r"\b(nokta|dot)\b", ".", norm)
+    norm = re.sub(r"\b(alt tire|alttire|underscore)\b", "_", norm)
+    norm = re.sub(r"\b(tire|eksi)\b", "-", norm)
+    # @ ve . çevresindeki boşlukları birleştir
+    norm = re.sub(r"\s*@\s*", "@", norm)
+    norm = re.sub(r"\s*\.\s*", ".", norm)
+    norm = re.sub(r"\s*_\s*", "_", norm)
+    norm = re.sub(r"\s*-\s*", "-", norm)
+    # Kullanıcı adı içindeki olası boşlukları (örn: "ayse demir@gmail.com" -> "aysedemir@gmail.com" ya da son 1-2 parça)
+    match = re.search(r"([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})", norm)
+    if match:
+        return match.group(1)
+    return None
+
+
+def _extract_name_from_registration(text: str) -> Optional[str]:
+    patterns = [
+        r"(?:benim\s+adım|adım|ismim)\s+([A-ZÇĞİÖŞÜa-zçğıöşü]+(?:\s+[A-ZÇĞİÖŞÜa-zçğıöşü]+){1,2})",
+        r"(?:merhaba|selam)?\s*,?\s*ben\s+([A-ZÇĞİÖŞÜ][a-zçğıöşü]+(?:\s+[A-ZÇĞİÖŞÜ][a-zçğıöşü]+){1,2})",
+    ]
+    stop_words = {"ihtiyaç", "engelli", "bağışçı", "destekçi", "görme", "ortopedik", "işitme", "telefonum", "adresim", "mailim"}
+    for pat in patterns:
+        m = re.search(pat, text or "", re.IGNORECASE)
+        if m:
+            words = m.group(1).strip().split()
+            filtered = []
+            for w in words:
+                if tr_lower(w) in stop_words:
+                    break
+                filtered.append(tr_capitalize(w))
+            if 1 <= len(filtered) <= 3:
+                return " ".join(filtered)
+    return None
+
+
+def _extract_address_from_text(text: str) -> Optional[str]:
+    m = re.search(
+        r"(?:adresim|teslimat adresim|açık adresim|adres)\s*(?::|ise)?\s*([^\n.;]+(?:mah(?:allesi)?|sok(?:ak|ağı)?|cad(?:de|desi)?|no|bulvar|apartman|daire)[^\n;]*)",
+        text or "",
+        re.IGNORECASE,
+    )
+    if m:
+        return m.group(1).strip(" ,.")
+    if any(k in tr_lower(text) for k in ("mahalle", "mah.", "sokak", "sok.", "cadde", "cad.", "no:", "no ", "daire", "apartman")):
+        cleaned = re.sub(r"(?:adresim|adres)\s*:?\s*", "", text or "", flags=re.IGNORECASE).strip(" ,.")
+        if len(cleaned) >= 8:
+            return cleaned
+    return None
+
+
+def analyze_voice_registration(
+    transcript: str,
+    current_draft: Optional[Dict[str, Any]] = None,
+    api_key: Optional[str] = None,
+    model: str = "gemini-2.5-flash",
+) -> Dict[str, Any]:
+    """
+    Sesli kayıt asistanı: konuşma metninden Ad Soyad, Rol ('disabled'|'donor'),
+    E-posta, Telefon, Adres ve Engel Özeti çıkarır; eksik alan varsa TTS sorusu üretir.
+    """
+    raw = (transcript or "").strip()
+    draft = dict(current_draft or {})
+    low = tr_lower(raw)
+
+    # Ad Soyad
+    name = _extract_name_from_registration(raw) or draft.get("name")
+    if not name and draft.get("awaiting_field") == "ad_soyad":
+        candidate_words = [w for w in re.findall(r"[A-ZÇĞİÖŞÜa-zçğıöşü]+", raw) if len(w) >= 2]
+        if 1 <= len(candidate_words) <= 3:
+            name = " ".join(tr_capitalize(w) for w in candidate_words)
+
+    # Rol
+    role = draft.get("role")
+    if any(k in low for k in ("bağışçı", "bagisci", "destekçi", "destekci", "bağış yapmak", "bagis yapmak", "yardım etmek", "yardim etmek")):
+        role = "donor"
+    elif any(k in low for k in ("ihtiyaç sahibi", "ihtiyac sahibi", "engelli", "hasta", "tekerlekli", "görme", "işitme", "ortopedik")):
+        role = "disabled"
+
+    # E-posta, Telefon, Adres
+    email = normalize_spoken_email(raw) or draft.get("email")
+    phone = normalize_spoken_phone(raw) or draft.get("phone")
+    address = _extract_address_from_text(raw) or draft.get("address")
+    if not address and draft.get("awaiting_field") == "adres" and len(raw) >= 8:
+        address = raw.strip(" ,.")
+
+    # Engel özeti (disabled rolü için)
+    disability_summary = draft.get("disability_summary")
+    if role == "disabled":
+        if any(k in low for k in ("görme", "ortopedik", "işitme", "engelli", "kronik", "felç", "yürüme")):
+            disability_summary = disability_summary or raw[:200]
+        if not disability_summary:
+            disability_summary = "Sesli kayıt ile oluşturulan ihtiyaç sahibi profili"
+
+    # Gemini opsiyonel zenginleştirme (sadece key varsa ve temel alanlar eksikse)
+    engine = "fallback"
+    if api_key and api_key.strip() and (not name or not role or not address):
+        try:
+            reg_schema = {
+                "type": "OBJECT",
+                "properties": {
+                    "name": {"type": "STRING", "nullable": True},
+                    "role": {"type": "STRING", "enum": ["disabled", "donor"], "nullable": True},
+                    "email": {"type": "STRING", "nullable": True},
+                    "phone": {"type": "STRING", "nullable": True},
+                    "address": {"type": "STRING", "nullable": True},
+                    "disability_summary": {"type": "STRING", "nullable": True},
+                },
+            }
+            payload = {
+                "system_instruction": {
+                    "parts": [{
+                        "text": (
+                            "Kullanıcı Umut Bağı platformuna sesle kayıt oluyor. "
+                            "Ad soyad, rol ('disabled' veya 'donor'), e-posta, telefon ve teslimat/ikamet adresi alanlarını çıkar."
+                        )
+                    }]
+                },
+                "contents": [{"role": "user", "parts": [{"text": json.dumps({"current_draft": draft, "transcript": raw}, ensure_ascii=False)}]}],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json", "responseSchema": reg_schema},
+            }
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model or 'gemini-2.5-flash'}:generateContent"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key.strip()},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            txt = body["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(txt)
+            name = name or parsed.get("name")
+            role = role or parsed.get("role")
+            email = email or normalize_spoken_email(parsed.get("email") or "")
+            phone = phone or normalize_spoken_phone(parsed.get("phone") or "")
+            address = address or parsed.get("address")
+            if role == "disabled" and parsed.get("disability_summary"):
+                disability_summary = parsed.get("disability_summary")
+            engine = "gemini"
+        except Exception:
+            engine = "fallback"
+
+    missing_fields: List[str] = []
+    if not name:
+        missing_fields.append("ad_soyad")
+    if not role:
+        missing_fields.append("rol")
+    if not email:
+        missing_fields.append("eposta")
+    if not phone:
+        missing_fields.append("telefon")
+    if not address:
+        missing_fields.append("adres")
+
+    awaiting_field = missing_fields[0] if missing_fields else None
+    follow_up_question = None
+    if awaiting_field == "ad_soyad":
+        follow_up_question = "Adınızı ve soyadınızı öğrenebilir miyim?"
+    elif awaiting_field == "rol":
+        follow_up_question = "Platforma ihtiyaç sahibi olarak mı yoksa bağışçı olarak mı katılmak istiyorsunuz?"
+    elif awaiting_field == "eposta":
+        follow_up_question = "Hesabınız için e-posta adresinizi söyleyebilir misiniz? Örneğin ahmet nokta yılmaz et gmail nokta com gibi."
+    elif awaiting_field == "telefon":
+        follow_up_question = "İletişim için telefon numaranızı söyler misiniz?"
+    elif awaiting_field == "adres":
+        follow_up_question = "Teslimat ve konum eşleştirmesi için tam adresinizi mahalle, sokak ve ilçe bilgisiyle söyler misiniz?"
+
+    role_label = "İhtiyaç Sahibi" if role == "disabled" else ("Bağışçı" if role == "donor" else "Belirtilmedi")
+    confirmation_speech = (
+        f"Sayın {name or 'kullanıcı'}, {role_label} rolüyle kaydınız hazırlandı. "
+        f"E-posta adresiniz {email or ''}, telefonunuz {phone or ''}. Kayıt işlemini onaylıyor musunuz?"
+    )
+
+    return {
+        "engine": engine,
+        "draft": {
+            "name": name,
+            "role": role,
+            "email": email,
+            "phone": phone,
+            "address": address,
+            "disability_summary": disability_summary if role == "disabled" else None,
+            "awaiting_field": awaiting_field,
+        },
+        "missing_fields": missing_fields,
+        "needs_follow_up": len(missing_fields) > 0,
+        "follow_up_question": follow_up_question,
+        "confirmation_speech": confirmation_speech,
+        "is_complete": len(missing_fields) == 0,
+    }

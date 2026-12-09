@@ -17,6 +17,8 @@ class User(db.Model):
     disability_group = db.Column(db.String(100), nullable=True)
     tc_hash = db.Column(db.String(64), unique=True, nullable=True)
     report_expiry_date = db.Column(db.Date, nullable=True)
+    phone = db.Column(db.String(20), nullable=True)
+    address = db.Column(db.Text, nullable=True)
 
     # Rollerin geçerliliğini veri tabanı düzeyinde denetlemek için Check Constraint ekliyoruz
     __table_args__ = (
@@ -54,9 +56,9 @@ class User(db.Model):
         
         return (donations_matched + needs_fulfilled) * 50
 
-    def to_dict(self):
+    def to_dict(self, include_private=False):
         """Model verilerini sözlük biçimine dönüştürür."""
-        return {
+        data = {
             "id": self.id,
             "name": self.name,
             "email": self.email,
@@ -68,6 +70,10 @@ class User(db.Model):
             "report_expiry_date": self.report_expiry_date.isoformat() if self.report_expiry_date else None,
             "goodness_points": self.get_goodness_points()
         }
+        if include_private:
+            data["phone"] = self.phone
+            data["address"] = self.address
+        return data
 
     def __repr__(self):
         return f"<User {self.email} ({self.role})>"

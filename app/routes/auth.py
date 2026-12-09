@@ -18,7 +18,33 @@ def csrf_token():
 @login_required
 def get_me():
     """Oturum açmış aktif kullanıcının bilgilerini döndürür."""
-    return jsonify({"user": g.current_user.to_dict()}), 200
+    return jsonify({"user": g.current_user.to_dict(include_private=True)}), 200
+
+
+@auth_bp.route('/profile', methods=['PUT'])
+@login_required
+def update_profile():
+    """Oturum açmış kullanıcının telefon ve teslimat adresi bilgilerini günceller."""
+    data = request.get_json(silent=True) or {}
+    user = g.current_user
+
+    phone = (data.get('phone') or '').strip() or None
+    address = (data.get('address') or '').strip() or None
+
+    if phone is not None:
+        user.phone = phone[:20]
+    if address is not None:
+        user.address = address
+
+    try:
+        db.session.commit()
+        return jsonify({
+            "message": "İletişim bilgileriniz güncellendi.",
+            "user": user.to_dict(include_private=True),
+        }), 200
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Profil güncellenirken bir sunucu hatası oluştu."}), 500
 
 
 @auth_bp.route('/register', methods=['POST'])
@@ -30,6 +56,9 @@ def register():
     email = (data.get('email') or '').strip().lower()
     role = (data.get('role') or '').strip()
     disability_summary = data.get('disability_summary')
+    phone = (data.get('phone') or '').strip()[:20] or None
+    address = (data.get('address') or '').strip() or None
+    auto_login = bool(data.get('auto_login', False))
 
     if not name or not email or not role:
         return jsonify({"error": "Eksik parametre. 'name', 'email' ve 'role' zorunludur."}), 400
@@ -49,20 +78,22 @@ def register():
             email=email,
             role=role,
             disability_summary=disability_summary if role == 'disabled' else None,
+            phone=phone,
+            address=address,
             is_verified=False,
         )
         db.session.add(new_user)
         db.session.commit()
 
-        return (
-            jsonify(
-                {
-                    "message": "Kullanıcı başarıyla kaydedildi.",
-                    "user": new_user.to_dict(),
-                }
-            ),
-            201,
-        )
+        payload = {
+            "message": "Kullanıcı başarıyla kaydedildi.",
+            "user": new_user.to_dict(include_private=True),
+        }
+        if auto_login:
+            login_user_session(new_user)
+            payload["csrf_token"] = get_csrf_token()
+
+        return jsonify(payload), 201
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Kayıt işlemi sırasında bir sunucu hatası oluştu."}), 500
@@ -87,7 +118,7 @@ def login():
         jsonify(
             {
                 "message": "Giriş başarılı.",
-                "user": user.to_dict(),
+                "user": user.to_dict(include_private=True),
                 "csrf_token": get_csrf_token(),
             }
         ),
@@ -137,8 +168,14 @@ def demo_login():
             role=role,
             is_verified=(role == 'admin'),
             disability_summary="İhtiyaç sahibi demo hesabı" if role == 'disabled' else None,
+            phone="0555 123 45 67" if role == 'disabled' else None,
+            address="Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya" if role == 'disabled' else None,
         )
         db.session.add(user)
+        db.session.commit()
+    elif role == 'disabled' and (not user.phone or not user.address):
+        user.phone = user.phone or "0555 123 45 67"
+        user.address = user.address or "Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya"
         db.session.commit()
 
     login_user_session(user)
@@ -147,7 +184,7 @@ def demo_login():
         jsonify(
             {
                 "message": "Demo girişi başarılı.",
-                "user": user.to_dict(),
+                "user": user.to_dict(include_private=True),
                 "csrf_token": get_csrf_token(),
             }
         ),

@@ -1,7 +1,11 @@
 from flask import Blueprint, current_app, g, jsonify, request
 
 from app.security import login_required
-from app.services.voice_assistant import analyze_voice_transcript
+from app.services.voice_assistant import (
+    analyze_voice_registration,
+    analyze_voice_transcript,
+    normalize_spoken_phone,
+)
 
 voice_bp = Blueprint("voice", __name__, url_prefix="/voice")
 
@@ -47,3 +51,52 @@ def parse_voice_command():
         model=current_app.config.get("GEMINI_MODEL", "gemini-2.5-flash"),
     )
     return jsonify(result), 200
+
+
+@voice_bp.route("/register-parse", methods=["POST"])
+def parse_voice_registration():
+    """Sesli kayıt asistanı için konuşma metninden üyelik bilgilerini çıkarır."""
+    data = request.get_json(silent=True) or {}
+    transcript = (data.get("transcript") or "").strip()
+
+    if not transcript:
+        return jsonify({"error": "Konuşma metni boş olamaz."}), 400
+
+    if len(transcript) > 2000:
+        return jsonify({"error": "Konuşma metni en fazla 2000 karakter olabilir."}), 400
+
+    current_draft = data.get("current_draft")
+    if current_draft is not None and not isinstance(current_draft, dict):
+        return jsonify({"error": "Taslak formatı geçersiz."}), 400
+
+    result = analyze_voice_registration(
+        transcript=transcript,
+        current_draft=current_draft,
+        api_key=current_app.config.get("GEMINI_API_KEY"),
+        model=current_app.config.get("GEMINI_MODEL", "gemini-2.5-flash"),
+    )
+    return jsonify(result), 200
+
+
+@voice_bp.route("/contact-parse", methods=["POST"])
+@login_required
+def parse_voice_contact():
+    """Sesli söylenen telefon veya adres metnini temizler."""
+    data = request.get_json(silent=True) or {}
+    field = (data.get("field") or "").strip()
+    transcript = (data.get("transcript") or "").strip()
+
+    if not transcript:
+        return jsonify({"error": "Konuşma metni boş olamaz."}), 400
+
+    if field == "phone":
+        normalized = normalize_spoken_phone(transcript)
+        if not normalized:
+            return jsonify({"error": "Telefon numarası algılanamadı, lütfen tekrar söyleyin."}), 400
+        return jsonify({"field": "phone", "value": normalized}), 200
+
+    if field == "address":
+        cleaned = transcript.strip(" ,.")
+        return jsonify({"field": "address", "value": cleaned}), 200
+
+    return jsonify({"error": "Geçersiz alan adı."}), 400

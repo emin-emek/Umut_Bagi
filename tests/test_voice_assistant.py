@@ -356,3 +356,104 @@ def test_voice_draft_publishes_to_listings_for_both_roles(voice_app_ctx, voice_c
 
     with voice_app_ctx["app"].app_context():
         assert Listing.query.count() == 2
+
+
+def test_voice_preserves_kadirli_district_name(voice_client):
+    csrf = _login_as(voice_client, "ayse.voice@example.com")
+    resp = voice_client.post(
+        "/api/voice/parse",
+        json={"transcript": "Osmaniye Kadirli'den arıyorum, tekerlekli sandalyeye ihtiyacım var."},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["draft"]["city"] == "Osmaniye"
+    assert data["draft"]["district"] == "Kadirli"
+    assert "Kadirli" in data["draft"]["title"]
+
+
+def test_voice_registration_spoken_phone_email_and_listing_autofill(voice_app_ctx, voice_client):
+    csrf = _get_csrf(voice_client)
+
+    turn1 = voice_client.post(
+        "/api/voice/register-parse",
+        json={"transcript": "Ben Zeynep Yılmaz, görme engelli ihtiyaç sahibiyim."},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert turn1.status_code == 200
+    d1 = turn1.get_json()
+    assert d1["needs_follow_up"] is True
+    assert d1["draft"]["name"] == "Zeynep Yılmaz"
+    assert d1["draft"]["role"] == "disabled"
+
+    turn2 = voice_client.post(
+        "/api/voice/register-parse",
+        json={
+            "transcript": (
+                "E-postam zeynep nokta yilmaz et gmail nokta com, "
+                "telefonum sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi, "
+                "adresim Osmaniye Kadirli Şehit Mustafa Yağız Mahallesi No 5"
+            ),
+            "current_draft": d1["draft"],
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert turn2.status_code == 200
+    d2 = turn2.get_json()
+    assert d2["is_complete"] is True
+    assert d2["draft"]["email"] == "zeynep.yilmaz@gmail.com"
+    assert d2["draft"]["phone"] == "0532 123 45 67"
+    assert "Kadirli" in d2["draft"]["address"]
+
+    reg_resp = voice_client.post(
+        "/api/auth/register",
+        json={
+            "name": d2["draft"]["name"],
+            "email": d2["draft"]["email"],
+            "role": d2["draft"]["role"],
+            "phone": d2["draft"]["phone"],
+            "address": d2["draft"]["address"],
+            "disability_summary": d2["draft"]["disability_summary"],
+            "auto_login": True,
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert reg_resp.status_code == 201
+    reg_data = reg_resp.get_json()
+    assert reg_data["user"]["phone"] == "0532 123 45 67"
+    new_csrf = reg_data["csrf_token"]
+
+    # Kayıtta verilen telefon ve adres yeni ihtiyaç ilanında otomatik kullanılmalı
+    create_need = voice_client.post(
+        "/api/listings",
+        data={
+            "title": "Osmaniye Kadirli'da Beyaz Baston İhtiyacı",
+            "category": "Erişilebilirlik",
+            "description": "Beyaz baston talep ediyorum.",
+            "listing_type": "need",
+            "city": "Osmaniye",
+            "district": "Kadirli",
+        },
+        headers={"X-CSRF-Token": new_csrf},
+    )
+    assert create_need.status_code == 201
+    listing_data = create_need.get_json()["listing"]
+    assert listing_data["contact_phone"] == "0532 123 45 67"
+    assert "Kadirli" in listing_data["contact_address"]
+
+
+def test_voice_contact_parse_and_user_privacy(voice_app_ctx, voice_client):
+    csrf = _login_as(voice_client, "ayse.voice@example.com")
+    resp = voice_client.post(
+        "/api/voice/contact-parse",
+        json={"field": "phone", "transcript": "sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["value"] == "0532 123 45 67"
+
+    with voice_app_ctx["app"].app_context():
+        u = User.query.filter_by(email="ayse.voice@example.com").first()
+        u.phone = "0532 123 45 67"
+        assert "phone" not in u.to_dict()
+        assert u.to_dict(include_private=True)["phone"] == "0532 123 45 67"
