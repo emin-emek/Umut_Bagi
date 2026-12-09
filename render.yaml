@@ -15,6 +15,30 @@ services:
         value: "*"
       - key: PYTHON_VERSION
         value: "3.11.0"
+      - key: REPORT_ENCRYPTION_KEY
+        sync: false
+      - key: REPORT_RETENTION_DAYS
+        value: "30"
+      - key: ENABLE_DEMO_LOGIN
+        value: "false"
+
+  - type: cron
+    name: umut-bagi-report-purge
+    runtime: python
+    schedule: "0 3 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python purge_expired_reports.py
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: umut-bagi-db
+          property: connectionString
+      - key: REPORT_ENCRYPTION_KEY
+        sync: false
+      - key: REPORT_RETENTION_DAYS
+        value: "30"
 
 databases:
   - name: umut-bagi-db

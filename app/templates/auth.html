@@ -5,13 +5,13 @@
 {% block content %}
 <div class="auth-wrapper">
     <div class="auth-container">
-        <!-- Tab Menüsü -->
-        <!-- Tek Tıkla Demo (CİMER/Jüri) Bölümü -->
+        {% if enable_demo_login %}
+        <!-- Tek Tıkla Demo Bölümü (Yalnızca ENABLE_DEMO_LOGIN=true iken görünür) -->
         <div class="demo-login-section" style="margin-bottom: 2rem; padding: 1.5rem; background: rgba(0,255,255,0.05); border: 1px solid var(--border-glass); border-radius: 12px; text-align: center;">
             <h3 style="margin-bottom: 1rem; color: var(--primary); font-size: 1.2rem;">
-                <i class="fa-solid fa-bolt"></i> Tek Tıkla İnceleme (CİMER / Jüri)
+                <i class="fa-solid fa-bolt"></i> Tek Tıkla İnceleme (Demo Modu)
             </h3>
-            <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 1.5rem;">Kayıt olmadan sistemi anında test etmek için bir rol seçin:</p>
+            <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 1.5rem;">Kayıt olmadan sistemi test etmek için bir rol seçin:</p>
             <div style="display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center;">
                 <button onclick="demoLogin('admin')" class="btn btn-outline" style="flex: 1; min-width: 140px; border-color: var(--primary); color: var(--text-light);">
                     <i class="fa-solid fa-shield-halved"></i> Yönetici
@@ -24,6 +24,7 @@
                 </button>
             </div>
         </div>
+        {% endif %}
 
         <div class="auth-tabs">
             <button class="auth-tab active" id="tab-login">Giriş Yap</button>
@@ -34,12 +35,12 @@
         <form id="form-login" class="auth-form">
             <h2 style="font-size: 1.8rem; margin-bottom: 0.5rem;">Hoş Geldiniz</h2>
             <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 2rem;">Devam etmek için kayıtlı e-posta adresinizi girin.</p>
-            
+
             <div class="form-group">
                 <label for="login-email">E-Posta Adresi</label>
                 <input type="email" id="login-email" placeholder="ornek@email.com" required autocomplete="email">
             </div>
-            
+
             <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem;">
                 <i class="fa-solid fa-right-to-bracket"></i> Giriş Yap
             </button>
@@ -49,33 +50,32 @@
         <form id="form-register" class="auth-form" style="display: none;">
             <h2 style="font-size: 1.8rem; margin-bottom: 0.5rem;">Aramıza Katılın</h2>
             <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 2rem;">Hızlıca profilinizi oluşturun ve dayanışmaya başlayın.</p>
-            
+
             <div class="form-group">
                 <label for="register-name">Ad Soyad</label>
                 <input type="text" id="register-name" placeholder="Ahmet Yılmaz" required autocomplete="name">
             </div>
-            
+
             <div class="form-group">
                 <label for="register-email">E-Posta Adresi</label>
                 <input type="email" id="register-email" placeholder="ahmet@example.com" required autocomplete="email">
             </div>
-            
+
             <div class="form-group">
                 <label for="register-role">Katılım Rolü</label>
                 <select id="register-role" required>
                     <option value="" disabled selected>Rol Seçiniz...</option>
                     <option value="disabled">İhtiyaç Sahibi (Engelli Birey)</option>
                     <option value="donor">Destekçi / Bağışçı</option>
-                    <option value="admin">Vakıf Yöneticisi (Admin)</option>
                 </select>
             </div>
-            
+
             <!-- Rol 'disabled' olduğunda açılacak ek alan -->
             <div class="form-group" id="disability-group" style="display: none;">
                 <label for="register-disability">Engel Durumu ve İhtiyaç Özeti</label>
-                <textarea id="register-disability" placeholder="Lütfen kendinizden ve genel ihtiyaç alanlarınızdan kısaca bahsedin..."></textarea>
+                <textarea id="register-disability" placeholder="Lütfen genel ihtiyaç alanlarınızdan kısaca bahsedin..."></textarea>
             </div>
-            
+
             <button type="submit" class="btn btn-secondary" style="width: 100%; margin-top: 1rem;">
                 <i class="fa-solid fa-user-plus"></i> Kaydol
             </button>
