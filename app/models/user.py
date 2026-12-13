@@ -1,3 +1,4 @@
+from werkzeug.security import check_password_hash, generate_password_hash
 from app import db
 
 class User(db.Model):
@@ -10,6 +11,7 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     name = db.Column(db.String(255), nullable=False)
     email = db.Column(db.String(255), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
     role = db.Column(db.String(50), nullable=False)
     is_verified = db.Column(db.Boolean, default=False, nullable=False)
     disability_summary = db.Column(db.Text, nullable=True)
@@ -42,6 +44,18 @@ class User(db.Model):
         back_populates='matched_donor',
         lazy=True
     )
+
+    def set_password(self, password):
+        """Parolayı güvenli bir biçimde hash'leyerek saklar."""
+        if not isinstance(password, str) or not password:
+            raise ValueError("Parola boş olamaz.")
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        """Verilen parolanın saklanan parola özetiyle eşleşip eşleşmediğini doğrular."""
+        if not self.password_hash or not isinstance(password, str) or not password:
+            return False
+        return check_password_hash(self.password_hash, password)
 
     def get_goodness_points(self):
         """Bağışçıların tamamlanmış iyiliklerine göre dinamik puan hesaplar."""

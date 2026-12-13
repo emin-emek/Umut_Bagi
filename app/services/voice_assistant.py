@@ -122,7 +122,7 @@ TURKISH_PROVINCES: Dict[str, str] = {
     "zonguldak": "Zonguldak",
 }
 
-_PHONE_PATTERN = re.compile(r"(?:\+?90[\s-]?)?(?:0?5\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2})")
+_PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?90[\s-]?)?(?:0?5\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2})(?!\d)")
 _TC_PATTERN = re.compile(r"\b[1-9]\d{10}\b")
 
 _SUFFIX_PATTERN = re.compile(
@@ -220,17 +220,17 @@ def tr_capitalize(word: str) -> str:
 def redact_pii(text: str) -> Tuple[str, bool]:
     """
     KVKK uyumu için konuşma metnini harici yapay zekâ servisine göndermeden önce
-    telefon numarası ve T.C. Kimlik numarası örüntülerini maskeler.
+    T.C. Kimlik numarası ve telefon numarası örüntülerini maskeler.
     """
     redacted = False
     cleaned = text or ""
 
-    if _PHONE_PATTERN.search(cleaned):
-        cleaned = _PHONE_PATTERN.sub("[TELEFON_GIZLENDI]", cleaned)
-        redacted = True
-
     if _TC_PATTERN.search(cleaned):
         cleaned = _TC_PATTERN.sub("[KIMLIK_GIZLENDI]", cleaned)
+        redacted = True
+
+    if _PHONE_PATTERN.search(cleaned):
+        cleaned = _PHONE_PATTERN.sub("[TELEFON_GIZLENDI]", cleaned)
         redacted = True
 
     return cleaned, redacted
@@ -939,54 +939,9 @@ def analyze_voice_registration(
         if not disability_summary:
             disability_summary = "Sesli kayıt ile oluşturulan ihtiyaç sahibi profili"
 
-    # Gemini opsiyonel zenginleştirme (sadece key varsa ve temel alanlar eksikse)
-    engine = "fallback"
-    if api_key and api_key.strip() and (not name or not role or not address):
-        try:
-            reg_schema = {
-                "type": "OBJECT",
-                "properties": {
-                    "name": {"type": "STRING", "nullable": True},
-                    "role": {"type": "STRING", "enum": ["disabled", "donor"], "nullable": True},
-                    "email": {"type": "STRING", "nullable": True},
-                    "phone": {"type": "STRING", "nullable": True},
-                    "address": {"type": "STRING", "nullable": True},
-                    "disability_summary": {"type": "STRING", "nullable": True},
-                },
-            }
-            payload = {
-                "system_instruction": {
-                    "parts": [{
-                        "text": (
-                            "Kullanıcı Umut Bağı platformuna sesle kayıt oluyor. "
-                            "Ad soyad, rol ('disabled' veya 'donor'), e-posta, telefon ve teslimat/ikamet adresi alanlarını çıkar."
-                        )
-                    }]
-                },
-                "contents": [{"role": "user", "parts": [{"text": json.dumps({"current_draft": draft, "transcript": raw}, ensure_ascii=False)}]}],
-                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json", "responseSchema": reg_schema},
-            }
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model or 'gemini-2.5-flash'}:generateContent"
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json", "x-goog-api-key": api_key.strip()},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            txt = body["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(txt)
-            name = name or parsed.get("name")
-            role = role or parsed.get("role")
-            email = email or normalize_spoken_email(parsed.get("email") or "")
-            phone = phone or normalize_spoken_phone(parsed.get("phone") or "")
-            address = address or parsed.get("address")
-            if role == "disabled" and parsed.get("disability_summary"):
-                disability_summary = parsed.get("disability_summary")
-            engine = "gemini"
-        except Exception:
-            engine = "fallback"
+    # KVKK gereği sesli kayıt ayrıştırmasında ham kişisel veriler (ad, telefon, adres,
+    # e-posta, engel özeti) harici yapay zekâ API'sine gönderilmez; tamamen yerel çalışır.
+    engine = "local"
 
     missing_fields: List[str] = []
     if not name:

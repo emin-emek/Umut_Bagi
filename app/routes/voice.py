@@ -1,6 +1,6 @@
 from flask import Blueprint, current_app, g, jsonify, request
 
-from app.security import login_required
+from app.security import login_required, rate_limit, session_required
 from app.services.voice_assistant import (
     analyze_voice_registration,
     analyze_voice_transcript,
@@ -54,8 +54,16 @@ def parse_voice_command():
 
 
 @voice_bp.route("/register-parse", methods=["POST"])
+@session_required
+@rate_limit(
+    bucket="voice_register",
+    limit_config_key="VOICE_REGISTER_RATE_LIMIT",
+    window_config_key="VOICE_REGISTER_RATE_WINDOW_SECONDS",
+    default_limit=20,
+    default_window=60,
+)
 def parse_voice_registration():
-    """Sesli kayıt asistanı için konuşma metninden üyelik bilgilerini çıkarır."""
+    """Sesli kayıt asistanı için konuşma metninden üyelik bilgilerini yerel olarak çıkarır."""
     data = request.get_json(silent=True) or {}
     transcript = (data.get("transcript") or "").strip()
 
@@ -72,8 +80,6 @@ def parse_voice_registration():
     result = analyze_voice_registration(
         transcript=transcript,
         current_draft=current_draft,
-        api_key=current_app.config.get("GEMINI_API_KEY"),
-        model=current_app.config.get("GEMINI_MODEL", "gemini-2.5-flash"),
     )
     return jsonify(result), 200
 

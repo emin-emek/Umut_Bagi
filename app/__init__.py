@@ -12,6 +12,15 @@ load_dotenv()
 # Küresel SQLAlchemy nesnesi
 db = SQLAlchemy()
 
+_WEAK_SECRET_KEYS = {
+    "",
+    "dev-secret-key-change-me",
+    "change-me-to-a-secure-key",
+    "secret",
+    "dev",
+    "changeme",
+}
+
 
 def ensure_schema_columns(app):
     """Mevcut veritabanında yeni eklenen sütunların varlığını kontrol eder ve eksikleri tamamlar."""
@@ -20,6 +29,8 @@ def ensure_schema_columns(app):
         inspector = inspect(db.engine)
         if "users" in inspector.get_table_names():
             existing_user_cols = {col["name"] for col in inspector.get_columns("users")}
+            if "password_hash" not in existing_user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
             if "phone" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
             if "address" not in existing_user_cols:
@@ -50,6 +61,9 @@ def create_app(test_config=None):
     if db_url.startswith("postgres://"):
         db_url = db_url.replace("postgres://", "postgresql://", 1)
 
+    flask_env = (os.environ.get("FLASK_ENV") or "").strip().lower()
+    session_cookie_secure_env = os.environ.get("SESSION_COOKIE_SECURE")
+
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key-change-me"),
         SQLALCHEMY_DATABASE_URI=db_url,
@@ -63,12 +77,40 @@ def create_app(test_config=None):
         CSRF_ENABLED=True,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=False,
+        VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "20")),
+        VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
         GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY"),
         GEMINI_MODEL=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
     )
 
     if test_config is not None:
         app.config.update(test_config)
+
+    is_testing = bool(app.config.get("TESTING", False))
+    is_development = (flask_env == "development") or bool(app.config.get("DEBUG", False))
+
+    if test_config is None or "SESSION_COOKIE_SECURE" not in test_config:
+        if session_cookie_secure_env is not None and session_cookie_secure_env.strip() != "":
+            app.config["SESSION_COOKIE_SECURE"] = (
+                session_cookie_secure_env.strip().lower() in ("1", "true", "yes", "on")
+            )
+        else:
+            app.config["SESSION_COOKIE_SECURE"] = (flask_env == "production") and not is_testing
+
+    raw_secret = app.config.get("SECRET_KEY")
+    secret_key = raw_secret.strip() if isinstance(raw_secret, str) else ""
+    is_weak_secret = (secret_key in _WEAK_SECRET_KEYS) or (len(secret_key) < 16)
+    if is_weak_secret and not is_testing:
+        if not is_development:
+            raise RuntimeError(
+                "Üretim ortamında güçlü ve benzersiz bir SECRET_KEY tanımlanmalıdır."
+            )
+        app.logger.warning(
+            "Geliştirme ortamında varsayılan veya zayıf SECRET_KEY kullanılıyor."
+        )
+        if not secret_key:
+            app.config["SECRET_KEY"] = "dev-secret-key-change-me"
 
     CORS(app, resources={r"/api/*": {"origins": os.environ.get("ALLOWED_ORIGINS", "*")}})
 
