@@ -40,18 +40,21 @@ def app_ctx(tmp_path):
             role="disabled",
             is_verified=False,
         )
+        disabled_user.set_password("TestParola123!")
         donor_user = User(
             name="Mehmet Kaya",
             email="mehmet@example.com",
             role="donor",
             is_verified=False,
         )
+        donor_user.set_password("TestParola123!")
         admin_user = User(
             name="Vakıf Yöneticisi",
             email="admin@example.com",
             role="admin",
             is_verified=True,
         )
+        admin_user.set_password("TestParola123!")
         db.session.add_all([disabled_user, donor_user, admin_user])
         db.session.commit()
 
@@ -96,11 +99,11 @@ def get_csrf_token(client):
     return resp.get_json()["csrf_token"]
 
 
-def login_as(client, email):
+def login_as(client, email, password="TestParola123!"):
     token = get_csrf_token(client)
     resp = client.post(
         "/api/auth/login",
-        json={"email": email},
+        json={"email": email, "password": password},
         headers={"X-CSRF-Token": token},
     )
     assert resp.status_code == 200
@@ -432,7 +435,7 @@ def test_csrf_demo_gate_admin_registration_block_and_pii_filtering(client, app_c
     # Açık kayıt üzerinden admin rolü alınamaz
     admin_reg = client.post(
         "/api/auth/register",
-        json={"name": "Kötü Niyetli", "email": "evil@example.com", "role": "admin"},
+        json={"name": "Kötü Niyetli", "email": "evil@example.com", "role": "admin", "password": "TestParola123!"},
         headers={"X-CSRF-Token": csrf},
     )
     assert admin_reg.status_code == 403
