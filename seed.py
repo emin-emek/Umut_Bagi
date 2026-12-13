@@ -48,19 +48,94 @@ with app.app_context():
         'Konuşan Saat': 'uploads/clock.png'
     }
 
+    metadata_map = {
+        'Akülü Tekerlekli Sandalye': {
+            'city': 'İstanbul',
+            'district': 'Kadıköy',
+        },
+        'Braille Alfabesi Kitap Seti': {
+            'city': 'Ankara',
+            'district': 'Çankaya',
+            'contact_phone': '05551112233',
+            'contact_address': 'Kızılay Mah. Atatürk Bulvarı No: 12, Çankaya/Ankara',
+        },
+        'İşitme Cihazı Pili': {
+            'city': 'İzmir',
+            'district': 'Konak',
+        },
+        'Konuşan Saat': {
+            'city': 'Bursa',
+            'district': 'Nilüfer',
+        },
+    }
+
     if Listing.query.count() < 3:
-        l1 = Listing(title='Akülü Tekerlekli Sandalye', description='İhtiyaç fazlası, temiz kullanılmış akülü tekerlekli sandalye.', category='Medikal', status='open', approval_status='approved', listing_type='donation', created_by=u_donor1.id)
-        l2 = Listing(title='Braille Alfabesi Kitap Seti', description='Eğitimime devam edebilmek için Braille kitap setine ihtiyacım var.', category='Eğitim', status='open', approval_status='approved', listing_type='need', created_by=u_disabled1.id)
-        l3 = Listing(title='İşitme Cihazı Pili', description='Kullanmadığım işitme cihazı pillerini bağışlamak istiyorum.', category='Medikal', status='open', approval_status='approved', listing_type='donation', created_by=u_donor2.id)
-        l4 = Listing(title='Konuşan Saat', description='Görme engelliler için konuşan saat bağışı.', category='Teknoloji', status='matched', approval_status='approved', listing_type='donation', created_by=u_donor1.id, matched_donor_id=u_disabled1.id)
+        l1 = Listing(
+            title='Akülü Tekerlekli Sandalye',
+            description='İhtiyaç fazlası, temiz kullanılmış akülü tekerlekli sandalye.',
+            category='Medikal',
+            status='open',
+            approval_status='approved',
+            listing_type='donation',
+            city='İstanbul',
+            district='Kadıköy',
+            created_by=u_donor1.id,
+        )
+        l2 = Listing(
+            title='Braille Alfabesi Kitap Seti',
+            description='Eğitimime devam edebilmek için Braille kitap setine ihtiyacım var.',
+            category='Eğitim',
+            status='open',
+            approval_status='approved',
+            listing_type='need',
+            city='Ankara',
+            district='Çankaya',
+            contact_phone='05551112233',
+            contact_address='Kızılay Mah. Atatürk Bulvarı No: 12, Çankaya/Ankara',
+            created_by=u_disabled1.id,
+        )
+        l3 = Listing(
+            title='İşitme Cihazı Pili',
+            description='Kullanmadığım işitme cihazı pillerini bağışlamak istiyorum.',
+            category='Medikal',
+            status='open',
+            approval_status='approved',
+            listing_type='donation',
+            city='İzmir',
+            district='Konak',
+            created_by=u_donor2.id,
+        )
+        l4 = Listing(
+            title='Konuşan Saat',
+            description='Görme engelliler için konuşan saat bağışı.',
+            category='Teknoloji',
+            status='matched',
+            approval_status='approved',
+            listing_type='donation',
+            city='Bursa',
+            district='Nilüfer',
+            created_by=u_donor1.id,
+            matched_donor_id=u_disabled1.id,
+        )
         db.session.add_all([l1, l2, l3, l4])
         db.session.commit()
 
-    # Mevcut tüm ilanların fotoğraflarını zorla (force) güncelle
+    # Mevcut tüm ilanların fotoğraflarını ve eksik konum/iletişim bilgilerini güncelle
     for l in Listing.query.all():
         if l.title in images_map:
             l.image_url = images_map[l.title]
-    
+        meta = metadata_map.get(l.title)
+        if meta:
+            if not l.city:
+                l.city = meta.get('city')
+            if not l.district:
+                l.district = meta.get('district')
+            if l.listing_type == 'need':
+                if not l.contact_phone and meta.get('contact_phone'):
+                    l.contact_phone = meta['contact_phone']
+                if not l.contact_address and meta.get('contact_address'):
+                    l.contact_address = meta['contact_address']
+
     db.session.commit()
 
     print('>>> Örnek veriler (Kullanıcılar ve İlanlar) başarıyla veritabanına eklendi!')

@@ -21,13 +21,13 @@ VALUES (4, 'Mehmet Demir', 'mehmet@example.com', 'disabled', 1, '%60 Ortopedik E
 -- 2. Örnek İlanlar (Listings)
 
 -- Açık İhtiyaç İlanı (Ahmet Yılmaz tarafından)
-INSERT INTO listings (id, title, description, category, status, listing_type, city, district, contact_phone, contact_address, created_by, matched_donor_id)
-VALUES (1, 'Ders Kitabı Seslendirme Desteği', 'Üniversite sınavına hazırlanıyorum. Fizik ve Matematik kitaplarımın sesli okunmasında destek olabilecek donör arıyorum.', 'Eğitim', 'open', 'need', 'İstanbul', 'Kadıköy', '05551112233', 'Kadıköy/İstanbul', 1, NULL);
+INSERT INTO listings (id, title, description, category, status, approval_status, listing_type, city, district, contact_phone, contact_address, created_by, matched_donor_id)
+VALUES (1, 'Ders Kitabı Seslendirme Desteği', 'Üniversite sınavına hazırlanıyorum. Fizik ve Matematik kitaplarımın sesli okunmasında destek olabilecek donör arıyorum.', 'Eğitim', 'open', 'approved', 'need', 'İstanbul', 'Kadıköy', '05551112233', 'Kadıköy/İstanbul', 1, NULL);
 
 -- Eşleşmiş/Üstlenilmiş İhtiyaç İlanı (Mehmet Demir tarafından oluşturuldu, Zeynep Kaya üstlendi)
-INSERT INTO listings (id, title, description, category, status, listing_type, city, district, contact_phone, contact_address, created_by, matched_donor_id)
-VALUES (2, 'Tekerlekli Sandalye Bakım Desteği', 'Akülü tekerlekli sandalyemin motor bakımı ve akü değişimi için teknik destek veya maddi sponsor arıyorum.', 'Erişilebilirlik', 'matched', 'need', 'Ankara', 'Çankaya', '05554445566', 'Çankaya/Ankara', 4, 2);
+INSERT INTO listings (id, title, description, category, status, approval_status, listing_type, city, district, contact_phone, contact_address, created_by, matched_donor_id)
+VALUES (2, 'Tekerlekli Sandalye Bakım Desteği', 'Akülü tekerlekli sandalyemin motor bakımı ve akü değişimi için teknik destek veya maddi sponsor arıyorum.', 'Erişilebilirlik', 'matched', 'approved', 'need', 'Ankara', 'Çankaya', '05554445566', 'Çankaya/Ankara', 4, 2);
 
 -- Paylaşım Merkezinde Açık Bağış İlanı (Zeynep Kaya tarafından)
-INSERT INTO listings (id, title, description, category, status, listing_type, image_url, created_by, matched_donor_id)
-VALUES (3, 'Temiz Az Kullanılmış Tekerlekli Sandalye', 'İhtiyacı olan birine hediye etmek istiyorum, sadece 2 ay ev içinde kullanıldı.', 'Erişilebilirlik', 'open', 'donation', NULL, 2, NULL);
+INSERT INTO listings (id, title, description, category, status, approval_status, listing_type, image_url, created_by, matched_donor_id)
+VALUES (3, 'Temiz Az Kullanılmış Tekerlekli Sandalye', 'İhtiyacı olan birine hediye etmek istiyorum, sadece 2 ay ev içinde kullanıldı.', 'Erişilebilirlik', 'open', 'approved', 'donation', NULL, 2, NULL);
