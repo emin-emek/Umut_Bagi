@@ -60,7 +60,10 @@ class HealthReport(db.Model):
     verification_records = db.relationship(
         "ManualVerificationRecord",
         back_populates="report",
-        order_by="ManualVerificationRecord.created_at.desc()",
+        order_by=lambda: (
+            ManualVerificationRecord.created_at.desc(),
+            ManualVerificationRecord.id.desc(),
+        ),
         cascade="all, delete-orphan",
         lazy=True,
     )

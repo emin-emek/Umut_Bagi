@@ -7,14 +7,69 @@ from werkzeug.utils import secure_filename
 
 from app import db
 from app.models.listing import Listing
-from app.models.report import HealthReport, ManualVerificationRecord
+from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
 from app.models.user import User
 from app.security import admin_required, get_current_user, login_required
-from app.services.report_service import has_verified_record_for_listing, record_audit_log
+from app.services.report_service import (
+    delete_stored_file,
+    get_latest_verified_record_for_user,
+    has_verified_record_for_listing,
+    record_audit_log,
+)
 
 listings_bp = Blueprint('listings', __name__, url_prefix='/listings')
 
 ALLOWED_IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
+
+
+def _get_listing_upload_dir():
+    """Kullanıcı yüklemesi ilan görsellerinin kaydedildiği dizini döndürür."""
+    configured = current_app.config.get('LISTING_UPLOAD_DIR')
+    if configured:
+        return os.path.abspath(configured)
+    return os.path.abspath(os.path.join(current_app.root_path, 'static', 'uploads', 'listings'))
+
+
+def _validate_image_magic_bytes(raw_bytes, ext):
+    """Yüklenen görselin boş olmadığını ve uzantıyla uyumlu magic-bytes başlığına sahip olduğunu doğrular."""
+    if not raw_bytes:
+        return False
+    if ext == '.png':
+        return raw_bytes.startswith(b'\x89PNG\r\n\x1a\n')
+    if ext in ('.jpg', '.jpeg'):
+        return raw_bytes.startswith(b'\xff\xd8\xff')
+    if ext == '.webp':
+        return len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
+    return False
+
+
+def _delete_uploaded_listing_image(image_url):
+    """Yalnızca uploads/listings/ altındaki kullanıcı yüklemesi görselleri güvenli şekilde diskten siler."""
+    if not image_url or not isinstance(image_url, str):
+        return False
+    normalized = image_url.replace('\\', '/').lstrip('/')
+    prefix = 'uploads/listings/'
+    if not normalized.startswith(prefix):
+        return False
+    filename = normalized[len(prefix):]
+    if not filename or '/' in filename or os.path.basename(filename) != filename:
+        return False
+
+    upload_folder = _get_listing_upload_dir()
+    target_path = os.path.abspath(os.path.join(upload_folder, filename))
+    try:
+        if os.path.commonpath([upload_folder, target_path]) != upload_folder:
+            return False
+    except ValueError:
+        return False
+
+    if os.path.isfile(target_path):
+        try:
+            os.remove(target_path)
+            return True
+        except OSError:
+            return False
+    return False
 
 
 def _serialize_listing(listing, current_user):
@@ -92,6 +147,9 @@ def create_listing():
         if contact_address and not user.address:
             user.address = contact_address
 
+    if contact_phone:
+        contact_phone = contact_phone[:20]
+
     if listing_type == 'donation':
         if user.role != 'donor':
             return jsonify({"error": "Sadece bağışçılar 'Bağış' ilanı oluşturabilir."}), 403
@@ -112,12 +170,28 @@ def create_listing():
             if ext not in ALLOWED_IMAGE_EXTENSIONS:
                 return jsonify({"error": "Yalnızca PNG, JPG, JPEG veya WEBP görselleri kabul edilir."}), 400
 
+            file.stream.seek(0)
+            raw_image_bytes = file.stream.read()
+            if not _validate_image_magic_bytes(raw_image_bytes, ext):
+                return (
+                    jsonify(
+                        {
+                            "error": (
+                                "Geçersiz veya bozuk görsel dosyası. "
+                                "Yalnızca geçerli PNG, JPG, JPEG veya WEBP görselleri kabul edilir."
+                            )
+                        }
+                    ),
+                    400,
+                )
+
             unique_filename = f"{uuid.uuid4().hex}_{filename}"
-            upload_folder = os.path.join(current_app.root_path, 'static', 'uploads', 'listings')
+            upload_folder = _get_listing_upload_dir()
             os.makedirs(upload_folder, exist_ok=True)
 
             file_path = os.path.join(upload_folder, unique_filename)
-            file.save(file_path)
+            with open(file_path, 'wb') as img_handle:
+                img_handle.write(raw_image_bytes)
             image_url = f"uploads/listings/{unique_filename}"
 
     try:
@@ -153,6 +227,8 @@ def create_listing():
         )
     except Exception:
         db.session.rollback()
+        if image_url:
+            _delete_uploaded_listing_image(image_url)
         return jsonify({"error": "İlan oluşturulurken bir sunucu hatası oluştu."}), 500
 
 
@@ -189,41 +265,80 @@ def get_admin_data():
 @login_required
 @admin_required
 def admin_delete_user(user_id):
-    """Admin yetkisiyle yönetici olmayan bir kullanıcıyı siler."""
+    """Admin yetkisiyle yönetici olmayan bir kullanıcıyı FK sırasına uygun ve dosya temizliğiyle siler."""
     user = db.session.get(User, user_id)
     if not user:
         return jsonify({"error": "Kullanıcı bulunamadı."}), 404
     if user.role == 'admin':
         return jsonify({"error": "Yönetici hesapları silinemez."}), 403
 
+    deleted_user_id = user.id
+    deleted_user_role = user.role
+    user_reports = HealthReport.query.filter_by(user_id=deleted_user_id).all()
+    storage_filenames = [r.storage_filename for r in user_reports if r.storage_filename]
+    report_ids = [r.id for r in user_reports]
+
+    user_listings = Listing.query.filter_by(created_by=deleted_user_id).all()
+    listing_ids = [l.id for l in user_listings]
+    listing_image_urls = [l.image_url for l in user_listings if l.image_url]
+
     try:
+        if report_ids:
+            AuditLog.query.filter(AuditLog.report_id.in_(report_ids)).update(
+                {AuditLog.report_id: None}, synchronize_session=False
+            )
+        if listing_ids:
+            AuditLog.query.filter(AuditLog.listing_id.in_(listing_ids)).update(
+                {AuditLog.listing_id: None}, synchronize_session=False
+            )
+        AuditLog.query.filter_by(actor_user_id=deleted_user_id).update(
+            {AuditLog.actor_user_id: None}, synchronize_session=False
+        )
+        ManualVerificationRecord.query.filter_by(admin_user_id=deleted_user_id).update(
+            {ManualVerificationRecord.admin_user_id: None}, synchronize_session=False
+        )
+
+        # ON DELETE RESTRICT (health_reports.consent_record_id) nedeniyle önce raporlar ve doğrulamalar silinir
+        for report in user_reports:
+            db.session.delete(report)
+        db.session.flush()
+
+        for consent in ConsentRecord.query.filter_by(user_id=deleted_user_id).all():
+            db.session.delete(consent)
+        db.session.flush()
+
         db.session.delete(user)
+        db.session.flush()
+
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action='user_deleted',
+            details=f"Kullanıcı #{deleted_user_id} ({deleted_user_role}) yönetici tarafından silindi.",
+        )
         db.session.commit()
-        return jsonify({"message": "Kullanıcı başarıyla silindi."}), 200
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Kullanıcı silinirken hata oluştu."}), 500
+
+    for storage_filename in storage_filenames:
+        delete_stored_file(storage_filename)
+    for image_url in listing_image_urls:
+        _delete_uploaded_listing_image(image_url)
+
+    return jsonify({"message": "Kullanıcı başarıyla silindi."}), 200
 
 
 @listings_bp.route('/admin/users/<int:user_id>/verify', methods=['POST'])
 @login_required
 @admin_required
 def admin_verify_user(user_id):
-    """Manuel doğrulama kaydı bulunan kullanıcıyı onaylar."""
+    """En güncel manuel doğrulama kararı 'verified' olan kullanıcıyı onaylar."""
     user = db.session.get(User, user_id)
     if not user:
         return jsonify({"error": "Kullanıcı bulunamadı."}), 404
 
-    verified_record = (
-        ManualVerificationRecord.query.join(
-            HealthReport, ManualVerificationRecord.report_id == HealthReport.id
-        )
-        .filter(
-            HealthReport.user_id == user.id,
-            ManualVerificationRecord.result == 'verified',
-        )
-        .first()
-    )
+    verified_record = get_latest_verified_record_for_user(user.id)
     if not verified_record:
         return (
             jsonify(
@@ -315,23 +430,26 @@ def admin_delete_listing(listing_id):
     if not listing:
         return jsonify({"error": "İlan bulunamadı."}), 404
 
+    image_url = listing.image_url
     try:
         db.session.delete(listing)
         db.session.commit()
-        return jsonify({"message": "İlan sistemden tamamen kaldırıldı."}), 200
     except Exception:
         db.session.rollback()
         return jsonify({"error": "İlan silinirken hata oluştu."}), 500
+
+    _delete_uploaded_listing_image(image_url)
+    return jsonify({"message": "İlan sistemden tamamen kaldırıldı."}), 200
 
 
 @listings_bp.route('/<int:listing_id>/match', methods=['POST'])
 @login_required
 def match_listing(listing_id):
-    """Oturum açmış kullanıcı ile uygun ilanı eşleştirir."""
+    """Oturum açmış kullanıcı ile uygun ilanı atomik olarak eşleştirir."""
     data = request.get_json(silent=True) or {}
-    claimer_name = data.get('claimer_name')
-    claimer_phone = data.get('claimer_phone')
-    claimer_address = data.get('claimer_address')
+    claimer_name = str(data.get('claimer_name') or '').strip()
+    claimer_phone = str(data.get('claimer_phone') or '').strip()
+    claimer_address = str(data.get('claimer_address') or '').strip()
 
     listing = db.session.get(Listing, listing_id)
     if not listing:
@@ -357,6 +475,19 @@ def match_listing(listing_id):
                 ),
                 403,
             )
+        if not claimer_name or not claimer_phone or not claimer_address:
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "Bağış talebi için ad soyad, telefon ve teslimat adresi zorunludur."
+                        )
+                    }
+                ),
+                400,
+            )
+        claimer_name = claimer_name[:150]
+        claimer_phone = claimer_phone[:20]
     elif listing.listing_type == 'need':
         if actor.role != 'donor':
             return jsonify({"error": "Bu ihtiyaç ilanını sadece bağışçılar (donörler) üstlenebilir."}), 403
@@ -364,15 +495,30 @@ def match_listing(listing_id):
             return jsonify({"error": "Onaylanmamış ihtiyaç ilanları üstlenilemez."}), 400
 
     try:
-        listing.matched_donor_id = actor.id
-        listing.status = 'matched'
-
+        update_values = {
+            'matched_donor_id': actor.id,
+            'status': 'matched',
+        }
         if listing.listing_type == 'donation':
-            listing.claimer_name = claimer_name
-            listing.claimer_phone = claimer_phone
-            listing.claimer_address = claimer_address
+            update_values.update(
+                {
+                    'claimer_name': claimer_name,
+                    'claimer_phone': claimer_phone,
+                    'claimer_address': claimer_address,
+                }
+            )
+
+        update_query = Listing.query.filter_by(id=listing_id, status='open')
+        if listing.listing_type == 'need':
+            update_query = update_query.filter_by(approval_status='approved')
+
+        updated_rows = update_query.update(update_values, synchronize_session=False)
+        if updated_rows == 0:
+            db.session.rollback()
+            return jsonify({"error": "Bu ilan zaten üstlenilmiş veya kapatılmış."}), 400
 
         db.session.commit()
+        db.session.refresh(listing)
 
         msg = (
             "İlan başarıyla adınıza rezerve edildi."
@@ -435,10 +581,13 @@ def delete_listing(listing_id):
     if listing.created_by != g.current_user.id:
         return jsonify({"error": "Sadece ilanı oluşturan kişi silebilir."}), 403
 
+    image_url = listing.image_url
     try:
         db.session.delete(listing)
         db.session.commit()
-        return jsonify({"message": "İlan başarıyla kaldırıldı."}), 200
     except Exception:
         db.session.rollback()
         return jsonify({"error": "İlan silinirken hata oluştu."}), 500
+
+    _delete_uploaded_listing_image(image_url)
+    return jsonify({"message": "İlan başarıyla kaldırıldı."}), 200
