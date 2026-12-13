@@ -36,18 +36,21 @@ def voice_app_ctx(tmp_path):
             role="disabled",
             is_verified=False,
         )
+        disabled_user.set_password("VoiceTest123!")
         donor_user = User(
             name="Mehmet Kaya",
             email="mehmet.voice@example.com",
             role="donor",
             is_verified=False,
         )
+        donor_user.set_password("VoiceTest123!")
         admin_user = User(
             name="Vakıf Yöneticisi",
             email="admin.voice@example.com",
             role="admin",
             is_verified=True,
         )
+        admin_user.set_password("VoiceTest123!")
         db.session.add_all([disabled_user, donor_user, admin_user])
         db.session.commit()
 
@@ -73,11 +76,11 @@ def _get_csrf(client):
     return resp.get_json()["csrf_token"]
 
 
-def _login_as(client, email):
+def _login_as(client, email, password="VoiceTest123!"):
     token = _get_csrf(client)
     resp = client.post(
         "/api/auth/login",
-        json={"email": email},
+        json={"email": email, "password": password},
         headers={"X-CSRF-Token": token},
     )
     assert resp.status_code == 200
@@ -411,6 +414,7 @@ def test_voice_registration_spoken_phone_email_and_listing_autofill(voice_app_ct
             "name": d2["draft"]["name"],
             "email": d2["draft"]["email"],
             "role": d2["draft"]["role"],
+            "password": "VoiceRegister123!",
             "phone": d2["draft"]["phone"],
             "address": d2["draft"]["address"],
             "disability_summary": d2["draft"]["disability_summary"],
@@ -457,3 +461,47 @@ def test_voice_contact_parse_and_user_privacy(voice_app_ctx, voice_client):
         u.phone = "0532 123 45 67"
         assert "phone" not in u.to_dict()
         assert u.to_dict(include_private=True)["phone"] == "0532 123 45 67"
+
+
+def test_voice_registration_never_calls_gemini_even_with_api_key(voice_app_ctx, voice_client):
+    voice_app_ctx["app"].config["GEMINI_API_KEY"] = "test-gemini-key-must-not-be-used"
+    csrf = _get_csrf(voice_client)
+
+    with patch("urllib.request.urlopen") as mock_open:
+        resp = voice_client.post(
+            "/api/voice/register-parse",
+            json={
+                "transcript": (
+                    "Ben Zeynep Yılmaz, görme engelliyim, telefonum 0532 123 45 67, "
+                    "e-postam zeynep@example.com."
+                )
+            },
+            headers={"X-CSRF-Token": csrf},
+        )
+
+    assert resp.status_code == 200
+    mock_open.assert_not_called()
+    data = resp.get_json()
+    assert data["engine"] != "gemini"
+    assert data["draft"]["name"] == "Zeynep Yılmaz"
+    assert data["draft"]["phone"] == "0532 123 45 67"
+
+
+def test_redact_pii_masks_tc_starting_with_5_before_phone():
+    from app.services.voice_assistant import redact_pii
+
+    cleaned, redacted = redact_pii(
+        "T.C. kimlik numaram 51234567890 ve telefonum 0532 123 45 67."
+    )
+    assert redacted is True
+    assert "51234567890" not in cleaned
+    assert "0532 123 45 67" not in cleaned
+    assert "[KIMLIK_GIZLENDI]" in cleaned
+    assert "[TELEFON_GIZLENDI]" in cleaned
+    assert "[TELEFON_GIZLENDI]0" not in cleaned
+
+    only_tc, tc_redacted = redact_pii("Kimlik numaram 59876543210 olarak kayıtlı.")
+    assert tc_redacted is True
+    assert "[KIMLIK_GIZLENDI]" in only_tc
+    assert "[TELEFON_GIZLENDI]" not in only_tc
+

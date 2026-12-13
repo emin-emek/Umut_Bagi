@@ -1,9 +1,21 @@
+import re
+import secrets
+
 from flask import Blueprint, current_app, g, jsonify, request
 from app import db
 from app.models.user import User
 from app.security import get_csrf_token, login_required, login_user_session, logout_user_session
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+_EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+
+
+def _is_valid_email(email: str) -> bool:
+    if not email or ".." in email:
+        return False
+    return bool(_EMAIL_PATTERN.match(email))
+
 
 # --- API (JSON) UÇ NOKTALARI ---
 
@@ -28,13 +40,15 @@ def update_profile():
     data = request.get_json(silent=True) or {}
     user = g.current_user
 
-    phone = (data.get('phone') or '').strip() or None
-    address = (data.get('address') or '').strip() or None
+    if 'phone' in data:
+        raw_phone = data.get('phone')
+        cleaned_phone = raw_phone.strip() if isinstance(raw_phone, str) else ''
+        user.phone = cleaned_phone[:20] if cleaned_phone else None
 
-    if phone is not None:
-        user.phone = phone[:20]
-    if address is not None:
-        user.address = address
+    if 'address' in data:
+        raw_address = data.get('address')
+        cleaned_address = raw_address.strip() if isinstance(raw_address, str) else ''
+        user.address = cleaned_address if cleaned_address else None
 
     try:
         db.session.commit()
@@ -55,16 +69,23 @@ def register():
     name = (data.get('name') or '').strip()
     email = (data.get('email') or '').strip().lower()
     role = (data.get('role') or '').strip()
+    password = data.get('password')
     disability_summary = data.get('disability_summary')
     phone = (data.get('phone') or '').strip()[:20] or None
     address = (data.get('address') or '').strip() or None
     auto_login = bool(data.get('auto_login', False))
 
-    if not name or not email or not role:
-        return jsonify({"error": "Eksik parametre. 'name', 'email' ve 'role' zorunludur."}), 400
-
     if role == 'admin':
         return jsonify({"error": "Yönetici hesabı herkese açık kayıt üzerinden oluşturulamaz."}), 403
+
+    if not name or not email or not role or not isinstance(password, str) or not password:
+        return jsonify({"error": "Eksik parametre. 'name', 'email', 'role' ve 'password' zorunludur."}), 400
+
+    if not _is_valid_email(email):
+        return jsonify({"error": "Geçerli bir e-posta adresi giriniz."}), 400
+
+    if len(password) < 8 or not password.strip():
+        return jsonify({"error": "Parola en az 8 karakter olmalıdır."}), 400
 
     if role not in ['disabled', 'donor']:
         return jsonify({"error": "Geçersiz rol. Rol 'disabled' veya 'donor' olmalıdır."}), 400
@@ -82,6 +103,7 @@ def register():
             address=address,
             is_verified=False,
         )
+        new_user.set_password(password)
         db.session.add(new_user)
         db.session.commit()
 
@@ -101,16 +123,17 @@ def register():
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
-    """Kullanıcı giriş API uç noktası (sunucu taraflı oturum başlatır)."""
+    """Kullanıcı giriş API uç noktası (parola doğrulamalı sunucu taraflı oturum başlatır)."""
     data = request.get_json(silent=True) or {}
     email = (data.get('email') or '').strip().lower()
+    password = data.get('password')
 
-    if not email:
-        return jsonify({"error": "E-posta adresi zorunludur."}), 400
+    if not email or not isinstance(password, str) or not password:
+        return jsonify({"error": "E-posta ve parola zorunludur."}), 400
 
     user = User.query.filter_by(email=email).first()
-    if not user:
-        return jsonify({"error": "Kullanıcı bulunamadı."}), 404
+    if not user or not user.check_password(password):
+        return jsonify({"error": "E-posta veya parola hatalı."}), 401
 
     login_user_session(user)
 
@@ -171,12 +194,20 @@ def demo_login():
             phone="0555 123 45 67" if role == 'disabled' else None,
             address="Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya" if role == 'disabled' else None,
         )
+        user.set_password(secrets.token_urlsafe(24))
         db.session.add(user)
         db.session.commit()
-    elif role == 'disabled' and (not user.phone or not user.address):
-        user.phone = user.phone or "0555 123 45 67"
-        user.address = user.address or "Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya"
-        db.session.commit()
+    else:
+        changed = False
+        if not user.password_hash:
+            user.set_password(secrets.token_urlsafe(24))
+            changed = True
+        if role == 'disabled' and (not user.phone or not user.address):
+            user.phone = user.phone or "0555 123 45 67"
+            user.address = user.address or "Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya"
+            changed = True
+        if changed:
+            db.session.commit()
 
     login_user_session(user)
 
