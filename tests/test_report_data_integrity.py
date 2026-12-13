@@ -62,30 +62,35 @@ def integrity_env(tmp_path):
             role="disabled",
             is_verified=False,
         )
+        disabled_user.set_password("TestParola123!")
         disabled_user_2 = User(
             name="Ali Demir",
             email="ali@example.com",
             role="disabled",
             is_verified=True,
         )
+        disabled_user_2.set_password("TestParola123!")
         donor_user = User(
             name="Can Bağışçı",
             email="can@example.com",
             role="donor",
             is_verified=False,
         )
+        donor_user.set_password("TestParola123!")
         donor_user_2 = User(
             name="Ece Bağışçı",
             email="ece@example.com",
             role="donor",
             is_verified=False,
         )
+        donor_user_2.set_password("TestParola123!")
         admin_user = User(
             name="Yönetici",
             email="admin@example.com",
             role="admin",
             is_verified=True,
         )
+        admin_user.set_password("TestParola123!")
         db.session.add_all([disabled_user, disabled_user_2, donor_user, donor_user_2, admin_user])
         db.session.commit()
 
@@ -146,11 +151,11 @@ def get_csrf_token(client):
     return resp.get_json()["csrf_token"]
 
 
-def login_as(client, email):
+def login_as(client, email, password="TestParola123!"):
     token = get_csrf_token(client)
     resp = client.post(
         "/api/auth/login",
-        json={"email": email},
+        json={"email": email, "password": password},
         headers={"X-CSRF-Token": token},
     )
     assert resp.status_code == 200
