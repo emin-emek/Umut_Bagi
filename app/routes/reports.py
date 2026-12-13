@@ -14,6 +14,7 @@ from app.services.report_service import (
     VALID_RESULTS,
     delete_stored_file,
     get_consent_text_hash,
+    get_latest_verified_record_for_user,
     read_decrypted_report,
     record_audit_log,
     save_encrypted_report,
@@ -97,6 +98,9 @@ def upload_report():
     except RuntimeError:
         return jsonify({"error": "Rapor depolama yapılandırması hazır değil."}), 500
 
+    now = utc_now()
+    retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))
+
     try:
         consent_record = ConsentRecord(
             user_id=g.current_user.id,
@@ -113,6 +117,8 @@ def upload_report():
             storage_filename=storage_filename,
             file_size_bytes=len(raw_pdf_bytes),
             status="pending",
+            uploaded_at=now,
+            retention_expires_at=now + timedelta(days=retention_days),
             user_notice=(
                 "Raporunuz incelemeye alındı. Yönetici tarafından manuel inceleme "
                 "tamamlandığında bilgilendirileceksiniz."
@@ -206,15 +212,19 @@ def _serve_admin_report_file(report_id, as_attachment):
     action = "report_downloaded" if as_attachment else "report_viewed"
     action_label = "indirdi" if as_attachment else "görüntüledi"
 
-    record_audit_log(
-        actor_user_id=g.current_user.id,
-        actor_role=g.current_user.role,
-        action=action,
-        report_id=report.id,
-        listing_id=report.listing_id,
-        details=f"Yönetici raporu {action_label}.",
-    )
-    db.session.commit()
+    try:
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action=action,
+            report_id=report.id,
+            listing_id=report.listing_id,
+            details=f"Yönetici raporu {action_label}.",
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Denetim kaydı oluşturulurken bir sunucu hatası oluştu."}), 500
 
     disposition = "attachment" if as_attachment else "inline"
     return Response(
@@ -287,50 +297,60 @@ def admin_record_verification(report_id):
     now = utc_now()
     retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))
 
-    verification_record = ManualVerificationRecord(
-        report_id=report.id,
-        admin_user_id=g.current_user.id,
-        result=result,
-        verification_method=verification_method[:100],
-        reference_note=reference_note[:500] if reference_note else None,
-        verified_at=verified_at,
-        is_manual=True,
-    )
-    db.session.add(verification_record)
-
-    report.status = result
-    report.decided_at = now
-    report.retention_expires_at = now + timedelta(days=retention_days)
-
-    if result == "verified":
-        report.user_notice = "Sağlık raporunuz manuel inceleme sonucunda onaylandı."
-        report.user.is_verified = True
-        if report.listing:
-            report.listing.approval_status = "approved"
-            report.listing.rejection_reason = None
-    elif result == "unverified":
-        safe_reason = public_reason or "Yüklenen belge doğrulama kriterlerini karşılamadı."
-        report.user_notice = safe_reason[:500]
-        if report.listing:
-            report.listing.approval_status = "rejected"
-            report.listing.rejection_reason = report.user_notice
-    else:
-        report.user_notice = (
-            "Yüklenen belge yetersiz bulundu; lütfen orijinal veya onaylı örnek belge yükleyin."
+    try:
+        verification_record = ManualVerificationRecord(
+            report_id=report.id,
+            admin_user_id=g.current_user.id,
+            result=result,
+            verification_method=verification_method[:100],
+            reference_note=reference_note[:500] if reference_note else None,
+            verified_at=verified_at,
+            is_manual=True,
         )
-        if report.listing:
-            report.listing.approval_status = "insufficient_document"
-            report.listing.rejection_reason = report.user_notice
+        db.session.add(verification_record)
 
-    record_audit_log(
-        actor_user_id=g.current_user.id,
-        actor_role=g.current_user.role,
-        action="report_decision_recorded",
-        report_id=report.id,
-        listing_id=report.listing_id,
-        details=f"Manuel karar: {RESULT_LABELS_TR[result]} | Yöntem: {verification_method[:100]}",
-    )
-    db.session.commit()
+        report.status = result
+        report.decided_at = now
+        report.retention_expires_at = now + timedelta(days=retention_days)
+
+        if result == "verified":
+            report.user_notice = "Sağlık raporunuz manuel inceleme sonucunda onaylandı."
+            report.user.is_verified = True
+            if report.listing:
+                report.listing.approval_status = "approved"
+                report.listing.rejection_reason = None
+        elif result == "unverified":
+            safe_reason = public_reason or "Yüklenen belge doğrulama kriterlerini karşılamadı."
+            report.user_notice = safe_reason[:500]
+            if report.listing:
+                report.listing.approval_status = "rejected"
+                report.listing.rejection_reason = report.user_notice
+            db.session.flush()
+            if get_latest_verified_record_for_user(report.user_id) is None:
+                report.user.is_verified = False
+        else:
+            report.user_notice = (
+                "Yüklenen belge yetersiz bulundu; lütfen orijinal veya onaylı örnek belge yükleyin."
+            )
+            if report.listing:
+                report.listing.approval_status = "insufficient_document"
+                report.listing.rejection_reason = report.user_notice
+            db.session.flush()
+            if get_latest_verified_record_for_user(report.user_id) is None:
+                report.user.is_verified = False
+
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action="report_decision_recorded",
+            report_id=report.id,
+            listing_id=report.listing_id,
+            details=f"Manuel karar: {RESULT_LABELS_TR[result]} | Yöntem: {verification_method[:100]}",
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Doğrulama kararı kaydedilirken bir sunucu hatası oluştu."}), 500
 
     return (
         jsonify(

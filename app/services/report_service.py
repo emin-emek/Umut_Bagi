@@ -150,19 +150,50 @@ def record_audit_log(actor_user_id, actor_role, action, report_id=None, listing_
     return entry
 
 
-def has_verified_record_for_listing(listing_id):
-    """İlan için admin tarafından kaydedilmiş doğrulanmış bir manuel kayıt olup olmadığını denetler."""
-    record = (
-        ManualVerificationRecord.query.join(
-            HealthReport, ManualVerificationRecord.report_id == HealthReport.id
-        )
-        .filter(
-            HealthReport.listing_id == listing_id,
-            ManualVerificationRecord.result == "verified",
+def get_latest_verification_record(report_id):
+    """Belirtilen rapor için en güncel manuel doğrulama kaydını döndürür."""
+    return (
+        ManualVerificationRecord.query.filter_by(report_id=report_id)
+        .order_by(
+            ManualVerificationRecord.created_at.desc(),
+            ManualVerificationRecord.id.desc(),
         )
         .first()
     )
-    return record is not None
+
+
+def has_verified_record_for_listing(listing_id):
+    """
+    İlan için en güncel raporun durumunun 'verified' ve bu raporun en güncel
+    manuel doğrulama kaydının sonucunun 'verified' olup olmadığını denetler.
+    """
+    latest_report = (
+        HealthReport.query.filter_by(listing_id=listing_id)
+        .order_by(HealthReport.uploaded_at.desc(), HealthReport.id.desc())
+        .first()
+    )
+    if not latest_report or latest_report.status != "verified":
+        return False
+
+    latest_record = get_latest_verification_record(latest_report.id)
+    return bool(latest_record and latest_record.result == "verified")
+
+
+def get_latest_verified_record_for_user(user_id):
+    """
+    Kullanıcı için durumu 'verified' olan ve en güncel manuel doğrulama kaydı
+    'verified' sonucunu taşıyan bir raporun doğrulama kaydını döndürür.
+    """
+    verified_reports = (
+        HealthReport.query.filter_by(user_id=user_id, status="verified")
+        .order_by(HealthReport.decided_at.desc(), HealthReport.id.desc())
+        .all()
+    )
+    for report in verified_reports:
+        latest_record = get_latest_verification_record(report.id)
+        if latest_record and latest_record.result == "verified":
+            return latest_record
+    return None
 
 
 def purge_expired_reports(now=None):
@@ -175,8 +206,10 @@ def purge_expired_reports(now=None):
     ).all()
 
     purged_ids = []
+    files_to_delete = []
     for report in expired_reports:
-        delete_stored_file(report.storage_filename)
+        if report.storage_filename:
+            files_to_delete.append(report.storage_filename)
         report.file_deleted_at = current_time
         report.storage_filename = None
         record_audit_log(
@@ -190,6 +223,12 @@ def purge_expired_reports(now=None):
         purged_ids.append(report.id)
 
     if purged_ids:
-        db.session.commit()
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        for storage_filename in files_to_delete:
+            delete_stored_file(storage_filename)
 
     return purged_ids
