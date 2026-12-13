@@ -1,5 +1,5 @@
-# Hafiflik ve hız için alpine veya slim imajı tercih edilmelidir
-FROM python:3.9-slim
+# Hafiflik ve hız için render.yaml ve cryptography==48.0.0 ile uyumlu Python 3.11 slim imajı
+FROM python:3.11-slim
 
 # Çalışma dizinini sabitle
 WORKDIR /app
@@ -12,8 +12,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Google Cloud Run dinamik port yönetimi
-ENV PORT 8080
+ENV PORT=8080
 EXPOSE 8080
 
-# Production seviyesi bir WSGI sunucusu olan Gunicorn ile uygulamayı ayağa kaldır
-CMD exec gunicorn --bind :$PORT --workers 1 --threads 8 --timeout 0 "app:create_app()"
+# Sıfır ortamda veritabanı tablolarını hazırlayıp Gunicorn ile uygulamayı ayağa kaldır
+CMD sh -c "python build.py && exec gunicorn --bind :$PORT --workers 1 --threads 8 --timeout 0 'app:create_app()'"

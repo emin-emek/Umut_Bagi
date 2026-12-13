@@ -4,9 +4,19 @@ services:
     runtime: python
     buildCommand: pip install -r requirements.txt && python build.py
     startCommand: gunicorn "app:create_app()" --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    # Şifreli engelli sağlık kurulu raporlarının yeniden başlatmalar arasında kalıcılığı için kalıcı disk.
+    # Not: Render Persistent Disk ücretli plan gerektirir ve yalnızca tek bir servise bağlanabilir.
+    disk:
+      name: umut-bagi-reports
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
+      - key: FLASK_ENV
+        value: "production"
       - key: SECRET_KEY
         generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
       - key: DATABASE_URL
         fromDatabase:
           name: umut-bagi-db
@@ -19,9 +29,24 @@ services:
         sync: false
       - key: REPORT_RETENTION_DAYS
         value: "30"
+      - key: REPORT_STORAGE_DIR
+        value: "/var/data/encrypted_reports"
       - key: ENABLE_DEMO_LOGIN
         value: "false"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: "gemini-2.5-flash"
 
+  # MİMARİ KISIT NOTU (Render Persistent Disk & Cron Job):
+  # Render cron job servisleri web servisiyle Persistent Disk (/var/data) paylaşmaz.
+  # Bu nedenle aşağıdaki bağımsız cron servisi veritabanındaki süresi dolmuş kayıtları
+  # işaretleyebilse de web servisinin /var/data/encrypted_reports diskindeki şifreli .enc
+  # dosyalarına doğrudan erişemez.
+  # Üretim ortamında kalıcı dosya temizliği için iki yaklaşımdan biri uygulanmalıdır:
+  #   1. Şifreli rapor dosyalarını harici nesne depolamaya (S3 / Cloudflare R2 / GCS) taşımak, VEYA
+  #   2. Süresi dolan dosyaların silinmesini web servisi üzerinden (korumalı bir iç uç nokta
+  #      çağrısı veya web servisine bağlı temizleme tetikleyicisi ile) çalıştırmak.
   - type: cron
     name: umut-bagi-report-purge
     runtime: python
@@ -29,6 +54,8 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: python purge_expired_reports.py
     envVars:
+      - key: FLASK_ENV
+        value: "production"
       - key: SECRET_KEY
         generateValue: true
       - key: DATABASE_URL
