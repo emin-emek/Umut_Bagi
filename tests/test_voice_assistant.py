@@ -24,7 +24,7 @@ def voice_app_ctx(tmp_path):
             "REPORT_ENCRYPTION_KEY": fernet_key,
             "ENABLE_DEMO_LOGIN": False,
             "CSRF_ENABLED": True,
-            "GEMINI_API_KEY": None,
+            "EVREN_API_KEY": None,
         }
     )
 
@@ -238,17 +238,16 @@ def test_voice_redacts_kvkk_pii(voice_client):
     assert "12345678901" not in data["draft"]["description"]
 
 
-def test_voice_gemini_structured_output_and_error_fallback(voice_app_ctx, voice_client):
-    voice_app_ctx["app"].config["GEMINI_API_KEY"] = "test-gemini-key"
+def test_voice_evren_structured_output_and_error_fallback(voice_app_ctx, voice_client):
+    voice_app_ctx["app"].config["EVREN_API_KEY"] = "evren_llm_test_key"
     csrf = _login_as(voice_client, "mehmet.voice@example.com")
 
-    fake_gemini_payload = {
-        "candidates": [
+    fake_evren_payload = {
+        "choices": [
             {
-                "content": {
-                    "parts": [
-                        {
-                            "text": json.dumps(
+                "message": {
+                    "role": "assistant",
+                    "content": json.dumps(
                                 {
                                     "title": "Ankara Çankaya'da Az Kullanılmış Tekerlekli Sandalye Bağışı",
                                     "category": "Medikal",
@@ -266,9 +265,7 @@ def test_voice_gemini_structured_output_and_error_fallback(voice_app_ctx, voice_
                                     "follow_up_question": None,
                                     "confirmation_speech": "Ankara Çankaya bölgesi için bağış ilanınız hazırlandı. Onaylıyor musunuz?",
                                 }
-                            )
-                        }
-                    ]
+                            ),
                 }
             }
         ]
@@ -282,7 +279,7 @@ def test_voice_gemini_structured_output_and_error_fallback(voice_app_ctx, voice_
             return False
 
         def read(self):
-            return json.dumps(fake_gemini_payload).encode("utf-8")
+            return json.dumps(fake_evren_payload).encode("utf-8")
 
     with patch("urllib.request.urlopen", return_value=_FakeResp()) as mock_open:
         ok_resp = voice_client.post(
@@ -292,11 +289,12 @@ def test_voice_gemini_structured_output_and_error_fallback(voice_app_ctx, voice_
         )
         assert ok_resp.status_code == 200
         ok_data = ok_resp.get_json()
-        assert ok_data["engine"] == "gemini"
+        assert ok_data["engine"] == "evren"
         assert ok_data["fallback_on_error"] is False
         req_arg = mock_open.call_args[0][0]
-        assert req_arg.headers.get("X-goog-api-key") == "test-gemini-key"
-        assert "test-gemini-key" not in req_arg.full_url
+        assert req_arg.headers.get("Authorization") == "Bearer evren_llm_test_key"
+        assert "evren_llm_test_key" not in req_arg.full_url
+        assert req_arg.full_url.startswith("https://evren-llmapi.ssyz.org.tr/v1/chat/completions")
 
     with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("timeout")):
         fb_resp = voice_client.post(
@@ -463,8 +461,8 @@ def test_voice_contact_parse_and_user_privacy(voice_app_ctx, voice_client):
         assert u.to_dict(include_private=True)["phone"] == "0532 123 45 67"
 
 
-def test_voice_registration_never_calls_gemini_even_with_api_key(voice_app_ctx, voice_client):
-    voice_app_ctx["app"].config["GEMINI_API_KEY"] = "test-gemini-key-must-not-be-used"
+def test_voice_registration_never_calls_external_ai_even_with_api_key(voice_app_ctx, voice_client):
+    voice_app_ctx["app"].config["EVREN_API_KEY"] = "evren_llm_key_must_not_be_used"
     csrf = _get_csrf(voice_client)
 
     with patch("urllib.request.urlopen") as mock_open:
@@ -482,7 +480,7 @@ def test_voice_registration_never_calls_gemini_even_with_api_key(voice_app_ctx, 
     assert resp.status_code == 200
     mock_open.assert_not_called()
     data = resp.get_json()
-    assert data["engine"] != "gemini"
+    assert data["engine"] == "local"
     assert data["draft"]["name"] == "Zeynep Yılmaz"
     assert data["draft"]["phone"] == "0532 123 45 67"
 

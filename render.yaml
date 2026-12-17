@@ -33,10 +33,12 @@ services:
         value: "/var/data/encrypted_reports"
       - key: ENABLE_DEMO_LOGIN
         value: "false"
-      - key: GEMINI_API_KEY
+      - key: EVREN_API_KEY
         sync: false
-      - key: GEMINI_MODEL
-        value: "gemini-2.5-flash"
+      - key: EVREN_API_BASE_URL
+        value: "https://evren-llmapi.ssyz.org.tr/v1"
+      - key: EVREN_MODEL
+        value: "evren-llm-7b"
 
   # MİMARİ KISIT NOTU (Render Persistent Disk & Cron Job):
   # Render cron job servisleri web servisiyle Persistent Disk (/var/data) paylaşmaz.

@@ -80,8 +80,9 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=False,
         VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "20")),
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
-        GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY"),
-        GEMINI_MODEL=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+        EVREN_API_KEY=os.environ.get("EVREN_API_KEY"),
+        EVREN_API_BASE_URL=os.environ.get("EVREN_API_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1"),
+        EVREN_MODEL=os.environ.get("EVREN_MODEL", "evren-llm-7b"),
     )
 
     if test_config is not None:

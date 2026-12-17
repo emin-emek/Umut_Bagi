@@ -47,8 +47,9 @@ def parse_voice_command():
         transcript=transcript,
         listing_type=listing_type,
         current_draft=current_draft,
-        api_key=current_app.config.get("GEMINI_API_KEY"),
-        model=current_app.config.get("GEMINI_MODEL", "gemini-2.5-flash"),
+        api_key=current_app.config.get("EVREN_API_KEY"),
+        model=current_app.config.get("EVREN_MODEL", "evren-llm-7b"),
+        base_url=current_app.config.get("EVREN_API_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1"),
     )
     return jsonify(result), 200
 

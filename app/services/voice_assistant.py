@@ -124,6 +124,20 @@ TURKISH_PROVINCES: Dict[str, str] = {
 
 _PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?90[\s-]?)?(?:0?5\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2})(?!\d)")
 _TC_PATTERN = re.compile(r"\b[1-9]\d{10}\b")
+_EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_SPOKEN_EMAIL_PATTERN = re.compile(
+    r"\b[A-Za-zÇĞİÖŞÜçğıöşü0-9._\-]+(?:\s+(?:nokta|dot|alt\s*tire|tire)\s+[A-Za-zÇĞİÖŞÜçğıöşü0-9._\-]+)*"
+    r"\s+(?:et|at|kuyruklu\s+a)\s+[A-Za-zÇĞİÖŞÜçğıöşü0-9.\-]+\s+(?:nokta|dot)\s+[A-Za-z]{2,}(?:\s+(?:nokta|dot)\s+[A-Za-z]{2,})?\b",
+    re.IGNORECASE,
+)
+_SPOKEN_PHONE_PATTERN = re.compile(
+    r"\b(?:sıfır|sifir)\s+(?:beş|bes)\s+(?:yüz|yuz)(?:\s+(?:sıfır|sifir|bir|iki|üç|uc|dört|dort|beş|bes|altı|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|kirk|elli|altmış|altmis|yetmiş|yetmis|seksen|doksan|yüz|yuz)){5,12}\b",
+    re.IGNORECASE,
+)
+_STREET_ADDRESS_PATTERN = re.compile(
+    r"\b[A-ZÇĞİÖŞÜa-zçğıöşü0-9]+\s+Mah(?:allesi|\.)\s+[^\n,;.]{3,120}",
+    re.IGNORECASE,
+)
 
 _SUFFIX_PATTERN = re.compile(
     r"(?:'|\u2019)(?:da|de|ta|te|dan|den|tan|ten|dayım|deyim|tayım|teyim|dıyım|diyim|dım|dim|lı|li|lu|lü|lıyım|liyim|luyum|lüyüm|ya|ye|a|e)$"
@@ -165,7 +179,7 @@ _NON_DISTRICT_TOKENS = {
     "merkez",
 }
 
-_GEMINI_RESPONSE_SCHEMA: Dict[str, Any] = {
+_EVREN_RESPONSE_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
         "title": {"type": "STRING"},
@@ -219,8 +233,9 @@ def tr_capitalize(word: str) -> str:
 
 def redact_pii(text: str) -> Tuple[str, bool]:
     """
-    KVKK uyumu için konuşma metnini harici yapay zekâ servisine göndermeden önce
-    T.C. Kimlik numarası ve telefon numarası örüntülerini maskeler.
+    KVKK uyumu için konuşma metnini yapay zekâ servisine (EVREN AI) göndermeden önce
+    T.C. Kimlik numarası, rakam/sesli telefon numarası, e-posta ve açık sokak/mahalle
+    adresi örüntülerini maskeler (İl ve İlçe bilgisini konum eşleştirmesi için korur).
     """
     redacted = False
     cleaned = text or ""
@@ -231,6 +246,22 @@ def redact_pii(text: str) -> Tuple[str, bool]:
 
     if _PHONE_PATTERN.search(cleaned):
         cleaned = _PHONE_PATTERN.sub("[TELEFON_GIZLENDI]", cleaned)
+        redacted = True
+
+    if _SPOKEN_PHONE_PATTERN.search(cleaned):
+        cleaned = _SPOKEN_PHONE_PATTERN.sub("[TELEFON_GIZLENDI]", cleaned)
+        redacted = True
+
+    if _EMAIL_PATTERN.search(cleaned):
+        cleaned = _EMAIL_PATTERN.sub("[EPOSTA_GIZLENDI]", cleaned)
+        redacted = True
+
+    if _SPOKEN_EMAIL_PATTERN.search(cleaned):
+        cleaned = _SPOKEN_EMAIL_PATTERN.sub("[EPOSTA_GIZLENDI]", cleaned)
+        redacted = True
+
+    if _STREET_ADDRESS_PATTERN.search(cleaned):
+        cleaned = _STREET_ADDRESS_PATTERN.sub("[ADRES_GIZLENDI]", cleaned)
         redacted = True
 
     return cleaned, redacted
@@ -404,7 +435,7 @@ def _parse_with_fallback(
     listing_type: str,
     current_draft: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """GEMINI_API_KEY olmadığında veya ağ hatasında çalışan kural tabanlı Türkçe ayrıştırıcı."""
+    """EVREN_API_KEY olmadığında veya ağ hatasında çalışan kural tabanlı Türkçe ayrıştırıcı."""
     draft = dict(current_draft or {})
     specs = dict(draft.get("specs") or {})
     text_low = tr_lower(cleaned_transcript)
@@ -571,24 +602,38 @@ def _parse_with_fallback(
     }
 
 
-def _call_gemini(
+def _call_evren(
     cleaned_transcript: str,
     listing_type: str,
     api_key: str,
-    model: str,
+    model: str = "evren-llm-7b",
+    base_url: str = "https://evren-llmapi.ssyz.org.tr/v1",
     current_draft: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Gemini Structured Output REST API'sini çağırır."""
+    """
+    SSB EVREN AI (OpenAI uyumlu yerli bulut LLM REST API) servisini çağırır.
+    Veriler Türkiye sınırları dışına çıkmaz ve gönderim öncesi PII maskelemesi uygulanmıştır.
+    """
     role_context = (
         "Engelli veya yaşlı bir bireyin İHTİYAÇ TALEBİ (listing_type='need')"
         if listing_type == "need"
         else "Bir bağışçının BAĞIŞ İLANI (listing_type='donation')"
     )
 
+    schema_keys_desc = (
+        '{"title": "...", "category": "Medikal|Erişilebilirlik|Eğitim|Teknoloji|Diğer", '
+        '"device_name": "...|null", "sub_type": "...|null", "city": "...|null", "district": "...|null", '
+        '"condition": "...|null", "weight_kg": null, "battery_number": "...|null", '
+        '"physical_notes": "...|null", "urgency_score": 5, "description": "...", '
+        '"missing_fields": [], "follow_up_question": "...|null", "confirmation_speech": "..."}'
+    )
+
     system_instruction = (
         "Sen 'Umut Bağı' engelsiz dayanışma platformunun sesli erişilebilirlik asistanısın. "
         f"Kullanıcı şu anda {role_context} oluşturuyor. "
-        "Verilen Türkçe konuşma metninden ve varsa önceki taslaktan yapılandırılmış ilan verisi çıkar. "
+        "Verilen KVKK maskeli Türkçe konuşma metninden ve varsa önceki taslaktan yapılandırılmış ilan verisi çıkar. "
+        "Yalnızca geçerli bir JSON nesnesi döndür, başka hiçbir metin ekleme.\n"
+        f"JSON Şeması: {schema_keys_desc}\n"
         "Kurallar:\n"
         "1) category alanı sadece şunlardan biri olmalı: Medikal, Erişilebilirlik, Eğitim, Teknoloji, Diğer.\n"
         "2) İşitme cihazı pili talep ediliyorsa ve pil numarası (10, 13, 312, 675) belirtilmemişse missing_fields içine 'pil_numarasi' ekle ve follow_up_question içinde kibarca pil numarasını sor.\n"
@@ -608,22 +653,23 @@ def _call_gemini(
     )
 
     payload = {
-        "system_instruction": {"parts": [{"text": system_instruction}]},
-        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": {
-            "temperature": 0.2,
-            "responseMimeType": "application/json",
-            "responseSchema": _GEMINI_RESPONSE_SCHEMA,
-        },
+        "model": model or "evren-llm-7b",
+        "messages": [
+            {"role": "system", "content": system_instruction},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0.1,
+        "max_tokens": 500,
+        "response_format": {"type": "json_object"},
     }
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    endpoint = f"{(base_url or 'https://evren-llmapi.ssyz.org.tr/v1').rstrip('/')}/chat/completions"
     req = urllib.request.Request(
-        url,
+        endpoint,
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
+            "Authorization": f"Bearer {api_key}",
         },
         method="POST",
     )
@@ -631,15 +677,27 @@ def _call_gemini(
     with urllib.request.urlopen(req, timeout=12) as resp:
         raw_body = json.loads(resp.read().decode("utf-8"))
 
-    candidates = raw_body.get("candidates") or []
-    if not candidates:
-        raise ValueError("Gemini API boş yanıt döndürdü.")
+    choices = raw_body.get("choices") or []
+    if not choices:
+        raise ValueError("EVREN AI boş yanıt döndürdü.")
 
-    parts = (candidates[0].get("content") or {}).get("parts") or []
-    if not parts or not parts[0].get("text"):
-        raise ValueError("Gemini API metin parçası içermiyor.")
+    message = choices[0].get("message") or {}
+    content_text = (message.get("content") or "").strip()
+    if not content_text:
+        raise ValueError("EVREN AI metin içeriği döndürmedi.")
 
-    parsed = json.loads(parts[0]["text"])
+    # Reasoning modellerin (<think>...</think>) düşünme bloklarını ve kod çitlerini temizle
+    content_text = re.sub(r"<think>[\s\S]*?</think>", "", content_text, flags=re.IGNORECASE).strip()
+    if "```json" in content_text:
+        content_text = content_text.split("```json", 1)[1].split("```", 1)[0].strip()
+    elif "```" in content_text:
+        content_text = content_text.split("```", 1)[1].split("```", 1)[0].strip()
+
+    json_match = re.search(r"\{[\s\S]*\}", content_text)
+    if json_match:
+        content_text = json_match.group(0)
+
+    parsed = json.loads(content_text)
     missing_fields = [str(f) for f in (parsed.get("missing_fields") or []) if f]
     specs: Dict[str, Any] = dict((current_draft or {}).get("specs") or {})
     if parsed.get("weight_kg") is not None:
@@ -655,7 +713,7 @@ def _call_gemini(
     )
 
     return {
-        "engine": "gemini",
+        "engine": "evren",
         "draft": {
             "title": (parsed.get("title") or "Sesli İlan Taslağı")[:255],
             "category": normalize_category(parsed.get("category")),
@@ -684,12 +742,13 @@ def analyze_voice_transcript(
     listing_type: str,
     current_draft: Optional[Dict[str, Any]] = None,
     api_key: Optional[str] = None,
-    model: str = "gemini-2.5-flash",
+    model: str = "evren-llm-7b",
+    base_url: str = "https://evren-llmapi.ssyz.org.tr/v1",
 ) -> Dict[str, Any]:
     """
     Sesli konuşma metnini (STT çıktısı) yapılandırılmış ilan taslağına dönüştürür.
-    KVKK gereği hassas kişisel verileri maskeler; GEMINI_API_KEY mevcutsa Gemini
-    Structured Output API'sini, değilse veya hata oluşursa yerel Türkçe ayrıştırıcıyı kullanır.
+    KVKK gereği hassas kişisel verileri maskeler; EVREN_API_KEY mevcutsa SSB EVREN AI
+    OpenAI uyumlu yerli bulut API'sini, değilse veya hata oluşursa yerel Türkçe ayrıştırıcıyı kullanır.
     """
     cleaned_transcript, pii_redacted = redact_pii(transcript.strip())
 
@@ -698,14 +757,15 @@ def analyze_voice_transcript(
 
     if api_key and api_key.strip():
         try:
-            result = _call_gemini(
+            result = _call_evren(
                 cleaned_transcript=cleaned_transcript,
                 listing_type=listing_type,
                 api_key=api_key.strip(),
-                model=model or "gemini-2.5-flash",
+                model=model or "evren-llm-7b",
+                base_url=base_url or "https://evren-llmapi.ssyz.org.tr/v1",
                 current_draft=current_draft,
             )
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, json.JSONDecodeError):
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, KeyError, IndexError, json.JSONDecodeError):
             fallback_used_on_error = True
 
     if result is None:
@@ -900,7 +960,7 @@ def analyze_voice_registration(
     transcript: str,
     current_draft: Optional[Dict[str, Any]] = None,
     api_key: Optional[str] = None,
-    model: str = "gemini-2.5-flash",
+    model: str = "evren-llm-7b",
 ) -> Dict[str, Any]:
     """
     Sesli kayıt asistanı: konuşma metninden Ad Soyad, Rol ('disabled'|'donor'),

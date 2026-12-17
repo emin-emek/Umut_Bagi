@@ -1,4 +1,4 @@
-# Umut Bağı - Engelsiz Dayanışma Platformu
+﻿# Umut Bağı - Engelsiz Dayanışma Platformu
 
 Umut Bağı, engelli bireyler ile destek olmak isteyen bağışçıları güvenli, KVKK uyumlu ve erişilebilir bir arayüzde bir araya getiren yardımlaşma ve sosyal dayanışma platformudur.
 
@@ -12,7 +12,7 @@ Umut Bağı, engelli bireyler ile destek olmak isteyen bağışçıları güvenl
 | **Güvenlik & Oturum Yönetimi** | ✅ Tamamlandı | Sunucu taraflı oturum yönetimi, CSRF koruması (`security.py`), rol tabanlı erişim denetimi (`admin_required`, `login_required`), PII filtreleme. |
 | **Veritabanı & ORM (SQLite / PostgreSQL)** | ✅ Tamamlandı | SQLAlchemy modelleri (`user.py`, `listing.py`, `report.py`), şema hazırlama (`build.py`) ve örnek veri yükleme (`seed.py`, `seed.sql`). |
 | **Fernet Şifreli Rapor & Manuel Vakıf Doğrulaması** | ✅ Tamamlandı | KVKK açık rıza kaydı, statik dizin dışında Fernet ile şifreli PDF saklama (`report_service.py`), yetkili vakıf yöneticisi tarafından manuel doğrulama, denetim kaydı (audit log) ve süreli temizleme (`purge_expired_reports.py`). |
-| **Erişilebilir Sesli AI Asistanı** | ✅ Tamamlandı | Sesli ihtiyaç/bağış ilanı oluşturma ve kayıt akışı (`voice.py`, `voice_assistant.py`), çok turlu takip soruları, KVKK PII maskeleme, Gemini API + yerel kural tabanlı fallback. |
+| **Erişilebilir Sesli AI Asistanı** | ✅ Tamamlandı | Sesli ihtiyaç/bağış ilanı oluşturma ve kayıt akışı (`voice.py`, `voice_assistant.py`), çok turlu takip soruları, KVKK PII maskeleme, SSB EVREN AI (yerli bulut) + yerel kural tabanlı fallback. |
 | **Erişilebilir Web Arayüzü (Frontend)** | ✅ Tamamlandı | Responsive, cam efektli (glassmorphism) tasarım, ekran okuyucu ve sesli etkileşim dostu akışlar. |
 | **Otomatik Test Paketi** | ✅ Tamamlandı | `pytest -v` ile 18 kapsamlı entegrasyon/birim testi (`tests/`) ve `verify_app.py` duman testi. |
 | **Docker & Render Dağıtım Desteği** | ✅ Tamamlandı | Python 3.11 tabanlı `Dockerfile` ve Persistent Disk destekli `render.yaml`. |
@@ -25,7 +25,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 
 1. **Modüler Katmanlar:** Rotalar (`app/routes/`), iş mantığı servisleri (`app/services/`), güvenlik yardımcıları (`app/security.py`) ve ORM modelleri (`app/models/`) açıkça ayrılmıştır.
 2. **Güvenli Rapor Doğrulama Akışı:** Engelli sağlık kurulu raporları hiçbir harici yapay zekâ servisine veya otomatik devlet doğrulama sistemine gönderilmez. Belgeler yalnızca KVKK açık rızası ile yüklenir, `cryptography` (Fernet) ile şifrelenerek `app/static/` dışındaki bir dizinde saklanır ve yetkili vakıf yöneticisi tarafından manuel olarak incelenip (`Doğrulandı`, `Doğrulanamadı`, `Yetersiz belge`) karar altına alınır.
-3. **Erişilebilir Sesli AI Asistanı:** Görme engelli veya klavye/form kullanımında zorluk yaşayan kullanıcılar için sesli olarak ihtiyaç/bağış ilanı oluşturma ve kullanıcı kaydı/iletişim doldurma desteği sunar. `GEMINI_API_KEY` tanımlıysa Gemini modeli ile yapısal çıktı üretir; anahtar yoksa veya erişim hatası oluşursa yerleşik kural tabanlı Türkçe ayrıştırıcı (fallback) ile kesintisiz çalışır. Metin içindeki T.C. kimlik numarası gibi hassas veriler KVKK gereği maskelenir.
+3. **Erişilebilir Sesli AI Asistanı:** Görme engelli veya klavye/form kullanımında zorluk yaşayan kullanıcılar için sesli olarak ihtiyaç/bağış ilanı oluşturma ve kullanıcı kaydı/iletişim doldurma desteği sunar. `EVREN_API_KEY` tanımlıysa Türkiye içindeki SSB EVREN AI (OpenAI uyumlu) modeli ile yapısal çıktı üretir; anahtar yoksa veya erişim hatası oluşursa yerleşik kural tabanlı Türkçe ayrıştırıcı (fallback) ile kesintisiz çalışır. Metin içindeki T.C. kimlik numarası gibi hassas veriler KVKK gereği maskelenir.
 
 ---
 
@@ -35,7 +35,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 - **Backend:** Flask 3.0.2 (Application Factory Pattern), Flask-SQLAlchemy 3.1.1, Flask-Cors 4.0.0, Gunicorn 21.2.0
 - **Veritabanı:** SQLite (lokal geliştirme/test) / PostgreSQL (`psycopg2-binary==2.9.9`, üretim)
 - **Şifreleme & Güvenlik:** `cryptography==48.0.0` (Fernet simetrik şifreleme), oturum tabanlı CSRF koruması, `HttpOnly` / `SameSite=Lax` / `Secure` çerez politikaları
-- **Sesli AI Entegrasyonu:** Google Gemini API (`gemini-2.5-flash`, opsiyonel) + yerel Türkçe kural tabanlı fallback motoru
+- **Sesli AI Entegrasyonu:** SSB EVREN AI (`evren-llmapi.ssyz.org.tr/v1`, opsiyonel, veriler yurt dışına çıkmaz) + yerel Türkçe kural tabanlı fallback motoru
 - **Frontend:** Vanilla HTML5, CSS3 (Glassmorphism), Vanilla JavaScript, Web Speech API (sürekli STT/TTS)
 - **Test:** `pytest>=8.0.0`
 - **Konteynerizasyon & Dağıtım:** Docker (`python:3.11-slim`), Render Blueprint (`render.yaml`)
@@ -72,7 +72,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 │   │   └── 📄 pages.py                     # Jinja2 HTML sayfa rotaları
 │   ├── 📁 services/                        # İş mantığı servis katmanı
 │   │   ├── 📄 report_service.py            # Fernet şifreleme, doğrulama, KVKK ve süre dolumu temizliği
-│   │   └── 📄 voice_assistant.py           # Gemini + yerel fallback sesli ayrıştırma ve PII maskeleme
+│   │   └── 📄 voice_assistant.py           # EVREN AI + yerel fallback sesli ayrıştırma ve PII maskeleme
 │   ├── 📁 static/                          # Statik arayüz varlıkları
 │   │   ├── 📁 css/
 │   │   ├── 📁 img/
@@ -124,8 +124,8 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `REPORT_RETENTION_DAYS` | `30` | Yüklenen şifreli sağlık raporlarının saklama süresi (gün). |
 | `REPORT_STORAGE_DIR` | `instance/encrypted_reports` | *(Opsiyonel)* Şifreli rapor dosyalarının yazılacağı kalıcı dizin (`app/static` dışında olmalı). |
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |
-| `GEMINI_API_KEY` | *(boş)* | *(Opsiyonel)* Sesli AI Asistanı için Google Gemini API anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Kullanılacak Gemini model adı. |
+| `EVREN_API_KEY` | *(boş)* | *(Opsiyonel)* evren.ssyz.org.tr üzerinden alınan `evren_llm_...` anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
+| `EVREN_MODEL` | `evren-llm-7b` | Kullanılacak EVREN AI model adı (`EVREN_API_BASE_URL` ile birlikte). |
 
 Fernet anahtarı üretmek için:
 ```bash

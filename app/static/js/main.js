@@ -419,6 +419,9 @@ function displayListings(listings) {
                     actionBtn = '<a href="/auth/view" class="w-full text-center bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 px-4 rounded-xl transition-colors duration-200 text-sm"><i class="fa-solid fa-lock"></i> Destek Olmak İçin Giriş Yap</a>';
                 }
             }
+        } else if (l.status === "closed") {
+            const safeDonorName = escapeHtml(l.matched_donor_name || "Bir Üye");
+            actionBtn = `<div class="w-full text-center bg-slate-100 text-slate-700 border border-slate-200 font-semibold py-2.5 px-3 rounded-xl text-sm"><i class="fa-solid fa-award text-emerald-600 mr-1"></i> Dayanışma Tamamlandı (${safeDonorName})</div>`;
         } else {
             const safeDonorName = escapeHtml(l.matched_donor_name || "Bir Üye");
             if (l.listing_type === "donation") {
@@ -426,17 +429,23 @@ function displayListings(listings) {
                 const isMatchedUser = currentUser && currentUser.id === l.matched_donor_id;
                 if (isCreator && l.claimer_name) {
                     actionBtn = `
-                    <div class="flex-1 w-full bg-teal-50 p-4 rounded-xl border border-teal-200 mt-2">
-                        <div class="text-sm font-bold text-teal-800 mb-2 border-b border-teal-200 pb-1"><i class="fa-solid fa-address-book"></i> Talep Edenin İletişim Bilgileri</div>
-                        <p class="text-xs text-teal-900 mb-1"><strong><i class="fa-solid fa-user text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_name)}</p>
-                        <p class="text-xs text-teal-900 mb-1"><strong><i class="fa-solid fa-phone text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_phone)}</p>
-                        <p class="text-xs text-teal-900"><strong><i class="fa-solid fa-map-location-dot text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_address)}</p>
+                    <div class="flex-1 w-full">
+                        <div class="w-full bg-teal-50 p-4 rounded-xl border border-teal-200 mt-2 mb-2">
+                            <div class="text-sm font-bold text-teal-800 mb-2 border-b border-teal-200 pb-1"><i class="fa-solid fa-address-book"></i> Talep Edenin İletişim Bilgileri</div>
+                            <p class="text-xs text-teal-900 mb-1"><strong><i class="fa-solid fa-user text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_name)}</p>
+                            <p class="text-xs text-teal-900 mb-1"><strong><i class="fa-solid fa-phone text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_phone)}</p>
+                            <p class="text-xs text-teal-900"><strong><i class="fa-solid fa-map-location-dot text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_address)}</p>
+                        </div>
+                        <div class="flex justify-end mt-1">
+                            <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Edildi</button>
+                        </div>
                     </div>`;
                 } else if (isMatchedUser) {
                     actionBtn = `
                     <div class="w-full">
                         <div class="w-full text-center bg-emerald-50 text-emerald-600 border border-emerald-200 font-medium py-2 rounded-xl text-sm mb-2"><i class="fa-solid fa-circle-check"></i> Bu ilanı siz talep ettiniz.</div>
-                        <div class="flex justify-end mt-1">
+                        <div class="flex justify-between gap-2 mt-1">
+                            <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Aldım</button>
                             <button onclick="cancelMatch(${Number(l.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 font-medium py-1.5 px-3 rounded-lg transition-colors text-xs border border-red-200"><i class="fa-solid fa-xmark"></i> Talebimi İptal Et</button>
                         </div>
                     </div>`;
@@ -444,6 +453,7 @@ function displayListings(listings) {
                     actionBtn = `<div class="w-full text-center bg-emerald-50 text-emerald-600 border border-emerald-200 font-medium py-2 rounded-xl text-sm"><i class="fa-solid fa-circle-check"></i> ${safeDonorName} isimli üyeye rezerve edildi</div>`;
                 }
             } else {
+                const isCreator = currentUser && currentUser.id === l.created_by;
                 const isMatchedDonor = currentUser && currentUser.id === l.matched_donor_id;
                 if (isMatchedDonor) {
                     actionBtn = `
@@ -455,9 +465,18 @@ function displayListings(listings) {
                         <p class="text-xs text-blue-900 mb-1"><strong><i class="fa-solid fa-phone text-blue-600 w-4"></i></strong> ${escapeHtml(l.contact_phone)}</p>
                         <p class="text-xs text-blue-900"><strong><i class="fa-solid fa-map-location-dot text-blue-600 w-4"></i></strong> ${escapeHtml(l.contact_address)}</p>
                     </div>` : '<div class="w-full text-center bg-blue-50 text-blue-600 border border-blue-200 font-medium py-2 rounded-xl text-sm mb-2"><i class="fa-solid fa-circle-check"></i> Bu ihtiyacı siz üstlendiniz.</div>'}
-                    <div class="flex justify-end mt-1">
+                    <div class="flex justify-between gap-2 mt-1">
+                        <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Edildi</button>
                         <button onclick="cancelMatch(${Number(l.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 font-medium py-1.5 px-3 rounded-lg transition-colors text-xs border border-red-200"><i class="fa-solid fa-xmark"></i> İşlemi İptal Et</button>
                     </div>
+                    </div>`;
+                } else if (isCreator) {
+                    actionBtn = `
+                    <div class="w-full">
+                        <div class="w-full text-center bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium py-2 rounded-xl text-sm mb-2"><i class="fa-solid fa-hand-holding-heart"></i> Talebiniz ${safeDonorName} tarafından üstlenildi</div>
+                        <div class="flex justify-end mt-1">
+                            <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Aldım</button>
+                        </div>
                     </div>`;
                 } else {
                     actionBtn = `<div class="w-full text-center bg-emerald-50 text-emerald-600 border border-emerald-200 font-medium py-2 rounded-xl text-sm"><i class="fa-solid fa-hand-holding-heart"></i> Bu ihtiyaç ${safeDonorName} tarafından karşılandı</div>`;
@@ -663,7 +682,8 @@ async function submitMatchRequest(listingId, payload, isNeedMatch = false, newTa
             }
 
             if (isNeedMatch && newTab) {
-                newTab.location.href = "https://share.google/C4ums0PGjIeNKsIjL";
+                const searchQuery = encodeURIComponent((data.listing && data.listing.title) || "engelli destek ekipmanı");
+                newTab.location.href = `https://www.google.com/search?tbm=shop&q=${searchQuery}`;
             }
         } else {
             if (newTab) newTab.close();
@@ -695,6 +715,32 @@ async function cancelMatch(listingId) {
             loadListings();
         } else {
             showToast(data.error || "İşlem başarısız oldu.", "danger");
+        }
+    } catch (err) {
+        showToast("Sunucu ile bağlantı hatası.", "danger");
+    }
+}
+
+async function closeListing(listingId) {
+    if (!confirm("Teslimatın tamamlandığını ve dayanışmanın başarıyla sonuçlandığını onaylıyor musunuz?")) return;
+
+    try {
+        const response = await fetch(`/api/listings/${listingId}/close`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": getCsrfToken()
+            },
+            body: JSON.stringify({})
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+            showToast(data.message || "Dayanışma tamamlandı olarak işaretlendi!");
+            loadListings();
+        } else {
+            showToast(data.error || "İşlem tamamlanamadı.", "danger");
         }
     } catch (err) {
         showToast("Sunucu ile bağlantı hatası.", "danger");
@@ -1742,7 +1788,7 @@ function setupVoiceAssistant() {
 
             if (draftBox) draftBox.style.display = "flex";
             if (engineBadge) {
-                engineBadge.textContent = data.engine === "gemini" ? "Gemini AI" : "Akıllı Yerel Analiz";
+                engineBadge.textContent = data.engine === "evren" ? "EVREN AI (Yerli Bulut)" : "Akıllı Yerel Analiz";
             }
             if (previewTitle) previewTitle.textContent = data.draft.title || "";
             if (previewCategory) previewCategory.textContent = data.draft.category || "Diğer";

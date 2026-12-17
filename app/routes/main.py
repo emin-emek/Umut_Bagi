@@ -10,6 +10,7 @@ from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
 from app.models.user import User
 from app.security import admin_required, get_current_user, login_required
+from app.services.masking import mask_name
 from app.services.report_service import (
     delete_stored_file,
     get_latest_verified_record_for_user,
@@ -76,16 +77,35 @@ def _serialize_listing(listing, current_user):
     is_owner = bool(current_user and current_user.id == listing.created_by)
     is_matched = bool(current_user and current_user.id == listing.matched_donor_id)
     is_admin = bool(current_user and current_user.role == 'admin')
+    can_view_identity = is_owner or is_matched or is_admin
+    can_view_health_detail = is_owner or is_admin
 
     ldict = listing.to_dict(
-        include_contact=(is_owner or is_matched or is_admin),
-        include_moderation=(is_owner or is_admin),
+        include_contact=can_view_identity,
+        include_moderation=can_view_health_detail,
     )
-    ldict['creator_name'] = listing.creator.name if listing.creator else "Bilinmeyen Kullanıcı"
+    raw_creator_name = listing.creator.name if listing.creator else "Bilinmeyen Kullanıcı"
+    ldict['creator_name'] = raw_creator_name if can_view_identity else mask_name(raw_creator_name)
     ldict['creator_is_verified'] = listing.creator.is_verified if listing.creator else False
-    ldict['creator_percentage'] = listing.creator.disability_percentage if listing.creator else None
-    ldict['creator_group'] = listing.creator.disability_group if listing.creator else None
-    ldict['matched_donor_name'] = listing.matched_donor.name if listing.matched_donor else None
+    # KVKK Madde 6: Özel nitelikli sağlık verisi (oran ve tanı grubu) genel akışta ifşa edilmez
+    ldict['creator_percentage'] = (
+        listing.creator.disability_percentage
+        if (listing.creator and can_view_health_detail)
+        else None
+    )
+    ldict['creator_group'] = (
+        listing.creator.disability_group
+        if (listing.creator and can_view_health_detail)
+        else None
+    )
+    if listing.matched_donor:
+        ldict['matched_donor_name'] = (
+            listing.matched_donor.name
+            if can_view_identity
+            else mask_name(listing.matched_donor.name)
+        )
+    else:
+        ldict['matched_donor_name'] = None
     return ldict
 
 
@@ -459,6 +479,8 @@ def match_listing(listing_id):
         return jsonify({"error": "Bu ilan zaten üstlenilmiş veya kapatılmış."}), 400
 
     actor = g.current_user
+    if listing.created_by == actor.id:
+        return jsonify({"error": "Kendi oluşturduğunuz ilanı talep edemez veya üstlenemezsiniz."}), 400
 
     if listing.listing_type == 'donation':
         if actor.role != 'disabled':
@@ -568,6 +590,33 @@ def cancel_match(listing_id):
     except Exception:
         db.session.rollback()
         return jsonify({"error": "İptal işlemi sırasında hata oluştu."}), 500
+
+
+@listings_bp.route('/<int:listing_id>/close', methods=['POST'])
+@login_required
+def close_listing(listing_id):
+    """Eşleşmiş bir ilanın teslimatının tamamlandığını işaretler ve durumu 'closed' yapar."""
+    listing = db.session.get(Listing, listing_id)
+    if not listing:
+        return jsonify({"error": "İlan bulunamadı."}), 404
+
+    if listing.status != 'matched':
+        return jsonify({"error": "Yalnızca eşleşmiş durumdaki ilanlar tamamlandı olarak işaretlenebilir."}), 400
+
+    actor = g.current_user
+    if actor.role != 'admin' and actor.id not in (listing.created_by, listing.matched_donor_id):
+        return jsonify({"error": "Bu ilanı tamamlama yetkiniz bulunmuyor."}), 403
+
+    try:
+        listing.status = 'closed'
+        db.session.commit()
+        return jsonify({
+            "message": "Dayanışma tamamlandı olarak işaretlendi. Katkınız için teşekkür ederiz!",
+            "listing": _serialize_listing(listing, actor),
+        }), 200
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "İlan kapatılırken bir hata oluştu."}), 500
 
 
 @listings_bp.route('/<int:listing_id>', methods=['DELETE'])
