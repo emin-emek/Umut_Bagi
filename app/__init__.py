@@ -82,7 +82,7 @@ def create_app(test_config=None):
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
         EVREN_API_KEY=os.environ.get("EVREN_API_KEY"),
         EVREN_API_BASE_URL=os.environ.get("EVREN_API_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1"),
-        EVREN_MODEL=os.environ.get("EVREN_MODEL", "evren-llm-7b"),
+        EVREN_MODEL=os.environ.get("EVREN_MODEL", "auto"),
     )
 
     if test_config is not None:

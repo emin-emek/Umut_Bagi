@@ -38,7 +38,7 @@ services:
       - key: EVREN_API_BASE_URL
         value: "https://evren-llmapi.ssyz.org.tr/v1"
       - key: EVREN_MODEL
-        value: "evren-llm-7b"
+        value: "auto"
 
   # MİMARİ KISIT NOTU (Render Persistent Disk & Cron Job):
   # Render cron job servisleri web servisiyle Persistent Disk (/var/data) paylaşmaz.

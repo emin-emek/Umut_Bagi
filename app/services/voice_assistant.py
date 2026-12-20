@@ -1,8 +1,21 @@
 import json
 import re
+import ssl
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    import certifi
+except ImportError:
+    certifi = None
+
+
+def _build_ssl_context() -> ssl.SSLContext:
+    """Windows ve Linux ortamlarında EVREN API TLS doğrulaması için certifi CA paketini kullanır."""
+    if certifi is not None:
+        return ssl.create_default_context(cafile=certifi.where())
+    return ssl.create_default_context()
 
 ALLOWED_CATEGORIES = ("Medikal", "Erişilebilirlik", "Eğitim", "Teknoloji", "Diğer")
 
@@ -606,7 +619,7 @@ def _call_evren(
     cleaned_transcript: str,
     listing_type: str,
     api_key: str,
-    model: str = "evren-llm-7b",
+    model: str = "auto",
     base_url: str = "https://evren-llmapi.ssyz.org.tr/v1",
     current_draft: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
@@ -653,7 +666,7 @@ def _call_evren(
     )
 
     payload = {
-        "model": model or "evren-llm-7b",
+        "model": model or "auto",
         "messages": [
             {"role": "system", "content": system_instruction},
             {"role": "user", "content": user_prompt},
@@ -670,11 +683,13 @@ def _call_evren(
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
+            "User-Agent": "UmutBagi/1.0",
+            "Accept": "application/json",
         },
         method="POST",
     )
 
-    with urllib.request.urlopen(req, timeout=12) as resp:
+    with urllib.request.urlopen(req, timeout=15, context=_build_ssl_context()) as resp:
         raw_body = json.loads(resp.read().decode("utf-8"))
 
     choices = raw_body.get("choices") or []
@@ -742,7 +757,7 @@ def analyze_voice_transcript(
     listing_type: str,
     current_draft: Optional[Dict[str, Any]] = None,
     api_key: Optional[str] = None,
-    model: str = "evren-llm-7b",
+    model: str = "auto",
     base_url: str = "https://evren-llmapi.ssyz.org.tr/v1",
 ) -> Dict[str, Any]:
     """
@@ -761,7 +776,7 @@ def analyze_voice_transcript(
                 cleaned_transcript=cleaned_transcript,
                 listing_type=listing_type,
                 api_key=api_key.strip(),
-                model=model or "evren-llm-7b",
+                model=model or "auto",
                 base_url=base_url or "https://evren-llmapi.ssyz.org.tr/v1",
                 current_draft=current_draft,
             )
@@ -960,7 +975,7 @@ def analyze_voice_registration(
     transcript: str,
     current_draft: Optional[Dict[str, Any]] = None,
     api_key: Optional[str] = None,
-    model: str = "evren-llm-7b",
+    model: str = "auto",
 ) -> Dict[str, Any]:
     """
     Sesli kayıt asistanı: konuşma metninden Ad Soyad, Rol ('disabled'|'donor'),

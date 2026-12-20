@@ -125,7 +125,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `REPORT_STORAGE_DIR` | `instance/encrypted_reports` | *(Opsiyonel)* Şifreli rapor dosyalarının yazılacağı kalıcı dizin (`app/static` dışında olmalı). |
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |
 | `EVREN_API_KEY` | *(boş)* | *(Opsiyonel)* evren.ssyz.org.tr üzerinden alınan `evren_llm_...` anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
-| `EVREN_MODEL` | `evren-llm-7b` | Kullanılacak EVREN AI model adı (`EVREN_API_BASE_URL` ile birlikte). |
+| `EVREN_MODEL` | `auto` | Kullanılacak EVREN AI model adı (`EVREN_API_BASE_URL` ile birlikte). |
 
 Fernet anahtarı üretmek için:
 ```bash
