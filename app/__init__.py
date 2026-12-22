@@ -147,6 +147,10 @@ def ensure_schema_columns(app):
                     text("ALTER TABLE verification_applications ADD COLUMN report_reference_encrypted TEXT")
                 )
         db.session.commit()
+        # create_all var olan tablolara sonradan eklenen dizinleri oluşturmaz
+        for table in db.metadata.sorted_tables:
+            for index in table.indexes:
+                index.create(bind=db.engine, checkfirst=True)
 
 
 def create_app(test_config=None):
@@ -169,6 +173,8 @@ def create_app(test_config=None):
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key-change-me"),
         SQLALCHEMY_DATABASE_URI=db_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        # Veritabanı yeniden başlarsa kopmuş bağlantı kullanılmadan önce yenilenir
+        SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True},
         MAX_CONTENT_LENGTH=max_request_mb * 1024 * 1024,
         REPORT_ENCRYPTION_KEY=os.environ.get("REPORT_ENCRYPTION_KEY"),
         REPORT_RETENTION_DAYS=int(os.environ.get("REPORT_RETENTION_DAYS", "30")),
@@ -203,6 +209,7 @@ def create_app(test_config=None):
         REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("REGISTER_RATE_WINDOW_SECONDS", "3600")),
         # Yalnızca yerel geliştirmede kapatılabilir; üretimde her zaman açıktır (aşağıda zorlanır)
         ADMIN_2FA_REQUIRED=os.environ.get("ADMIN_2FA_REQUIRED", "true").strip().lower() != "false",
+        BACKUP_RETENTION_DAYS=int(os.environ.get("BACKUP_RETENTION_DAYS") or 0),
         DATA_CONTROLLER_NAME=os.environ.get("DATA_CONTROLLER_NAME") or "Umut Bağı",
         DATA_CONTROLLER_CONTACT=os.environ.get("DATA_CONTROLLER_CONTACT") or "info@umutbagi.org",
         DATA_HOSTING_NOTE=os.environ.get("DATA_HOSTING_NOTE") or "",

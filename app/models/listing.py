@@ -31,7 +31,7 @@ class Listing(db.Model):
     contact_address = db.Column(db.Text, nullable=True)
 
     # Yabancı Anahtarlar (Foreign Keys)
-    created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
     # İhtiyaç sahibi bağışçıyı kabul edene kadar boştur; iletişim bilgileri ancak dolunca açılır
     match_confirmed_at = db.Column(db.DateTime, nullable=True)
     # Teklifin veya talebin yapıldığı an; cevapsız teklifler buna göre düşer
@@ -46,10 +46,11 @@ class Listing(db.Model):
     cargo_code = db.Column(db.String(64), nullable=True)
     cargo_code_at = db.Column(db.DateTime, nullable=True)
 
-    matched_donor_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    matched_donor_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
 
     # İlan durumu ve onay durumu denetimi
     __table_args__ = (
+        db.Index("ix_listings_status_type", "status", "listing_type"),
         db.CheckConstraint("status IN ('open', 'matched', 'closed')", name="check_listing_status"),
         db.CheckConstraint("delivery_method IN ('cargo', 'hand')", name="check_listing_delivery_method"),
         db.CheckConstraint(

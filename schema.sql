@@ -202,3 +202,25 @@ CREATE TABLE IF NOT EXISTS uploaded_documents (
 );
 
 CREATE INDEX IF NOT EXISTS ix_uploaded_documents_file_sha256 ON uploaded_documents (file_sha256);
+
+-- Sık aranan sütunlar (PostgreSQL yabancı anahtarlara kendiliğinden dizin eklemez)
+CREATE INDEX IF NOT EXISTS ix_users_verification_reviewer_id ON users (verification_reviewer_id);
+CREATE INDEX IF NOT EXISTS ix_consent_records_user_id ON consent_records (user_id);
+CREATE INDEX IF NOT EXISTS ix_listings_created_by ON listings (created_by);
+CREATE INDEX IF NOT EXISTS ix_listings_matched_donor_id ON listings (matched_donor_id);
+CREATE INDEX IF NOT EXISTS ix_listings_status_type ON listings (status, listing_type);
+CREATE INDEX IF NOT EXISTS ix_health_reports_consent_record_id ON health_reports (consent_record_id);
+CREATE INDEX IF NOT EXISTS ix_health_reports_listing_id ON health_reports (listing_id);
+CREATE INDEX IF NOT EXISTS ix_health_reports_user_id ON health_reports (user_id);
+CREATE INDEX IF NOT EXISTS ix_verification_applications_consent_record_id ON verification_applications (consent_record_id);
+CREATE INDEX IF NOT EXISTS ix_verification_applications_listing_id ON verification_applications (listing_id);
+CREATE INDEX IF NOT EXISTS ix_verification_applications_user_id ON verification_applications (user_id);
+CREATE INDEX IF NOT EXISTS ix_verification_applications_verification_reviewer_id ON verification_applications (verification_reviewer_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_user_id ON audit_logs (actor_user_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_listing_id ON audit_logs (listing_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_report_id ON audit_logs (report_id);
+CREATE INDEX IF NOT EXISTS ix_manual_verification_records_admin_user_id ON manual_verification_records (admin_user_id);
+CREATE INDEX IF NOT EXISTS ix_manual_verification_records_report_id ON manual_verification_records (report_id);
+CREATE INDEX IF NOT EXISTS ix_uploaded_documents_application_id ON uploaded_documents (application_id);
+CREATE INDEX IF NOT EXISTS ix_uploaded_documents_user_id ON uploaded_documents (user_id);

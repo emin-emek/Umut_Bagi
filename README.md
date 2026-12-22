@@ -220,6 +220,9 @@ docker build -t umut-bagi .
 docker run -p 8080:8080 --env-file .env umut-bagi
 ```
 
+### Türkiye'deki Bir Sunucuya Kurulum (önerilen)
+`docker-compose.yml` PostgreSQL, uygulama ve şifreli günlük yedeklemeyi birlikte kurar. Adımlar: [docs/veritabani.md](docs/veritabani.md)
+
 ### Render (`render.yaml`)
 `render.yaml`, web servisini `Dockerfile` ile kurar ve `/var/data` üzerinde bir **Persistent Disk** tanımlar. Şifreli dosyalar bu diskte durduğu ve Render cron servisleri diski göremediği için süresi dolan veriler ayrı bir cron servisiyle değil, web kapsayıcısının içinde saatte bir silinir.
 

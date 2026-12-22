@@ -41,10 +41,10 @@ class VerificationApplication(db.Model):
     __tablename__ = "verification_applications"
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    listing_id = db.Column(db.Integer, db.ForeignKey("listings.id", ondelete="SET NULL"), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listings.id", ondelete="SET NULL"), nullable=True, index=True)
     consent_record_id = db.Column(
-        db.Integer, db.ForeignKey("consent_records.id", ondelete="RESTRICT"), nullable=False
+        db.Integer, db.ForeignKey("consent_records.id", ondelete="RESTRICT"), nullable=False, index=True
     )
 
     # Bağımsız yönetilen durum alanları
@@ -68,7 +68,7 @@ class VerificationApplication(db.Model):
     verification_submitted_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     verification_reviewed_at = db.Column(db.DateTime, nullable=True)
     verification_reviewer_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     review_method = db.Column(db.String(100), nullable=True)
     review_reference_note = db.Column(db.String(500), nullable=True)
@@ -192,9 +192,9 @@ class UploadedDocument(db.Model):
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     application_id = db.Column(
-        db.Integer, db.ForeignKey("verification_applications.id", ondelete="CASCADE"), nullable=False
+        db.Integer, db.ForeignKey("verification_applications.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     slot = db.Column(db.String(32), nullable=False)
     file_sha256 = db.Column(db.String(64), nullable=False, index=True)
     mime_type = db.Column(db.String(64), nullable=False)

@@ -36,7 +36,7 @@ class User(db.Model):
     document_consistency_status = db.Column(db.String(32), default='pending', nullable=False)
     verification_submitted_at = db.Column(db.DateTime, nullable=True)
     verification_reviewed_at = db.Column(db.DateTime, nullable=True)
-    verification_reviewer_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    verification_reviewer_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     donation_eligibility_status = db.Column(db.String(32), default='not_eligible', nullable=False)
 
     # Rollerin geçerliliğini veri tabanı düzeyinde denetlemek için Check Constraint ekliyoruz

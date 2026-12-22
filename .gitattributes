@@ -1,0 +1,3 @@
+# Kabuk betikleri Windows kopyasında da LF kalmalı, yoksa kapsayıcıda çalışmaz
+*.sh text eol=lf
+deploy/backup/Dockerfile text eol=lf

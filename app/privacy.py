@@ -50,6 +50,12 @@ def notice_sections():
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])
 
+    backup_days = int(config.get("BACKUP_RETENTION_DAYS") or 0)
+    backup_note = [
+        f"Silinen bilgiler, yalnızca arıza durumunda kullanılan şifreli yedeklerde en fazla {backup_days} gün "
+        "daha kalabilir."
+    ] if backup_days else []
+
     return [
         ("Verilerinizi kim işliyor?", [
             f"Veri sorumlusu: {config['DATA_CONTROLLER_NAME']}. Başvuru adresi: {config['DATA_CONTROLLER_CONTACT']}.",
@@ -72,6 +78,7 @@ def notice_sections():
             "İlandaki telefon ve adres, eşyayı teslim aldığınızı onayladığınızda silinir. Onaylamazsanız kargo "
             f"kodu girildikten en geç {DELIVERY_CONTACT_RETENTION_DAYS} gün sonra silinir. Hesabınıza kaydettiğiniz "
             "telefon ve adres, hesabınız açık kaldıkça durur.",
+            *backup_note,
         ]),
         ("Verileriniz kimlerle paylaşılıyor?", transfer),
         ("Verilerinizi nasıl topluyoruz?", [

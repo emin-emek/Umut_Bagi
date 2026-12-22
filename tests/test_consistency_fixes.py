@@ -10,7 +10,7 @@ import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy.dialects import postgresql
 
-from app import create_app, db
+from app import create_app, db, ensure_schema_columns
 from app.models import HealthReport, Listing, UploadedDocument, User, VerificationApplication
 from app.models.report import ConsentRecord, utc_now
 from app.routes import documents as documents_module
@@ -404,3 +404,32 @@ def test_every_dialog_is_labelled_and_closable_with_keyboard(env):
             label = re.search(r'aria-labelledby="([^"]+)"', dialog.split(">", 1)[0]).group(1)
             assert f'id="{label}"' in html
     assert total == 8
+
+
+def test_schema_upgrade_adds_indexes_to_existing_tables(tmp_path):
+    db_file = tmp_path / "eski.db"
+    schema = (ROOT / "schema.sql").read_text(encoding="utf-8")
+    expected = {index.name for table in db.metadata.sorted_tables for index in table.indexes}
+    assert expected == set(re.findall(r"CREATE INDEX IF NOT EXISTS (\w+)", schema))
+    conn = sqlite3.connect(db_file)
+    conn.executescript(re.sub(r"CREATE INDEX[^;]+;", "", schema))
+    conn.close()
+    app = create_app({"TESTING": True, "SECRET_KEY": "x" * 32, "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}"})
+    ensure_schema_columns(app)
+    ensure_schema_columns(app)
+    with app.app_context():
+        db.engine.dispose()
+    conn = sqlite3.connect(db_file)
+    found = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")}
+    conn.close()
+    assert expected <= found
+
+
+def test_notice_mentions_backups_only_when_they_exist(env):
+    def page():
+        return env["client"]().get("/aydinlatma").get_data(as_text=True)
+
+    env["app"].config["BACKUP_RETENTION_DAYS"] = 0
+    assert "yedeklerde" not in page()
+    env["app"].config["BACKUP_RETENTION_DAYS"] = 14
+    assert "yedeklerde en fazla 14 gün" in page()
