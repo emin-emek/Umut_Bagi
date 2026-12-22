@@ -14,8 +14,13 @@ from app.models.user import User
 from app.services.report_service import (
     has_verified_record_for_listing,
     purge_expired_reports,
+    save_encrypted_report,
     utc_now,
 )
+
+from tests.synthetic_docs import generate_valid_tc, make_jpeg_bytes, make_png_bytes, make_unknown_photo_image
+
+TC = generate_valid_tc("123456789")
 
 
 def _enable_sqlite_foreign_keys(engine):
@@ -168,15 +173,33 @@ def sample_pdf_bytes():
 
 
 def sample_png_bytes():
-    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    return make_png_bytes(make_unknown_photo_image())
 
 
 def sample_jpeg_bytes():
-    return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+    return make_jpeg_bytes(make_unknown_photo_image())
 
 
 def sample_webp_bytes():
-    return b"RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    output = io.BytesIO()
+    make_unknown_photo_image().save(output, format="WEBP")
+    return output.getvalue()
+
+
+def make_legacy_report(env, user_id, listing_id):
+    """Eski sürümde yüklenmiş, karar bekleyen rapor kaydı (yükleme ucu kaldırıldı)."""
+    consent = ConsentRecord(user_id=user_id, consent_version="kvkk-rapor-v1", consent_text_hash="h")
+    db.session.add(consent)
+    db.session.flush()
+    now = utc_now()
+    report = HealthReport(
+        user_id=user_id, listing_id=listing_id, consent_record_id=consent.id, status="pending", user_notice="n",
+        storage_filename=save_encrypted_report(sample_pdf_bytes()), file_size_bytes=1,
+        uploaded_at=now, retention_expires_at=now + timedelta(days=30),
+    )
+    db.session.add(report)
+    db.session.commit()
+    return report.id
 
 
 # --- GÖREV 1: Kullanıcı silmede FK çakışması ve yetim şifreli rapor dosyaları ---
@@ -184,18 +207,7 @@ def sample_webp_bytes():
 
 def test_admin_delete_user_cleans_fk_encrypted_files_and_logs_audit(client, integrity_env):
     csrf_user = login_as(client, "zeynep@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(integrity_env["need_listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    assert up.status_code == 201
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(integrity_env, integrity_env["disabled_id"], integrity_env["need_listing_id"])
     report = db.session.get(HealthReport, report_id)
     stored_path = integrity_env["storage_dir"] / report.storage_filename
     assert stored_path.exists()
@@ -204,7 +216,7 @@ def test_admin_delete_user_cleans_fk_encrypted_files_and_logs_audit(client, inte
     csrf_admin = login_as(client, "admin@example.com")
     ver = client.post(
         f"/api/admin/reports/{report_id}/verify",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "e-Rapor manuel sorgu"},
         headers={"X-CSRF-Token": csrf_admin},
     )
     assert ver.status_code == 200
@@ -235,24 +247,13 @@ def test_admin_delete_user_cleans_fk_encrypted_files_and_logs_audit(client, inte
 
 def test_approval_uses_latest_verification_decision_not_historical(client, integrity_env):
     csrf_user = login_as(client, "zeynep@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(integrity_env["need_listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    assert up.status_code == 201
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(integrity_env, integrity_env["disabled_id"], integrity_env["need_listing_id"])
 
     csrf_admin = login_as(client, "admin@example.com")
     # Önce verified kararı
     r1 = client.post(
         f"/api/admin/reports/{report_id}/verify",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "e-Rapor manuel sorgu"},
         headers={"X-CSRF-Token": csrf_admin},
     )
     assert r1.status_code == 200
@@ -309,7 +310,7 @@ def test_approval_uses_latest_verification_decision_not_historical(client, integ
     # Tekrar verified kararı verilirse en güncel karar verified olur -> ikisi de onaylanabilir
     r4 = client.post(
         f"/api/admin/reports/{report_id}/verify",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "e-Rapor manuel sorgu"},
         headers={"X-CSRF-Token": csrf_admin},
     )
     assert r4.status_code == 200
@@ -335,18 +336,7 @@ def test_approval_uses_latest_verification_decision_not_historical(client, integ
 
 def test_pending_report_gets_initial_retention_and_purges_when_expired(client, integrity_env):
     csrf_user = login_as(client, "zeynep@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(integrity_env["need_listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "bekleyen.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    assert up.status_code == 201
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(integrity_env, integrity_env["disabled_id"], integrity_env["need_listing_id"])
     report = db.session.get(HealthReport, report_id)
 
     assert report.status == "pending"
@@ -372,17 +362,7 @@ def test_pending_report_gets_initial_retention_and_purges_when_expired(client, i
 
 def test_report_view_and_verify_rollback_on_commit_error(client, integrity_env, monkeypatch):
     csrf_user = login_as(client, "zeynep@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(integrity_env["need_listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(integrity_env, integrity_env["disabled_id"], integrity_env["need_listing_id"])
     csrf_admin = login_as(client, "admin@example.com")
 
     rollback_calls = []
@@ -404,7 +384,7 @@ def test_report_view_and_verify_rollback_on_commit_error(client, integrity_env, 
 
     verify_resp = client.post(
         f"/api/admin/reports/{report_id}/verify",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "e-Rapor manuel sorgu"},
         headers={"X-CSRF-Token": csrf_admin},
     )
     assert verify_resp.status_code == 500
@@ -413,17 +393,7 @@ def test_report_view_and_verify_rollback_on_commit_error(client, integrity_env, 
 
 def test_purge_expired_reports_script_returns_exit_code(client, integrity_env):
     csrf_user = login_as(client, "zeynep@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(integrity_env["need_listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "cron_test.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(integrity_env, integrity_env["disabled_id"], integrity_env["need_listing_id"])
     report = db.session.get(HealthReport, report_id)
     report.retention_expires_at = utc_now() - timedelta(days=1)
     stored_path = integrity_env["storage_dir"] / report.storage_filename

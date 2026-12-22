@@ -29,6 +29,18 @@ CREATE TABLE IF NOT EXISTS users (
     FOREIGN KEY (verification_reviewer_id) REFERENCES users (id) ON DELETE SET NULL
 );
 
+-- Sunucuda iptal edilebilen oturumlar (yalnızca belirtecin özeti tutulur)
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash VARCHAR(64) UNIQUE NOT NULL,
+    user_id INTEGER NOT NULL,
+    created_at DATETIME NOT NULL,
+    last_seen_at DATETIME NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS ix_user_sessions_user_id ON user_sessions (user_id);
+
 -- Listings (İlanlar/İhtiyaçlar) Tablosu
 CREATE TABLE IF NOT EXISTS listings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,6 +63,7 @@ CREATE TABLE IF NOT EXISTS listings (
     contact_address TEXT,
     created_by INTEGER NOT NULL,
     match_confirmed_at DATETIME,
+    match_requested_at DATETIME,
     declined_donor_ids TEXT,
     delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),
     cargo_company VARCHAR(60),

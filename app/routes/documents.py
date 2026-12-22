@@ -2,6 +2,7 @@ import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, Response, current_app, g, jsonify, request
+from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from app import db
@@ -32,6 +33,7 @@ from app.services.documents.file_security import (
     validate_document_upload,
 )
 from app.services.documents.pipeline import analyze_validated_upload
+from app.services.identity import IdentityAlreadyUsed, claim_identity, identity_conflict_message
 from app.services.report_service import (
     RESULT_LABELS_TR,
     VALID_RESULTS,
@@ -799,6 +801,23 @@ def admin_review_document_application(application_id):
     if result == "verified" and not application.has_evidence:
         return jsonify({"error": "Barkodu veya raporu olmayan bir başvuru doğrulanamaz."}), 400
 
+    tc_no = None
+    if result == "verified":
+        if application.verification_channel == "barcode":
+            reference = decrypt_extracted_fields(application.report_reference_encrypted)
+            tc_no = reference["tc_no"] if reference else None
+        else:
+            report_doc = application.latest_documents_by_slot().get("disability_report")
+            if report_doc is not None and report_doc.file_deleted_at is None:
+                # Dosyadan okunan metne güvenilmez (PDF'e görünmez metin eklenebilir); numarayı yönetici girer
+                tc_no = clean_text(data.get("tc_no"))
+                if not validate_tc_kimlik_no(tc_no)[0]:
+                    return jsonify({"error": "Raporda yazan 11 haneli T.C. kimlik numarasını girin."}), 400
+        if not tc_no:
+            return jsonify({
+                "error": "Bu başvurunun barkodu veya dosyası silinmiş. Kullanıcının yeniden başvurması gerekiyor."
+            }), 409
+
     valid_until = None
     raw_valid_until = clean_text(data.get("report_valid_until"))
     if result == "verified" and raw_valid_until:
@@ -815,6 +834,8 @@ def admin_review_document_application(application_id):
         return jsonify({"error": str(exc)}), 400
 
     try:
+        if result == "verified":
+            claim_identity(application.user, tc_no)
         application.official_verification_status = result
         application.verification_reviewed_at = reviewed_at
         application.verification_reviewer_id = g.current_user.id
@@ -869,6 +890,19 @@ def admin_review_document_application(application_id):
             ),
         )
         db.session.commit()
+    except IdentityAlreadyUsed as exc:
+        db.session.rollback()
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action="duplicate_identity_blocked",
+            details=f"Başvuru #{application_id}: kimlik numarası #{exc.user_id} hesabında kullanılmış.",
+        )
+        db.session.commit()
+        return jsonify({"error": identity_conflict_message(exc.user_id)}), 409
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"error": identity_conflict_message()}), 409
     except Exception:
         db.session.rollback()
         return jsonify({"error": "İnceleme kararı kaydedilirken bir sunucu hatası oluştu."}), 500

@@ -34,6 +34,8 @@ class Listing(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
     # İhtiyaç sahibi bağışçıyı kabul edene kadar boştur; iletişim bilgileri ancak dolunca açılır
     match_confirmed_at = db.Column(db.DateTime, nullable=True)
+    # Teklifin veya talebin yapıldığı an; cevapsız teklifler buna göre düşer
+    match_requested_at = db.Column(db.DateTime, nullable=True)
     # Reddedilen bağışçılar aynı ilana yeniden teklif gönderemez (virgülle ayrılmış kimlikler)
     declined_donor_ids = db.Column(db.Text, nullable=True)
 
@@ -117,6 +119,7 @@ class Listing(db.Model):
         self.status = 'open'
         self.matched_donor_id = None
         self.match_confirmed_at = None
+        self.match_requested_at = None
         self.delivery_method = 'cargo'
         self.cargo_company = None
         self.cargo_code = None

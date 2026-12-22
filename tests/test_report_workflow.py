@@ -1,5 +1,4 @@
 import io
-import os
 from datetime import timedelta
 
 import pytest
@@ -9,7 +8,11 @@ from app import create_app, db
 from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
 from app.models.user import User
-from app.services.report_service import purge_expired_reports, utc_now
+from app.services.report_service import save_encrypted_report, utc_now
+
+from tests.synthetic_docs import generate_valid_tc
+
+TC = generate_valid_tc("123456789")
 
 
 @pytest.fixture
@@ -115,6 +118,22 @@ def sample_pdf_bytes():
     return b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< >>\n%%EOF\n"
 
 
+def make_legacy_report(env, user_id, listing_id):
+    """Eski sürümde yüklenmiş, karar bekleyen rapor kaydı (yükleme ucu kaldırıldı)."""
+    consent = ConsentRecord(user_id=user_id, consent_version="kvkk-rapor-v1", consent_text_hash="h")
+    db.session.add(consent)
+    db.session.flush()
+    now = utc_now()
+    report = HealthReport(
+        user_id=user_id, listing_id=listing_id, consent_record_id=consent.id, status="pending", user_notice="n",
+        storage_filename=save_encrypted_report(sample_pdf_bytes()), file_size_bytes=1,
+        uploaded_at=now, retention_expires_at=now + timedelta(days=30),
+    )
+    db.session.add(report)
+    db.session.commit()
+    return report.id
+
+
 def test_unauthorized_user_cannot_access_admin_report_queue_or_files(client, app_ctx):
     # 1. Giriş yapmadan erişim 401/redirect vermeli
     assert client.get("/api/admin/reports").status_code == 401
@@ -125,18 +144,7 @@ def test_unauthorized_user_cannot_access_admin_report_queue_or_files(client, app
 
     # 2. Engelli kullanıcı kendi raporunu yükler
     csrf = login_as(client, "ayse@example.com")
-    upload_resp = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(app_ctx["listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "gizli_ad_soyad_rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf},
-        content_type="multipart/form-data",
-    )
-    assert upload_resp.status_code == 201
-    report_id = upload_resp.get_json()["report"]["id"]
+    report_id = make_legacy_report(app_ctx, app_ctx["disabled_id"], app_ctx["listing_id"])
 
     # 3. Engelli veya bağışçı rolü admin rapor listesine ve dosyaya erişemez (403)
     assert client.get("/api/admin/reports").status_code == 403
@@ -150,126 +158,27 @@ def test_unauthorized_user_cannot_access_admin_report_queue_or_files(client, app
     assert client.get(f"/api/admin/reports/{report_id}/download").status_code == 403
 
 
-def test_rejects_non_pdf_and_over_5mb_files(client):
+def test_legacy_upload_endpoints_are_gone(client, app_ctx):
     csrf = login_as(client, "ayse@example.com")
-
-    # Geçersiz uzantı
-    resp_txt = client.post(
+    resp = client.post(
         "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "report": (io.BytesIO(b"duz metin"), "rapor.txt", "text/plain"),
-        },
+        data={"consent_accepted": "true", "report": (io.BytesIO(sample_pdf_bytes()), "r.pdf", "application/pdf")},
         headers={"X-CSRF-Token": csrf},
         content_type="multipart/form-data",
     )
-    assert resp_txt.status_code == 400
-
-    # .pdf uzantılı ancak yanlış MIME tipi
-    resp_mime = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "report": (io.BytesIO(sample_pdf_bytes()), "sahte.pdf", "text/plain"),
-        },
-        headers={"X-CSRF-Token": csrf},
-        content_type="multipart/form-data",
-    )
-    assert resp_mime.status_code == 400
-
-    # .pdf uzantılı ve application/pdf MIME tipli ancak geçersiz PDF imzası
-    resp_magic = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "report": (io.BytesIO(b"bu bir pdf degil"), "sahte.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf},
-        content_type="multipart/form-data",
-    )
-    assert resp_magic.status_code == 400
-
-    # 5 MB sınırını aşan dosya (413)
-    oversized = b"%PDF-1.4\n" + (b"0" * (5 * 1024 * 1024 + 128))
-    resp_large = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "report": (io.BytesIO(oversized), "buyuk.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf},
-        content_type="multipart/form-data",
-    )
-    assert resp_large.status_code == 413
-
-
-def test_upload_requires_consent_checkbox_and_encrypts_file_outside_static(client, app_ctx):
-    csrf = login_as(client, "ayse@example.com")
-
-    # Onay kutusu işaretlenmeden yükleme reddedilir
-    no_consent = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "false",
-            "report": (io.BytesIO(sample_pdf_bytes()), "ayse_tc_12345.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf},
-        content_type="multipart/form-data",
-    )
-    assert no_consent.status_code == 400
+    assert resp.status_code == 404
+    assert client.get("/api/reports/consent-text").status_code == 404
     assert HealthReport.query.count() == 0
-    assert ConsentRecord.query.count() == 0
-
-    # Onay kutusu işaretliyken şifreli kaydedilir
-    ok_resp = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(app_ctx["listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "ayse_tc_12345.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf},
-        content_type="multipart/form-data",
-    )
-    assert ok_resp.status_code == 201
-    body = ok_resp.get_json()
-    assert "incelemeye alındı" in body["message"].lower()
-    assert "doğrulandı" not in body["message"].lower()
-    assert body["report"]["status"] == "pending"
-
-    report = db.session.get(HealthReport, body["report"]["id"])
-    assert report.consent_record_id is not None
-    assert "ayse" not in report.storage_filename.lower()
-    assert "12345" not in report.storage_filename
-
-    stored_path = app_ctx["storage_dir"] / report.storage_filename
-    assert stored_path.exists()
-    static_dir = os.path.abspath(os.path.join(app_ctx["app"].root_path, "static"))
-    assert os.path.commonpath([str(stored_path.resolve()), static_dir]) != static_dir
-
-    encrypted_bytes = stored_path.read_bytes()
-    assert encrypted_bytes != sample_pdf_bytes()
-    assert Fernet(app_ctx["fernet_key"].encode("utf-8")).decrypt(encrypted_bytes) == sample_pdf_bytes()
 
 
 def test_non_admin_cannot_submit_verification_decision_or_approve_listing(client, app_ctx):
     csrf_user = login_as(client, "ayse@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(app_ctx["listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(app_ctx, app_ctx["disabled_id"], app_ctx["listing_id"])
 
     # Engelli kullanıcı kendi raporunu doğrulayamaz
     res_disabled = client.post(
         f"/api/admin/reports/{report_id}/verify",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "e-Rapor manuel sorgu"},
         headers={"X-CSRF-Token": csrf_user},
     )
     assert res_disabled.status_code == 403
@@ -278,7 +187,7 @@ def test_non_admin_cannot_submit_verification_decision_or_approve_listing(client
     csrf_donor = login_as(client, "mehmet@example.com")
     res_donor = client.post(
         f"/api/admin/reports/{report_id}/verify",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "e-Rapor manuel sorgu"},
         headers={"X-CSRF-Token": csrf_donor},
     )
     assert res_donor.status_code == 403
@@ -304,20 +213,10 @@ def test_listing_cannot_be_approved_without_verified_manual_record(client, app_c
     assert db.session.get(Listing, listing_id).approval_status == "pending_verification"
 
 
-def test_manual_verification_outcomes_audit_logs_and_retention_purge(client, app_ctx):
+def test_manual_verification_outcomes_audit_logs_and_file_removal(client, app_ctx):
     # 1. Kullanıcı rapor yükler
     csrf_user = login_as(client, "ayse@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(app_ctx["listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    report_id = up.get_json()["report"]["id"]
+    report_id = make_legacy_report(app_ctx, app_ctx["disabled_id"], app_ctx["listing_id"])
 
     # 2. Admin kuyruğu görüntüler (kişisel alanlar yok, manuel etiket var)
     csrf_admin = login_as(client, "admin@example.com")
@@ -340,6 +239,9 @@ def test_manual_verification_outcomes_audit_logs_and_retention_purge(client, app
     assert dl_resp.status_code == 200
     assert dl_resp.data == sample_pdf_bytes()
 
+    stored_path = app_ctx["storage_dir"] / db.session.get(HealthReport, report_id).storage_filename
+    assert stored_path.exists()
+
     # 4a. Önce "Yetersiz belge" kararı test edilir
     insuff_resp = client.post(
         f"/api/admin/reports/{report_id}/verify",
@@ -353,6 +255,10 @@ def test_manual_verification_outcomes_audit_logs_and_retention_purge(client, app
     )
     assert insuff_resp.status_code == 200
     assert db.session.get(Listing, app_ctx["listing_id"]).approval_status == "insufficient_document"
+    # İlk kararla birlikte dosya silinir
+    db.session.expire_all()
+    assert not stored_path.exists()
+    assert db.session.get(HealthReport, report_id).storage_filename is None
 
     # 4b. "Doğrulanamadı" kararı ilanı reddeder ve kısa mesaj bildirir (iç referans notu sızmaz)
     unver_resp = client.post(
@@ -375,24 +281,20 @@ def test_manual_verification_outcomes_audit_logs_and_retention_purge(client, app
     my_reports = client.get("/api/reports/my").get_json()["reports"]
     assert "998877" not in str(my_reports)
 
-    # 4c. Admin "Doğrulandı" kararı verir -> ilan onaylanır, şifreli dosya hemen silinmez
+    # 4c. Admin "Doğrulandı" kararı verir -> ilan onaylanır
     csrf_admin = login_as(client, "admin@example.com")
     ver_resp = client.post(
         f"/api/admin/reports/{report_id}/verify",
         json={
             "result": "verified",
+            "tc_no": TC,
             "verification_method": "e-Rapor manuel sorgu",
             "reference_note": "Manuel kontrol tamamlandı",
         },
         headers={"X-CSRF-Token": csrf_admin},
     )
     assert ver_resp.status_code == 200
-    report_obj = db.session.get(HealthReport, report_id)
-    assert report_obj.status == "verified"
-    assert report_obj.retention_expires_at is not None
-    assert report_obj.file_deleted_at is None
-    stored_path = app_ctx["storage_dir"] / report_obj.storage_filename
-    assert stored_path.exists()
+    assert db.session.get(HealthReport, report_id).status == "verified"
     assert db.session.get(Listing, app_ctx["listing_id"]).approval_status == "approved"
 
     # 5. Audit log kayıtlarının tamamı yazılmış olmalı
@@ -400,24 +302,9 @@ def test_manual_verification_outcomes_audit_logs_and_retention_purge(client, app
         log.action
         for log in AuditLog.query.filter_by(report_id=report_id).order_by(AuditLog.id.asc()).all()
     ]
-    assert "report_uploaded" in actions
     assert "report_viewed" in actions
     assert "report_downloaded" in actions
     assert actions.count("report_decision_recorded") == 3
-
-    # 6. Süresi dolmadan purge çalışınca silinmez; süresi dolduktan sonra silinir ve audit log'a yazılır
-    assert purge_expired_reports(now=utc_now() + timedelta(days=5)) == []
-    assert stored_path.exists()
-
-    purged = purge_expired_reports(now=utc_now() + timedelta(days=31))
-    assert purged == [report_id]
-    assert not stored_path.exists()
-    db.session.refresh(report_obj)
-    assert report_obj.file_deleted_at is not None
-    assert report_obj.storage_filename is None
-
-    purge_logs = AuditLog.query.filter_by(report_id=report_id, action="report_file_purged").all()
-    assert len(purge_logs) == 1
 
     # Silinen dosya artık görüntülenemez (410)
     assert client.get(f"/api/admin/reports/{report_id}/view").status_code == 410
@@ -445,22 +332,12 @@ def test_csrf_demo_gate_admin_registration_block_and_pii_filtering(client, app_c
     csrf_admin = login_as(client, "admin@example.com")
     # Önce bir doğrulama kaydı oluşturup ilanı onaylayalım
     csrf_user = login_as(client, "ayse@example.com")
-    up = client.post(
-        "/api/reports/upload",
-        data={
-            "consent_accepted": "true",
-            "listing_id": str(app_ctx["listing_id"]),
-            "report": (io.BytesIO(sample_pdf_bytes()), "rapor.pdf", "application/pdf"),
-        },
-        headers={"X-CSRF-Token": csrf_user},
-        content_type="multipart/form-data",
-    )
-    rid = up.get_json()["report"]["id"]
+    rid = make_legacy_report(app_ctx, app_ctx["disabled_id"], app_ctx["listing_id"])
 
     csrf_admin = login_as(client, "admin@example.com")
     client.post(
         f"/api/admin/reports/{rid}/verify",
-        json={"result": "verified", "verification_method": "Orijinal belge"},
+        json={"result": "verified", "tc_no": TC, "verification_method": "Orijinal belge"},
         headers={"X-CSRF-Token": csrf_admin},
     )
 

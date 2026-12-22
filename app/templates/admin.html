@@ -130,6 +130,10 @@
                 <label for="verify-public-reason">Kullanıcıya gösterilecek neden <span class="optional">(kişisel veri yazmayın)</span></label>
                 <input type="text" id="verify-public-reason" placeholder="Örn: Belgenin tarihi geçmiş.">
             </div>
+            <div class="field" id="verify-tc-group" style="display: none;">
+                <label for="verify-tc">Raporda yazan T.C. kimlik numarası <span class="optional">(aynı rapor başka hesapta kullanıldı mı diye bakılır, numara saklanmaz)</span></label>
+                <input type="text" id="verify-tc" inputmode="numeric" autocomplete="off" maxlength="11" pattern="[0-9]{11}">
+            </div>
             <div class="field">
                 <label for="verify-method">Nasıl kontrol ettiniz?</label>
                 <input type="text" id="verify-method" placeholder="Örn: e-Rapor sorgusu veya belgenin aslı" required>
@@ -269,7 +273,17 @@ async function loadAuditLogs() {
     }
 }
 
-function openVerifyModal(reportId, targetType = 'report') {
+// Barkodlu başvuruda numara zaten sistemdedir; yüklenen raporda yönetici belgeden okuyup girer
+let verifyNeedsTc = false;
+
+function updateVerifyTcField() {
+    const visible = verifyNeedsTc && document.getElementById('verify-result').value === 'verified';
+    document.getElementById('verify-tc-group').style.display = visible ? 'grid' : 'none';
+    document.getElementById('verify-tc').required = visible;
+}
+
+function openVerifyModal(reportId, targetType = 'report', needsTc = true) {
+    verifyNeedsTc = needsTc;
     document.getElementById('verify-report-id').value = reportId;
     document.getElementById('verify-target-type').value = targetType;
     document.getElementById('verify-date').value = new Date().toISOString().split('T')[0];
@@ -277,6 +291,7 @@ function openVerifyModal(reportId, targetType = 'report') {
     document.getElementById('public-reason-group').style.display = 'none';
     // Geçerlilik tarihi yalnızca belge başvurularında kaydedilir
     document.getElementById('valid-until-group').style.display = targetType === 'document_application' ? 'grid' : 'none';
+    updateVerifyTcField();
     document.getElementById('verify-decision-modal').style.display = 'flex';
 }
 
@@ -321,7 +336,7 @@ async function loadDocumentApplicationQueue() {
                     <td>${a.verification_channel === 'barcode' ? '-' : esc(CONSISTENCY_LABELS[a.document_consistency_status] || a.document_consistency_status)}</td>
                     <td>${statusTag(a.official_verification_status, REPORT_STATUS_LABELS[a.official_verification_status] || 'Karar bekliyor')}</td>
                     <td><div class="row-actions">
-                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, 'document_application')">Karar ver</button>
+                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, 'document_application', ${a.verification_channel !== 'barcode'})">Karar ver</button>
                     </div></td>
                 </tr>
             `;
@@ -431,6 +446,7 @@ document.getElementById('verify-result')?.addEventListener('change', (e) => {
         e.target.value === 'unverified' ? 'grid' : 'none';
     document.getElementById('valid-until-group').style.display =
         e.target.value === 'verified' ? 'grid' : 'none';
+    updateVerifyTcField();
 });
 
 document.getElementById('form-manual-verify')?.addEventListener('submit', async (e) => {
@@ -443,6 +459,7 @@ document.getElementById('form-manual-verify')?.addEventListener('submit', async 
         verified_at: document.getElementById('verify-date').value,
         reference_note: document.getElementById('verify-reference-note').value,
         public_reason: document.getElementById('verify-public-reason').value,
+        tc_no: document.getElementById('verify-tc-group').style.display === 'none' ? '' : document.getElementById('verify-tc').value,
         report_valid_until: document.getElementById('verify-valid-until').value
     };
 

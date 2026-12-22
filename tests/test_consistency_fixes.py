@@ -14,8 +14,10 @@ from app import create_app, db
 from app.models import HealthReport, Listing, UploadedDocument, User, VerificationApplication
 from app.models.report import ConsentRecord, utc_now
 from app.routes import documents as documents_module
+from app.security import create_user_session
 from app.services import voice_assistant
 from app.services.documents.preprocessing import MAX_PDF_PAGE_PIXELS, load_and_preprocess_document
+from tests.synthetic_docs import generate_valid_tc, make_png_bytes, make_unknown_photo_image
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,7 +50,9 @@ def env(tmp_path):
         def client(role=None):
             c = app.test_client()
             if role:
+                token = create_user_session(ids[role])
                 with c.session_transaction() as sess:
+                    sess["sid"] = token
                     sess["user_id"] = ids[role]
                     sess["csrf_token"] = "t"
             return c
@@ -97,7 +101,7 @@ def _document(env, app_id, slot, sha, status="processed", **kwargs):
 def _review(env, app_id, result):
     return env["client"]("admin").post(
         f"/api/admin/document-applications/{app_id}/review",
-        json={"result": result, "verification_method": "manuel"},
+        json={"result": result, "verification_method": "manuel", "tc_no": generate_valid_tc("123456789")},
     )
 
 
@@ -304,7 +308,7 @@ def test_listing_image_limit_and_long_filename(env):
     client = env["client"]("donor")
     big = client.post("/api/listings", data={**fields, "image": (io.BytesIO(png + b"0" * 5 * 1024 * 1024), "a.png")})
     assert big.status_code == 413
-    ok = client.post("/api/listings", data={**fields, "image": (io.BytesIO(png), "a" * 300 + ".png")})
+    ok = client.post("/api/listings", data={**fields, "image": (io.BytesIO(make_png_bytes(make_unknown_photo_image())), "a" * 300 + ".png")})
     assert ok.status_code == 201
     assert len(ok.get_json()["listing"]["image_url"]) <= 255
 

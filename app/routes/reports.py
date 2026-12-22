@@ -1,27 +1,23 @@
 from datetime import datetime, timezone
-from datetime import timedelta
 from flask import Blueprint, Response, current_app, g, jsonify, request
-from werkzeug.exceptions import RequestEntityTooLarge
+from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models.listing import Listing
-from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
+from app.models.report import AuditLog, HealthReport, ManualVerificationRecord
 from app.security import admin_required, clean_text, get_json_dict, login_required
+from app.services.documents.extractors import validate_tc_kimlik_no
+from app.services.identity import IdentityAlreadyUsed, claim_identity, identity_conflict_message
 from app.services.report_service import (
-    KVKK_CONSENT_TEXT,
-    KVKK_CONSENT_VERSION,
     RESULT_LABELS_TR,
     VALID_RESULTS,
     delete_stored_file,
-    get_consent_text_hash,
     read_decrypted_report,
     record_audit_log,
-    save_encrypted_report,
     user_has_active_verification,
     utc_now,
-    validate_pdf_upload,
 )
 
+# Yeni raporlar yalnızca /api/documents/applications üzerinden alınır; buradaki uçlar eski kayıtlar içindir
 reports_bp = Blueprint("reports", __name__)
 
 
@@ -35,126 +31,6 @@ def _parse_verified_at(raw_value):
         return parsed
     except ValueError as exc:
         raise ValueError("Geçersiz doğrulama tarihi formatı. ISO tarih kullanın (YYYY-MM-DD).") from exc
-
-
-@reports_bp.route("/reports/consent-text", methods=["GET"])
-def get_consent_text():
-    """Rapor yükleme öncesi gösterilecek KVKK açık rıza metnini döndürür."""
-    return (
-        jsonify(
-            {
-                "version": KVKK_CONSENT_VERSION,
-                "text": KVKK_CONSENT_TEXT,
-                "retention_days": int(current_app.config.get("REPORT_RETENTION_DAYS", 30)),
-            }
-        ),
-        200,
-    )
-
-
-@reports_bp.route("/reports/upload", methods=["POST"])
-@login_required
-def upload_report():
-    """
-    Engelli bireyin sağlık kurulu raporunu açık rıza onayı ve PDF doğrulaması ile alır,
-    Fernet ile şifreleyerek yalnızca admin erişimli dizine kaydeder.
-    Hiçbir dış servise veya yapay zekâ modeline gönderilmez.
-    """
-    if g.current_user.role != "disabled":
-        return jsonify({"error": "Yalnızca ihtiyaç sahibi kullanıcılar sağlık raporu yükleyebilir."}), 403
-
-    consent_accepted = (request.form.get("consent_accepted") or "").strip().lower()
-    if consent_accepted not in ("true", "1", "on", "yes"):
-        return jsonify({"error": "KVKK açık rıza onay kutusu işaretlenmeden rapor yüklenemez."}), 400
-
-    if "report" not in request.files:
-        return jsonify({"error": "Lütfen bir rapor dosyası (PDF) yükleyin."}), 400
-
-    try:
-        raw_pdf_bytes = validate_pdf_upload(request.files["report"])
-    except RequestEntityTooLarge:
-        raise
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-
-    listing = None
-    raw_listing_id = (request.form.get("listing_id") or "").strip()
-    if raw_listing_id:
-        try:
-            listing_id_int = int(raw_listing_id)
-        except ValueError:
-            return jsonify({"error": "Geçersiz ilan kimliği."}), 400
-
-        listing = db.session.get(Listing, listing_id_int)
-        if not listing:
-            return jsonify({"error": "İlişkili ilan bulunamadı."}), 404
-        if listing.created_by != g.current_user.id:
-            return jsonify({"error": "Yalnızca kendi ilanınız için rapor yükleyebilirsiniz."}), 403
-        if listing.listing_type != "need":
-            return jsonify({"error": "Sağlık raporu yalnızca ihtiyaç ilanlarına bağlanabilir."}), 400
-
-    try:
-        storage_filename = save_encrypted_report(raw_pdf_bytes)
-    except RuntimeError:
-        return jsonify({"error": "Rapor depolama yapılandırması hazır değil."}), 500
-
-    now = utc_now()
-    retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))
-
-    try:
-        consent_record = ConsentRecord(
-            user_id=g.current_user.id,
-            consent_version=KVKK_CONSENT_VERSION,
-            consent_text_hash=get_consent_text_hash(),
-        )
-        db.session.add(consent_record)
-        db.session.flush()
-
-        report = HealthReport(
-            user_id=g.current_user.id,
-            listing_id=listing.id if listing else None,
-            consent_record_id=consent_record.id,
-            storage_filename=storage_filename,
-            file_size_bytes=len(raw_pdf_bytes),
-            status="pending",
-            uploaded_at=now,
-            retention_expires_at=now + timedelta(days=retention_days),
-            user_notice=(
-                "Raporunuz incelemeye alındı. Yönetici tarafından manuel inceleme "
-                "tamamlandığında bilgilendirileceksiniz."
-            ),
-        )
-        db.session.add(report)
-        db.session.flush()
-
-        # Üstlenilmiş/tamamlanmış ilanın onayı geri alınmaz; eşleşen bağışçı ilana erişimini kaybetmemelidir
-        if listing and listing.status == "open":
-            listing.approval_status = "pending_verification"
-            listing.rejection_reason = None
-
-        record_audit_log(
-            actor_user_id=g.current_user.id,
-            actor_role=g.current_user.role,
-            action="report_uploaded",
-            report_id=report.id,
-            listing_id=report.listing_id,
-            details="Şifreli PDF raporu açık rıza onayı ile inceleme kuyruğuna eklendi.",
-        )
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        delete_stored_file(storage_filename)
-        return jsonify({"error": "Rapor kaydedilirken bir sunucu hatası oluştu."}), 500
-
-    return (
-        jsonify(
-            {
-                "message": "Raporunuz incelemeye alındı.",
-                "report": report.to_user_dict(),
-            }
-        ),
-        201,
-    )
 
 
 @reports_bp.route("/reports/my", methods=["GET"])
@@ -262,7 +138,7 @@ def admin_download_report(report_id):
 def admin_record_verification(report_id):
     """
     Yöneticinin manuel doğrulama kararını kaydeder ve ilanın durumunu günceller.
-    Şifreli dosya hemen silinmez; REPORT_RETENTION_DAYS sonrası zamanlanmış görevle silinir.
+    Aydınlatma metninde söylendiği gibi dosya kararla birlikte silinir.
     """
     report = db.session.get(HealthReport, report_id)
     if not report:
@@ -295,10 +171,16 @@ def admin_record_verification(report_id):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
+    tc_no = clean_text(data.get("tc_no"))
+    if result == "verified" and not validate_tc_kimlik_no(tc_no)[0]:
+        return jsonify({"error": "Raporda yazan 11 haneli T.C. kimlik numarasını girin."}), 400
+
     now = utc_now()
-    retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))
+    filename_to_delete = report.storage_filename
 
     try:
+        if result == "verified":
+            claim_identity(report.user, tc_no)
         verification_record = ManualVerificationRecord(
             report_id=report.id,
             admin_user_id=g.current_user.id,
@@ -312,7 +194,8 @@ def admin_record_verification(report_id):
 
         report.status = result
         report.decided_at = now
-        report.retention_expires_at = now + timedelta(days=retention_days)
+        report.storage_filename = None
+        report.file_deleted_at = report.file_deleted_at or now
 
         if result == "verified":
             report.user_notice = "Sağlık raporunuz manuel inceleme sonucunda onaylandı."
@@ -353,9 +236,20 @@ def admin_record_verification(report_id):
             details=f"Manuel karar: {RESULT_LABELS_TR[result]} | Yöntem: {verification_method[:100]}",
         )
         db.session.commit()
+    except IdentityAlreadyUsed as exc:
+        db.session.rollback()
+        return jsonify({"error": identity_conflict_message(exc.user_id)}), 409
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"error": identity_conflict_message()}), 409
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Doğrulama kararı kaydedilirken bir sunucu hatası oluştu."}), 500
+
+    try:
+        delete_stored_file(filename_to_delete)
+    except OSError:
+        current_app.logger.exception("Karar sonrası rapor dosyası silinemedi: %s", filename_to_delete)
 
     return (
         jsonify(

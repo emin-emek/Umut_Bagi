@@ -1,4 +1,4 @@
-# Hafiflik ve hız için render.yaml ve cryptography==48.0.0 ile uyumlu Python 3.11 slim imajı
+# Hafiflik ve hız için render.yaml ve cryptography==51.0.1 ile uyumlu Python 3.11 slim imajı
 FROM python:3.11-slim
 
 # Yerel OCR (Tesseract + Türkçe dil verisi) ve OpenCV sistem bağımlılıkları
