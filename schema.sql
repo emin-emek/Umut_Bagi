@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255),
     role VARCHAR(50) NOT NULL CHECK (role IN ('disabled', 'donor', 'admin')),
     is_verified BOOLEAN DEFAULT 0 NOT NULL,
     disability_summary TEXT,
@@ -13,7 +14,19 @@ CREATE TABLE IF NOT EXISTS users (
     tc_hash VARCHAR(64) UNIQUE,
     report_expiry_date DATE,
     phone VARCHAR(20),
-    address TEXT
+    address TEXT,
+    totp_secret_encrypted TEXT,
+    totp_confirmed_at DATETIME,
+    totp_last_step INTEGER,
+    identity_document_status VARCHAR(32) DEFAULT 'not_submitted' NOT NULL,
+    disability_report_status VARCHAR(32) DEFAULT 'not_submitted' NOT NULL,
+    document_classification_status VARCHAR(32) DEFAULT 'pending' NOT NULL,
+    document_consistency_status VARCHAR(32) DEFAULT 'pending' NOT NULL,
+    verification_submitted_at DATETIME,
+    verification_reviewed_at DATETIME,
+    verification_reviewer_id INTEGER,
+    donation_eligibility_status VARCHAR(32) DEFAULT 'not_eligible' NOT NULL,
+    FOREIGN KEY (verification_reviewer_id) REFERENCES users (id) ON DELETE SET NULL
 );
 
 -- Listings (İlanlar/İhtiyaçlar) Tablosu
@@ -37,6 +50,12 @@ CREATE TABLE IF NOT EXISTS listings (
     contact_phone VARCHAR(20),
     contact_address TEXT,
     created_by INTEGER NOT NULL,
+    match_confirmed_at DATETIME,
+    declined_donor_ids TEXT,
+    delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),
+    cargo_company VARCHAR(60),
+    cargo_code VARCHAR(64),
+    cargo_code_at DATETIME,
     matched_donor_id INTEGER,
     FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE,
     FOREIGN KEY (matched_donor_id) REFERENCES users (id) ON DELETE SET NULL
@@ -104,3 +123,69 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     FOREIGN KEY (report_id) REFERENCES health_reports (id) ON DELETE SET NULL,
     FOREIGN KEY (listing_id) REFERENCES listings (id) ON DELETE SET NULL
 );
+
+-- Otomatik Belge Tanıma ve Tutarlılık Başvuruları
+CREATE TABLE IF NOT EXISTS verification_applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    listing_id INTEGER,
+    consent_record_id INTEGER NOT NULL,
+    identity_document_status VARCHAR(32) DEFAULT 'not_submitted' NOT NULL,
+    disability_report_status VARCHAR(32) DEFAULT 'not_submitted' NOT NULL,
+    document_classification_status VARCHAR(32) DEFAULT 'pending' NOT NULL,
+    document_consistency_status VARCHAR(32) DEFAULT 'pending' NOT NULL CHECK (
+        document_consistency_status IN ('pending', 'MATCH', 'MISMATCH', 'INCOMPLETE', 'UNREADABLE', 'MANUAL_REVIEW')
+    ),
+    official_verification_status VARCHAR(32) DEFAULT 'pending_manual_review' NOT NULL CHECK (
+        official_verification_status IN ('pending_manual_review', 'verified', 'unverified', 'insufficient_document')
+    ),
+    donation_eligibility_status VARCHAR(32) DEFAULT 'not_eligible' NOT NULL CHECK (
+        donation_eligibility_status IN ('not_eligible', 'pending_manual_review', 'eligible', 'rejected', 'insufficient_document')
+    ),
+    verification_channel VARCHAR(16) DEFAULT 'upload' NOT NULL,
+    report_reference_encrypted TEXT,
+    consistency_summary_json TEXT,
+    user_message VARCHAR(500),
+    verification_submitted_at DATETIME NOT NULL,
+    verification_reviewed_at DATETIME,
+    verification_reviewer_id INTEGER,
+    review_method VARCHAR(100),
+    review_reference_note VARCHAR(500),
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (listing_id) REFERENCES listings (id) ON DELETE SET NULL,
+    FOREIGN KEY (consent_record_id) REFERENCES consent_records (id) ON DELETE RESTRICT,
+    FOREIGN KEY (verification_reviewer_id) REFERENCES users (id) ON DELETE SET NULL
+);
+
+-- Şifreli Yüklenen Belgeler (Kimlik Ön/Arka ve Sağlık Raporu)
+CREATE TABLE IF NOT EXISTS uploaded_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    slot VARCHAR(32) NOT NULL CHECK (slot IN ('id_front', 'id_back', 'disability_report')),
+    file_sha256 VARCHAR(64) NOT NULL,
+    mime_type VARCHAR(64) NOT NULL,
+    file_size_bytes INTEGER NOT NULL,
+    page_count INTEGER DEFAULT 1 NOT NULL,
+    storage_filename VARCHAR(128),
+    predicted_class VARCHAR(32) NOT NULL CHECK (
+        predicted_class IN ('TC_ID_FRONT', 'TC_ID_BACK', 'DISABILITY_REPORT', 'PASSPORT', 'DRIVER_LICENSE', 'OTHER_DOCUMENT', 'UNKNOWN', 'UNREADABLE')
+    ),
+    classification_confidence REAL DEFAULT 0.0 NOT NULL,
+    confidence_tier VARCHAR(16) DEFAULT 'low' NOT NULL CHECK (confidence_tier IN ('high', 'medium', 'low')),
+    quality_score REAL DEFAULT 0.0 NOT NULL,
+    ocr_confidence REAL DEFAULT 0.0 NOT NULL,
+    ocr_engine_name VARCHAR(64),
+    extracted_fields_encrypted TEXT,
+    extracted_summary_json TEXT,
+    processing_status VARCHAR(32) DEFAULT 'processed' NOT NULL,
+    uploaded_at DATETIME NOT NULL,
+    retention_expires_at DATETIME,
+    file_deleted_at DATETIME,
+    FOREIGN KEY (application_id) REFERENCES verification_applications (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS ix_uploaded_documents_file_sha256 ON uploaded_documents (file_sha256);

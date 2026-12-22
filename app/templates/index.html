@@ -1,53 +1,80 @@
 {% extends 'base.html' %}
 
-{% block title %}Ana Sayfa - Umut Bağı Platformu{% endblock %}
+{% block title %}Umut Bağı: engelli bireyler için ihtiyaç ve bağış ilanları{% endblock %}
 
 {% block content %}
-<!-- Hero Section -->
 <section class="hero">
-    <div class="hero-content">
-        <h1>Engelleri <span class="accent-text">Dayanışma</span> İle Aşıyoruz</h1>
-        <p>Umut Bağı, engelli bireylerin eğitim, erişilebilirlik ve günlük yaşam ihtiyaçlarını gönüllü destekçilerle buluşturan, karşılıklı güvene dayalı dijital bir dayanışma köprüsüdür.</p>
-        <div class="hero-actions">
-            <a href="{{ url_for('pages.listings_view') }}" class="btn btn-primary"><i class="fa-solid fa-hand-holding-heart"></i> İhtiyaçları Gör</a>
-            <a href="{{ url_for('pages.auth_view') }}" class="btn btn-outline"><i class="fa-solid fa-user-plus"></i> Bize Katıl</a>
+    <div class="wrap">
+        <div>
+            <h1>İhtiyacı olanla, elinde olanı buluşturuyoruz</h1>
+            <p class="hero-lead">Tekerlekli sandalye, işitme cihazı pili, Braille kitap, ekran okuyucu. Engelli bireyler neye ihtiyacı olduğunu yazar, bağışçılar elindekini paylaşır ya da ihtiyacı üstlenir.</p>
+            <div class="hero-actions" id="home-actions">
+                <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg">Bir ihtiyacım var</a>
+                <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--donate btn--lg">Bağış yapmak istiyorum</a>
+            </div>
         </div>
-    </div>
-    
-    <div class="hero-visual" style="display: flex; align-items: center; justify-content: center; position: relative;">
-        <!-- Arka plan parlaması -->
-        <div style="position: absolute; width: 100%; height: 100%; background: radial-gradient(circle, var(--primary) 0%, transparent 70%); opacity: 0.15; filter: blur(40px); z-index: 0;"></div>
-        
-        <!-- Hero Resmi -->
-        <img src="{{ url_for('static', filename='img/hero.jpeg') }}" alt="Engelsiz Dayanışma" style="width: 100%; max-width: 550px; border-radius: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.15); border: 8px solid rgba(255,255,255,0.8); z-index: 1; transform: translateY(-10px); transition: transform 0.4s ease;" onmouseover="this.style.transform='translateY(-15px) scale(1.02)'" onmouseout="this.style.transform='translateY(-10px) scale(1)'">
+
+        <section class="board" aria-labelledby="board-title">
+            <div class="board-head">
+                <h2 id="board-title">Şu an açık ilanlar</h2>
+                <a href="{{ url_for('pages.listings_view') }}">Tümünü gör</a>
+            </div>
+            <ul id="home-listings"><li class="board-empty">İlanlar yükleniyor.</li></ul>
+        </section>
     </div>
 </section>
 
-<!-- Nasıl Çalışır? Bölümü -->
-<section style="background-color: var(--bg-surface); padding: 5rem 2rem; border-top: 1px solid var(--border-glass); border-bottom: 1px solid var(--border-glass);">
-    <div style="max-width: 1200px; margin: 0 auto; text-align: center;">
-        <h2 style="font-size: 2.5rem; margin-bottom: 1rem;">Nasıl <span class="accent-text">Çalışır?</span></h2>
-        <p style="color: var(--text-muted); max-width: 600px; margin: 0 auto 4rem auto; font-size: 1.1rem;">Umut Bağı platformunu kullanmak oldukça basit ve güvenlidir.</p>
-        
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2.5rem; text-align: left;">
-            <!-- Adım 1 -->
-            <div style="background-color: var(--bg-surface); border: 1px solid var(--border-glass); padding: 2.5rem; border-radius: var(--radius-md);">
-                <span style="font-size: 2.5rem; font-weight: 800; color: var(--secondary); font-family: 'Outfit'; display: block; margin-bottom: 1rem;">01.</span>
-                <h3 style="font-size: 1.3rem; margin-bottom: 0.75rem;">Kayıt Ol & Rol Seç</h3>
-                <p style="color: var(--text-light); font-size: 0.95rem;">İster engelli rolüyle ihtiyaç sahibi olarak, ister donör rolüyle gönüllü destekçi olarak kaydolun.</p>
-            </div>
-            <!-- Adım 2 -->
-            <div style="background-color: var(--bg-surface); border: 1px solid var(--border-glass); padding: 2.5rem; border-radius: var(--radius-md);">
-                <span style="font-size: 2.5rem; font-weight: 800; color: var(--primary); font-family: 'Outfit'; display: block; margin-bottom: 1rem;">02.</span>
-                <h3 style="font-size: 1.3rem; margin-bottom: 0.75rem;">Talep veya Destek Girişi</h3>
-                <p style="color: var(--text-light); font-size: 0.95rem;">Engelli bireyler ihtiyaç ilanlarını açar; donörler ise aktif ilan listesinden destek olmak istedikleri ilanları seçer.</p>
-            </div>
-            <!-- Adım 3 -->
-            <div style="background-color: var(--bg-surface); border: 1px solid var(--border-glass); padding: 2.5rem; border-radius: var(--radius-md);">
-                <span style="font-size: 2.5rem; font-weight: 800; color: var(--secondary); font-family: 'Outfit'; display: block; margin-bottom: 1rem;">03.</span>
-                <h3 style="font-size: 1.3rem; margin-bottom: 0.75rem;">Güvenli Eşleşme</h3>
-                <p style="color: var(--text-light); font-size: 0.95rem;">Sistem üzerinde ilan durumu "Eşleşti" olarak güncellenir ve dayanışma doğrudan koordine edilir.</p>
-            </div>
+<!-- Kılavuz yol: çizgiler ilerlemeyi, noktalar durup karar verilen adımları gösterir -->
+<section class="route" aria-labelledby="route-title">
+    <div class="wrap">
+        <div class="route-top" aria-hidden="true">
+            <div class="route-corner paving paving--dots"></div>
+            <div class="route-run paving paving--bars"></div>
+        </div>
+        <div class="route-lead"><h2 class="route-title" id="route-title">Kayıttan teslimata</h2></div>
+        <ol class="route-steps">
+            <li class="route-step">
+                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div><div class="paving paving--down"></div></div>
+                <div>
+                    <h3>Kaydolun</h3>
+                    <p>İhtiyaç sahibi veya bağışçı olarak hesap açın. İsterseniz bilgilerinizi yazmak yerine söyleyebilirsiniz; yalnızca parolanızı klavyeyle girersiniz.</p>
+                </div>
+            </li>
+            <li class="route-step">
+                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div><div class="paving paving--down"></div></div>
+                <div>
+                    <h3>İhtiyaç sahibiyseniz raporunuzu onaylatın</h3>
+                    <p>Engelli sağlık kurulu raporunuzun e-Devlet barkodunu girin, dosya yüklemeniz gerekmez. Kararı bir vakıf yöneticisi verir, ardından barkodunuz silinir. Kimlik görüntüsü istemiyoruz.</p>
+                </div>
+            </li>
+            <li class="route-step">
+                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div><div class="paving paving--down"></div></div>
+                <div>
+                    <h3>İlan açın veya bir ilana karşılık verin</h3>
+                    <p>İhtiyacınızı ya da bağışlamak istediğiniz eşyayı yazın. Açık ilanlardan birini üstlenebilir veya talep edebilirsiniz.</p>
+                </div>
+            </li>
+            <li class="route-step">
+                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div></div>
+                <div>
+                    <h3>Kargo koduyla teslim edin</h3>
+                    <p>Bağışçı paketi bir kargo koduyla gönderir, alıcının adresini görmez. Elden teslimi yalnızca alıcı seçebilir. Eşya gelince alıcı onaylar, adresi ilandan silinir.</p>
+                </div>
+            </li>
+        </ol>
+    </div>
+</section>
+
+<section class="comfort" aria-labelledby="comfort-title">
+    <div class="wrap">
+        <div>
+            <h2 id="comfort-title">Siteyi kendinize göre ayarlayın</h2>
+            <p>Bu ayarlar her sayfada, ekranın sol altındaki erişilebilirlik düğmesinde de bulunur.</p>
+        </div>
+        <div class="comfort-actions">
+            <button type="button" class="btn" data-a11y-action="a11y-text-increase">Yazıyı büyüt</button>
+            <button type="button" class="btn" data-a11y-action="a11y-contrast">Yüksek kontrast</button>
+            <button type="button" class="btn" data-a11y-action="a11y-tts">Sesli okuma</button>
         </div>
     </div>
 </section>

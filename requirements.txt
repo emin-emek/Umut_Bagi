@@ -7,3 +7,14 @@ cryptography==48.0.0
 certifi>=2024.0.0
 psycopg2-binary==2.9.9
 pytest>=8.0.0
+Pillow>=10.0.0
+numpy>=1.26.0
+opencv-python-headless>=4.10.0
+pytesseract>=0.3.10
+pypdf>=4.2.0
+PyMuPDF>=1.24.0
+scikit-learn>=1.4.0
+
+# Yönetici girişinde iki adımlı doğrulama (TOTP kodu ve karekod)
+pyotp==2.9.0
+segno==1.6.1

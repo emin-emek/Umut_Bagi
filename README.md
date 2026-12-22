@@ -8,13 +8,14 @@ Umut Bağı, engelli bireyler ile destek olmak isteyen bağışçıları güvenl
 
 | Modül / Özellik | Durum | Açıklama |
 | :--- | :---: | :--- |
-| **Backend & REST API (Flask)** | ✅ Tamamlandı | Application Factory deseni ve modüler Blueprint yapısı (`auth.py`, `main.py`, `pages.py`, `reports.py`, `voice.py`). |
+| **Backend & REST API (Flask)** | ✅ Tamamlandı | Application Factory deseni ve modüler Blueprint yapısı (`auth.py`, `documents.py`, `main.py`, `pages.py`, `reports.py`, `voice.py`). |
 | **Güvenlik & Oturum Yönetimi** | ✅ Tamamlandı | Sunucu taraflı oturum yönetimi, CSRF koruması (`security.py`), rol tabanlı erişim denetimi (`admin_required`, `login_required`), PII filtreleme. |
-| **Veritabanı & ORM (SQLite / PostgreSQL)** | ✅ Tamamlandı | SQLAlchemy modelleri (`user.py`, `listing.py`, `report.py`), şema hazırlama (`build.py`) ve örnek veri yükleme (`seed.py`, `seed.sql`). |
-| **Fernet Şifreli Rapor & Manuel Vakıf Doğrulaması** | ✅ Tamamlandı | KVKK açık rıza kaydı, statik dizin dışında Fernet ile şifreli PDF saklama (`report_service.py`), yetkili vakıf yöneticisi tarafından manuel doğrulama, denetim kaydı (audit log) ve süreli temizleme (`purge_expired_reports.py`). |
+| **Veritabanı & ORM (SQLite / PostgreSQL)** | ✅ Tamamlandı | SQLAlchemy modelleri (`user.py`, `listing.py`, `report.py`, `document_verification.py`), şema hazırlama (`build.py`) ve örnek veri yükleme (`seed.py`, `seed.sql`). |
+| **Barkodlu Rapor Onayı** | ✅ Tamamlandı | İhtiyaç sahibi e-Devlet barkodunu ve T.C. kimlik numarasını girer, yönetici e-Devlet Belge Doğrulama sayfasında kontrol eder. Barkodu olmayan raporlar şifreli yüklenir. Kimlik görüntüsü alınmaz; karar verilince barkod, numara ve dosya silinir. |
+| **Rapor Ön Kontrolü** | ✅ Tamamlandı | Yüklenen rapor için yerel Tesseract OCR, belge türü tanıma ve hesaptaki adla karşılaştırma (`services/documents/`). Kimlik belgesi tanınırsa dosya kaydedilmez. Resmî doğrulama değildir; karar yöneticinindir. |
 | **Erişilebilir Sesli AI Asistanı** | ✅ Tamamlandı | Sesli ihtiyaç/bağış ilanı oluşturma ve kayıt akışı (`voice.py`, `voice_assistant.py`), çok turlu takip soruları, KVKK PII maskeleme, SSB EVREN AI (yerli bulut) + yerel kural tabanlı fallback. |
-| **Erişilebilir Web Arayüzü (Frontend)** | ✅ Tamamlandı | Responsive, cam efektli (glassmorphism) tasarım, ekran okuyucu ve sesli etkileşim dostu akışlar. |
-| **Otomatik Test Paketi** | ✅ Tamamlandı | `pytest -v` ile 18 kapsamlı entegrasyon/birim testi (`tests/`) ve `verify_app.py` duman testi. |
+| **Erişilebilir Web Arayüzü (Frontend)** | ✅ Tamamlandı | Mobil uyumlu, yüksek kontrast modlu, klavye, ekran okuyucu ve sesli etkileşim dostu akışlar. |
+| **Otomatik Test Paketi** | ✅ Tamamlandı | `pytest -v` ile entegrasyon/birim testleri (`tests/`) ve `verify_app.py` duman testi. |
 | **Docker & Render Dağıtım Desteği** | ✅ Tamamlandı | Python 3.11 tabanlı `Dockerfile` ve Persistent Disk destekli `render.yaml`. |
 
 ---
@@ -24,7 +25,7 @@ Umut Bağı, engelli bireyler ile destek olmak isteyen bağışçıları güvenl
 Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı **Monolitik Mimari** ile tasarlanmıştır:
 
 1. **Modüler Katmanlar:** Rotalar (`app/routes/`), iş mantığı servisleri (`app/services/`), güvenlik yardımcıları (`app/security.py`) ve ORM modelleri (`app/models/`) açıkça ayrılmıştır.
-2. **Güvenli Rapor Doğrulama Akışı:** Engelli sağlık kurulu raporları hiçbir harici yapay zekâ servisine veya otomatik devlet doğrulama sistemine gönderilmez. Belgeler yalnızca KVKK açık rızası ile yüklenir, `cryptography` (Fernet) ile şifrelenerek `app/static/` dışındaki bir dizinde saklanır ve yetkili vakıf yöneticisi tarafından manuel olarak incelenip (`Doğrulandı`, `Doğrulanamadı`, `Yetersiz belge`) karar altına alınır.
+2. **Rapor Onayı Akışı:** Raporlar hiçbir harici yapay zekâ servisine gönderilmez. Kullanıcı e-Devlet barkodunu verir (veya barkodsuz raporunu yükler), yetkili yönetici elle doğrular (`Doğrulandı`, `Doğrulanamadı`, `Yetersiz belge`). Karardan sonra yalnızca sonuç, tarih ve raporun geçerlilik süresi kalır; süre dolunca onay kendiliğinden düşer.
 3. **Erişilebilir Sesli AI Asistanı:** Görme engelli veya klavye/form kullanımında zorluk yaşayan kullanıcılar için sesli olarak ihtiyaç/bağış ilanı oluşturma ve kullanıcı kaydı/iletişim doldurma desteği sunar. `EVREN_API_KEY` tanımlıysa Türkiye içindeki SSB EVREN AI (OpenAI uyumlu) modeli ile yapısal çıktı üretir; anahtar yoksa veya erişim hatası oluşursa yerleşik kural tabanlı Türkçe ayrıştırıcı (fallback) ile kesintisiz çalışır. Metin içindeki T.C. kimlik numarası gibi hassas veriler KVKK gereği maskelenir.
 
 ---
@@ -36,7 +37,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 - **Veritabanı:** SQLite (lokal geliştirme/test) / PostgreSQL (`psycopg2-binary==2.9.9`, üretim)
 - **Şifreleme & Güvenlik:** `cryptography==48.0.0` (Fernet simetrik şifreleme), oturum tabanlı CSRF koruması, `HttpOnly` / `SameSite=Lax` / `Secure` çerez politikaları
 - **Sesli AI Entegrasyonu:** SSB EVREN AI (`evren-llmapi.ssyz.org.tr/v1`, opsiyonel, veriler yurt dışına çıkmaz) + yerel Türkçe kural tabanlı fallback motoru
-- **Frontend:** Vanilla HTML5, CSS3 (Glassmorphism), Vanilla JavaScript, Web Speech API (sürekli STT/TTS)
+- **Frontend:** HTML5, CSS3 (`app/static/css/style.css`; derleme adımı yoktur), Vanilla JavaScript, Web Speech API (sürekli STT/TTS). İkonlar (Font Awesome Free 6.4.0) ve az gören okurlar için tasarlanmış Atkinson Hyperlegible Next yazı tipi `app/static/vendor/` altından sunulur; harici CDN kullanılmaz. Görsel dil kaldırımlardaki kılavuz yoldan gelir: sarı ihtiyacı, petrol yeşili bağışı gösterir.
 - **Test:** `pytest>=8.0.0`
 - **Konteynerizasyon & Dağıtım:** Docker (`python:3.11-slim`), Render Blueprint (`render.yaml`)
 
@@ -44,10 +45,13 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 
 ## 🔒 Güvenlik ve KVKK / GDPR Uyumluluğu
 
-- **Açık Rıza Zorunluluğu:** Rapor yüklenmeden önce kullanıcıdan KVKK açık rıza onayı alınır ve metin özeti (`consent_text_hash`) ile zaman damgası `consent_records` tablosuna kaydedilir.
-- **Statik Dizin Dışında Şifreli Saklama:** Yalnızca geçerli PDF başlığına (`%PDF-`), `application/pdf` MIME tipine ve 5 MB sınırına uyan dosyalar kabul edilir; Fernet ile şifrelenip tahmin edilemez dosya adlarıyla `REPORT_STORAGE_DIR` (varsayılan `instance/encrypted_reports`) dizinine yazılır. `app/static/` altına kayıt yapılması servis katmanında engellenir.
-- **Manuel Vakıf Yöneticisi İncelemesi:** Rapor dosyaları yalnızca `admin` rolündeki oturum sahiplerine çözülerek sunulur. Her görüntüleme, karar ve temizleme işlemi `audit_logs` tablosuna kaydedilir.
-- **Süreli Saklama ve İmha:** Rapor dosyaları varsayılan 30 gün (`REPORT_RETENTION_DAYS`) sonunda `purge_expired_reports.py` veya `flask purge-expired-reports` komutu ile diskten kalıcı olarak silinir.
+- **Aydınlatma ve Açık Rıza Ayrı:** Aydınlatma metni `/aydinlatma` sayfasındadır ve yalnızca "okudum" bilgisi alınır. Açık rıza ayrı metin ve ayrı kutudur; kayıtta (ihtiyaç sahibi rolü) ve rapor başvurusunda istenir. İkisi de metin özeti ve zaman damgasıyla `consent_records` tablosuna yazılır. Metinler `app/privacy.py` içindedir ve canlıya geçmeden önce hukukçu incelemesi gerektirir.
+- **Veri Minimizasyonu:** Kimlik kartı görüntüsü istenmez ve kabul edilmez. Barkod ve T.C. kimlik numarası Fernet ile şifreli saklanır, karar verilince silinir.
+- **Kargo Kodlu Teslimat:** Varsayılan teslim şekli kargodur. İhtiyaç sahibi bağışçıyı kabul edince (veya bir bağışı talep edince) yönetici, "Kargo" sekmesinden alıcı bilgilerini kargo firmasının kurumsal ekranına girer ve firmanın verdiği gönderi kodunu kaydeder. Bağışçı yalnızca bu kodu görür; alıcının tam adı, telefonu ve adresi ona hiç gönderilmez. Elden teslimi yalnızca alıcı seçebilir. Bu düzen bir kargo firmasıyla kurumsal anlaşma gerektirir.
+- **Adresin Silinmesi:** Alıcı "Teslim aldım" deyince ilandaki telefon ve adres silinir; onay verilmezse kod girildikten 30 gün sonra temizlik görevi siler.
+- **Yöneticiye İki Adımlı Giriş:** Yönetici ilk girişinde telefonundaki doğrulama uygulamasını karekodla bağlar, sonraki girişlerde 6 haneli kod girer. Telefonunu kaybeden yönetici için: `flask reset-admin-2fa --email ornek@vakif.org`.
+- **Denetim Kaydı:** Barkod, rapor ve alıcı adresi görüntüleme, karar, eşleşme onayı ve temizleme işlemleri `audit_logs` tablosuna kaydedilir.
+- **Süreli Saklama ve İmha:** Karar verilmeyen başvuruların verileri en geç `REPORT_RETENTION_DAYS` (varsayılan 30) gün sonunda silinir. Docker kapsayıcısı temizliği (`purge_expired_reports.py`) saatte bir kendisi çalıştırır; Docker dışında bu betiği zamanlayıcıyla çalıştırın.
 - **PII Maskeleme & CSRF:** Sesli asistan girişlerindeki 11 haneli T.C. kimlik numarası gibi hassas veriler işlenmeden önce maskelenir; tüm yazma (POST/PUT/PATCH/DELETE) istekleri CSRF belirteci ile korunur.
 
 ---
@@ -62,15 +66,19 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 │   │   ├── 📄 __init__.py
 │   │   ├── 📄 user.py                      # Kullanıcı modeli (disabled, donor, admin)
 │   │   ├── 📄 listing.py                   # İhtiyaç ve bağış ilanı modeli
+│   │   ├── 📄 document_verification.py     # VerificationApplication, UploadedDocument
 │   │   └── 📄 report.py                    # ConsentRecord, HealthReport, ManualVerificationRecord, AuditLog
 │   ├── 📁 routes/                          # API ve sayfa blueprint'leri
 │   │   ├── 📄 __init__.py                  # API blueprint kayıt merkezi
 │   │   ├── 📄 auth.py                      # Kimlik doğrulama ve oturum API'leri
+│   │   ├── 📄 documents.py                 # Belge tanıma, tutarlılık ve yönetici inceleme API'leri
 │   │   ├── 📄 main.py                      # İlan CRUD, eşleştirme ve filtreleme API'leri
 │   │   ├── 📄 reports.py                   # Şifreli rapor yükleme, yönetici inceleme ve karar API'leri
 │   │   ├── 📄 voice.py                     # Erişilebilir Sesli AI Asistanı API'leri
 │   │   └── 📄 pages.py                     # Jinja2 HTML sayfa rotaları
 │   ├── 📁 services/                        # İş mantığı servis katmanı
+│   │   ├── 📁 documents/                   # Yerel OCR, sınıflandırma, alan çıkarma ve tutarlılık kontrolü
+│   │   ├── 📄 masking.py                   # KVKK ad/telefon/adres maskeleme
 │   │   ├── 📄 report_service.py            # Fernet şifreleme, doğrulama, KVKK ve süre dolumu temizliği
 │   │   └── 📄 voice_assistant.py           # EVREN AI + yerel fallback sesli ayrıştırma ve PII maskeleme
 │   ├── 📁 static/                          # Statik arayüz varlıkları
@@ -88,16 +96,24 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 │   └── 📄 __init__.py                      # Application Factory ve şema güncelleme yardımcısı
 │
 ├── 📁 tests/                               # Otomatik pytest test paketi
-│   ├── 📄 conftest.py                      # Ortak test istemcisi ve geçici veritabanı fixture'ları
+│   ├── 📄 conftest.py                      # Proje kökünü Python yoluna ekler
+│   ├── 📄 synthetic_docs.py                # Sentetik kimlik/rapor görseli üreticileri
+│   ├── 📄 test_access_hardening.py         # Giriş ve kayıt sınırı, istemci IP ve CORS testleri
+│   ├── 📄 test_auth_security.py            # Parola, oturum, hız sınırı ve gizli anahtar testleri
+│   ├── 📄 test_consistency_fixes.py        # Akışlar arası çelişki ve regresyon testleri
+│   ├── 📄 test_document_verification.py    # OCR, sınıflandırma ve belge başvurusu testleri
+│   ├── 📄 test_kvkk_masking.py             # KVKK maskeleme testleri
+│   ├── 📄 test_privacy_flow.py             # Barkodlu onay, rıza, kargo kodlu teslimat ve iki adımlı giriş testleri
+│   ├── 📄 test_report_data_integrity.py    # Veri bütünlüğü ve dosya temizliği testleri
 │   ├── 📄 test_report_workflow.py          # Şifreli rapor, KVKK, manuel onay, CSRF ve purge testleri
 │   └── 📄 test_voice_assistant.py          # Sesli AI asistanı, rol sınırı, PII maskeleme ve fallback testleri
 │
 ├── 📄 Dockerfile                           # Python 3.11 slim + build.py + Gunicorn konteyner tanımı
-├── 📄 render.yaml                          # Render Web, Cron ve PostgreSQL Blueprint yapılandırması
+├── 📄 render.yaml                          # Render Web ve PostgreSQL Blueprint yapılandırması
 ├── 📄 requirements.txt                     # Python bağımlılık listesi
 ├── 📄 .env.example                         # Ortam değişkeni şablonu
 ├── 📄 build.py                             # Veritabanı tablolarını ve sütunlarını güvenli hazırlama betiği
-├── 📄 purge_expired_reports.py             # Süresi dolmuş şifreli raporları temizleme (cron) betiği
+├── 📄 purge_expired_reports.py             # Süresi dolmuş rapor verilerini temizleme betiği
 ├── 📄 schema.sql                           # SQLite uyumlu referans veritabanı şeması
 ├── 📄 seed.sql                             # SQL ile yüklenebilir örnek test verileri
 ├── 📄 seed.py                              # Örnek kullanıcı ve ilanları görselleriyle oluşturan betik
@@ -119,9 +135,18 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `SECRET_KEY` | `change-me-to-a-secure-key` | Oturum imzalama anahtarı (canlıda rastgele ve gizli olmalı). |
 | `SESSION_COOKIE_SECURE` | `false` | HTTPS canlı ortamda `true`, lokal HTTP'de `false` olmalıdır. |
 | `DATABASE_URL` | `sqlite:///umut_bagi.db` | Veritabanı bağlantı dizesi (canlıda PostgreSQL URI). |
-| `ALLOWED_ORIGINS` | `*` | `/api/*` CORS izinli kökenleri (canlıda uygulama domaini ile sınırlandırın). |
+| `ALLOWED_ORIGINS` | *(boş)* | `/api/*` için izinli ek kökenler (virgülle ayrılır). Boşsa yalnızca aynı alan adı; `*` üretimde yok sayılır. |
+| `LOGIN_RATE_LIMIT` / `LOGIN_RATE_WINDOW_SECONDS` | `10` / `900` | Aynı IP ve hesap için pencere (sn) başına hatalı giriş sınırı; IP ve hesap geneli sınır 5 katıdır. |
+| `REGISTER_RATE_LIMIT` / `REGISTER_RATE_WINDOW_SECONDS` | `10` / `3600` | Aynı ağdan pencere (sn) başına açılabilecek yeni hesap; kayıt denemesi sınırı 5 katıdır. |
+| `TRUSTED_PROXIES` | *(canlıda `private,cloudflare`)* | `X-Forwarded-For` başlığına güvenilecek vekiller (`private`, `cloudflare`, `none` veya CIDR). |
 | `REPORT_ENCRYPTION_KEY` | *(Fernet anahtarı)* | Şifreli PDF depolama için zorunlu 32-bayt URL-safe base64 Fernet anahtarı. |
 | `REPORT_RETENTION_DAYS` | `30` | Yüklenen şifreli sağlık raporlarının saklama süresi (gün). |
+| `ADMIN_2FA_REQUIRED` | `true` | Yönetici girişinde iki adımlı doğrulama. Yalnızca yerel geliştirmede `false` yapılabilir; üretimde yok sayılır. |
+| `DATA_CONTROLLER_NAME` / `DATA_CONTROLLER_CONTACT` | `Umut Bağı` / `info@umutbagi.org` | Aydınlatma metninde görünen veri sorumlusu ve başvuru adresi. |
+| `DATA_HOSTING_NOTE` | *(boş)* | Veriler yurt dışında tutuluyorsa aydınlatma metnine eklenecek cümle. |
+| `DOC_*` | *(bkz. `.env.example`)* | Belge boyutu, sayfa, hız sınırı, günlük kota ve sınıflandırma eşikleri. |
+| `TESSERACT_CMD` / `TESSDATA_DIR` | *(otomatik bulunur)* | *(Opsiyonel)* Tesseract çalıştırılabilir dosyası ve `tur.traineddata` dizini. |
+| `SEED_USER_PASSWORD` | *(boş)* | *(Opsiyonel)* `seed.py` örnek hesaplarına atanacak parola (en az 8 karakter). |
 | `REPORT_STORAGE_DIR` | `instance/encrypted_reports` | *(Opsiyonel)* Şifreli rapor dosyalarının yazılacağı kalıcı dizin (`app/static` dışında olmalı). |
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |
 | `EVREN_API_KEY` | *(boş)* | *(Opsiyonel)* evren.ssyz.org.tr üzerinden alınan `evren_llm_...` anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
@@ -138,6 +163,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 ### Ön Koşullar
 - **Python 3.11+**
+- **Tesseract OCR** ve Türkçe dil verisi (`tur.traineddata`) — görsel ve taranmış belgelerin tanınması için (Docker imajında hazır gelir)
 
 ### 1. Ortam ve Bağımlılıkların Kurulması
 ```bash
@@ -162,6 +188,12 @@ python build.py
 ```bash
 python seed.py
 ```
+Örnek hesaplarla parola kullanarak giriş yapmak için önce `.env` içinde `SEED_USER_PASSWORD` tanımlayın.
+
+Açık kayıt yönetici rolüne kapalıdır; yönetici hesabı oluşturmak için:
+```bash
+flask create-admin
+```
 
 ### 4. Uygulamayı Başlatma
 ```bash
@@ -180,20 +212,14 @@ docker build -t umut-bagi .
 docker run -p 8080:8080 --env-file .env umut-bagi
 ```
 
-### Render (`render.yaml`) ve Persistent Disk / Cron Mimari Notu
-`render.yaml`, web servisi için `/var/data` bağlama noktasında bir **Persistent Disk** ve `REPORT_STORAGE_DIR=/var/data/encrypted_reports` yapılandırması tanımlar.
-
-> **Önemli Mimari Kısıt:** Render üzerinde Persistent Disk yalnızca tek bir servise bağlanabilir; **Render Cron Job servisleri web servisiyle Persistent Disk paylaşmaz**. Bu nedenle `umut-bagi-report-purge` cron servisi ayrı bir konteynerde çalışırken PostgreSQL veritabanındaki süresi dolmuş kayıtları güncelleyebilse de web servisinin `/var/data/encrypted_reports` diskindeki şifreli `.enc` dosyalarına doğrudan erişip silemez.
->
-> Canlı üretim ortamında dosya imhasının kesintisiz çalışması için şu iki yaklaşımdan biri tercih edilmelidir:
-> 1. Şifreli rapor dosyalarını yerel disk yerine paylaşımlı bir **harici nesne depolama** hizmetinde (Amazon S3, Cloudflare R2, Google Cloud Storage vb.) saklamak, **veya**
-> 2. Temizleme işlemini bağımsız disk erişimi olmayan bir cron konteyneri yerine, `/var/data` diskine erişimi olan **web servisi üzerinden** (ör. yalnızca gizli belirteçle çağrılabilen korumalı bir iç temizleme uç noktası veya web servisi içi görev tetikleyicisi ile) çalıştırmak.
+### Render (`render.yaml`)
+`render.yaml`, web servisini `Dockerfile` ile kurar ve `/var/data` üzerinde bir **Persistent Disk** tanımlar. Şifreli dosyalar bu diskte durduğu ve Render cron servisleri diski göremediği için süresi dolan veriler ayrı bir cron servisiyle değil, web kapsayıcısının içinde saatte bir silinir.
 
 ---
 
 ## 📝 Testler ve Doğrulama
 
-Tüm otomatik test paketini (`tests/test_report_workflow.py` ve `tests/test_voice_assistant.py`) çalıştırmak için:
+Tüm otomatik test paketini çalıştırmak için:
 ```bash
 pytest -v
 ```

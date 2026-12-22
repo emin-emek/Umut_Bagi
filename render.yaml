@@ -1,9 +1,10 @@
 services:
   - type: web
     name: umut-bagi
-    runtime: python
-    buildCommand: pip install -r requirements.txt && python build.py
-    startCommand: gunicorn "app:create_app()" --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    # Yerel OCR için Tesseract sistem paketi gerekir; Python çalışma zamanında bulunmadığından Dockerfile kullanılır.
+    # Veritabanı şeması konteyner başlangıcında build.py ile hazırlanır.
+    runtime: docker
+    dockerfilePath: ./Dockerfile
     # Şifreli engelli sağlık kurulu raporlarının yeniden başlatmalar arasında kalıcılığı için kalıcı disk.
     # Not: Render Persistent Disk ücretli plan gerektirir ve yalnızca tek bir servise bağlanabilir.
     disk:
@@ -21,16 +22,24 @@ services:
         fromDatabase:
           name: umut-bagi-db
           property: connectionString
-      - key: ALLOWED_ORIGINS
-        value: "*"
-      - key: PYTHON_VERSION
-        value: "3.11.0"
+      # Arayüz ve API aynı alan adında olduğundan ALLOWED_ORIGINS gerekmez; başka bir alan adından
+      # erişim gerekirse o adresi açıkça ekleyin ("*" üretimde yok sayılır).
+      # Gerçek istemci IP'si için güvenilen vekiller: Render iç ağı ve önündeki Cloudflare.
+      - key: TRUSTED_PROXIES
+        value: "private,cloudflare"
       - key: REPORT_ENCRYPTION_KEY
         sync: false
       - key: REPORT_RETENTION_DAYS
         value: "30"
       - key: REPORT_STORAGE_DIR
         value: "/var/data/encrypted_reports"
+      # Aydınlatma metninde görünür; kendi kurum adınız ve başvuru adresinizle değiştirin
+      - key: DATA_CONTROLLER_NAME
+        sync: false
+      - key: DATA_CONTROLLER_CONTACT
+        sync: false
+      - key: DATA_HOSTING_NOTE
+        value: "Veriler, sitenin barındırıldığı Render hizmetinin yurt dışındaki sunucularında saklanır."
       - key: ENABLE_DEMO_LOGIN
         value: "false"
       - key: EVREN_API_KEY
@@ -39,35 +48,6 @@ services:
         value: "https://evren-llmapi.ssyz.org.tr/v1"
       - key: EVREN_MODEL
         value: "auto"
-
-  # MİMARİ KISIT NOTU (Render Persistent Disk & Cron Job):
-  # Render cron job servisleri web servisiyle Persistent Disk (/var/data) paylaşmaz.
-  # Bu nedenle aşağıdaki bağımsız cron servisi veritabanındaki süresi dolmuş kayıtları
-  # işaretleyebilse de web servisinin /var/data/encrypted_reports diskindeki şifreli .enc
-  # dosyalarına doğrudan erişemez.
-  # Üretim ortamında kalıcı dosya temizliği için iki yaklaşımdan biri uygulanmalıdır:
-  #   1. Şifreli rapor dosyalarını harici nesne depolamaya (S3 / Cloudflare R2 / GCS) taşımak, VEYA
-  #   2. Süresi dolan dosyaların silinmesini web servisi üzerinden (korumalı bir iç uç nokta
-  #      çağrısı veya web servisine bağlı temizleme tetikleyicisi ile) çalıştırmak.
-  - type: cron
-    name: umut-bagi-report-purge
-    runtime: python
-    schedule: "0 3 * * *"
-    buildCommand: pip install -r requirements.txt
-    startCommand: python purge_expired_reports.py
-    envVars:
-      - key: FLASK_ENV
-        value: "production"
-      - key: SECRET_KEY
-        generateValue: true
-      - key: DATABASE_URL
-        fromDatabase:
-          name: umut-bagi-db
-          property: connectionString
-      - key: REPORT_ENCRYPTION_KEY
-        sync: false
-      - key: REPORT_RETENTION_DAYS
-        value: "30"
 
 databases:
   - name: umut-bagi-db

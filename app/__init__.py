@@ -1,10 +1,13 @@
 import os
+import click
 from dotenv import load_dotenv
 from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect, text
 from werkzeug.exceptions import RequestEntityTooLarge
+
+from app.proxy import TrustedProxyMiddleware, parse_trusted_proxies
 
 # Çevre değişkenlerini yükle
 load_dotenv()
@@ -27,14 +30,63 @@ def ensure_schema_columns(app):
     with app.app_context():
         db.create_all()
         inspector = inspect(db.engine)
+        # PostgreSQL'de DATETIME türü yoktur; lehçeye uygun tür adını kullan (SQLite: DATETIME, PG: TIMESTAMP)
+        datetime_type = db.DateTime().compile(dialect=db.engine.dialect)
         if "users" in inspector.get_table_names():
             existing_user_cols = {col["name"] for col in inspector.get_columns("users")}
             if "password_hash" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
+            if "totp_secret_encrypted" not in existing_user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN totp_secret_encrypted TEXT"))
+            if "totp_confirmed_at" not in existing_user_cols:
+                db.session.execute(text(f"ALTER TABLE users ADD COLUMN totp_confirmed_at {datetime_type}"))
+            if "totp_last_step" not in existing_user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN totp_last_step INTEGER"))
             if "phone" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
             if "address" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN address TEXT"))
+            if "identity_document_status" not in existing_user_cols:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN identity_document_status VARCHAR(32) "
+                        "NOT NULL DEFAULT 'not_submitted'"
+                    )
+                )
+            if "disability_report_status" not in existing_user_cols:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN disability_report_status VARCHAR(32) "
+                        "NOT NULL DEFAULT 'not_submitted'"
+                    )
+                )
+            if "document_classification_status" not in existing_user_cols:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN document_classification_status VARCHAR(32) "
+                        "NOT NULL DEFAULT 'pending'"
+                    )
+                )
+            if "document_consistency_status" not in existing_user_cols:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN document_consistency_status VARCHAR(32) "
+                        "NOT NULL DEFAULT 'pending'"
+                    )
+                )
+            if "verification_submitted_at" not in existing_user_cols:
+                db.session.execute(text(f"ALTER TABLE users ADD COLUMN verification_submitted_at {datetime_type}"))
+            if "verification_reviewed_at" not in existing_user_cols:
+                db.session.execute(text(f"ALTER TABLE users ADD COLUMN verification_reviewed_at {datetime_type}"))
+            if "verification_reviewer_id" not in existing_user_cols:
+                db.session.execute(text("ALTER TABLE users ADD COLUMN verification_reviewer_id INTEGER"))
+            if "donation_eligibility_status" not in existing_user_cols:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN donation_eligibility_status VARCHAR(32) "
+                        "NOT NULL DEFAULT 'not_eligible'"
+                    )
+                )
         if "listings" in inspector.get_table_names():
             existing_columns = {col["name"] for col in inspector.get_columns("listings")}
             if "approval_status" not in existing_columns:
@@ -47,6 +99,43 @@ def ensure_schema_columns(app):
             if "rejection_reason" not in existing_columns:
                 db.session.execute(
                     text("ALTER TABLE listings ADD COLUMN rejection_reason VARCHAR(500)")
+                )
+            if "declined_donor_ids" not in existing_columns:
+                db.session.execute(text("ALTER TABLE listings ADD COLUMN declined_donor_ids TEXT"))
+            if "match_confirmed_at" not in existing_columns:
+                db.session.execute(text(f"ALTER TABLE listings ADD COLUMN match_confirmed_at {datetime_type}"))
+                # Eski eşleşmelerde iletişim bilgileri zaten paylaşılmıştı; onaylanmış sayılır
+                db.session.execute(
+                    text(
+                        "UPDATE listings SET match_confirmed_at = CURRENT_TIMESTAMP "
+                        "WHERE listing_type = 'need' AND status IN ('matched', 'closed')"
+                    )
+                )
+            for column, sql_type in (
+                ("cargo_company", "VARCHAR(60)"),
+                ("cargo_code", "VARCHAR(64)"),
+                ("cargo_code_at", datetime_type),
+            ):
+                if column not in existing_columns:
+                    db.session.execute(text(f"ALTER TABLE listings ADD COLUMN {column} {sql_type}"))
+            if "delivery_method" not in existing_columns:
+                db.session.execute(
+                    text("ALTER TABLE listings ADD COLUMN delivery_method VARCHAR(10) NOT NULL DEFAULT 'cargo'")
+                )
+                # Eski eşleşmelerde taraflar birbirinin bilgisini zaten görüyordu; elden teslim olarak sürer
+                db.session.execute(text("UPDATE listings SET delivery_method = 'hand' WHERE status = 'matched'"))
+        if "verification_applications" in inspector.get_table_names():
+            existing_columns = {col["name"] for col in inspector.get_columns("verification_applications")}
+            if "verification_channel" not in existing_columns:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE verification_applications ADD COLUMN verification_channel VARCHAR(16) "
+                        "NOT NULL DEFAULT 'upload'"
+                    )
+                )
+            if "report_reference_encrypted" not in existing_columns:
+                db.session.execute(
+                    text("ALTER TABLE verification_applications ADD COLUMN report_reference_encrypted TEXT")
                 )
         db.session.commit()
 
@@ -64,13 +153,24 @@ def create_app(test_config=None):
     flask_env = (os.environ.get("FLASK_ENV") or "").strip().lower()
     session_cookie_secure_env = os.environ.get("SESSION_COOKIE_SECURE")
 
+    max_request_mb = int(os.environ.get("DOC_MAX_REQUEST_MB", "45"))
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key-change-me"),
         SQLALCHEMY_DATABASE_URI=db_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
-        MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=max_request_mb * 1024 * 1024,
         REPORT_ENCRYPTION_KEY=os.environ.get("REPORT_ENCRYPTION_KEY"),
         REPORT_RETENTION_DAYS=int(os.environ.get("REPORT_RETENTION_DAYS", "30")),
+        DOC_MAX_IMAGE_BYTES=int(os.environ.get("DOC_MAX_IMAGE_MB", "10")) * 1024 * 1024,
+        DOC_MAX_PDF_BYTES=int(os.environ.get("DOC_MAX_PDF_MB", "20")) * 1024 * 1024,
+        DOC_MAX_PDF_PAGES=int(os.environ.get("DOC_MAX_PDF_PAGES", "10")),
+        DOC_UPLOAD_RATE_LIMIT=int(os.environ.get("DOC_UPLOAD_RATE_LIMIT", "30")),
+        DOC_UPLOAD_RATE_WINDOW_SECONDS=int(os.environ.get("DOC_UPLOAD_RATE_WINDOW_SECONDS", "300")),
+        DOC_DAILY_USER_UPLOAD_LIMIT=int(os.environ.get("DOC_DAILY_USER_UPLOAD_LIMIT", "50")),
+        DOC_CLASSIFIER_HIGH_THRESHOLD=float(os.environ.get("DOC_CLASSIFIER_HIGH_THRESHOLD", "0.90")),
+        DOC_CLASSIFIER_MEDIUM_THRESHOLD=float(os.environ.get("DOC_CLASSIFIER_MEDIUM_THRESHOLD", "0.70")),
+        TESSERACT_CMD=os.environ.get("TESSERACT_CMD") or "",
+        TESSDATA_DIR=os.environ.get("TESSDATA_DIR") or "",
         ENABLE_DEMO_LOGIN=os.environ.get("ENABLE_DEMO_LOGIN", "false").lower() == "true",
         REPORT_STORAGE_DIR=os.environ.get("REPORT_STORAGE_DIR")
         or os.path.join(app.instance_path, "encrypted_reports"),
@@ -80,6 +180,19 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=False,
         VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "20")),
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
+        LOGIN_RATE_LIMIT=int(os.environ.get("LOGIN_RATE_LIMIT", "10")),
+        LOGIN_RATE_WINDOW_SECONDS=int(os.environ.get("LOGIN_RATE_WINDOW_SECONDS", "900")),
+        REGISTER_RATE_LIMIT=int(os.environ.get("REGISTER_RATE_LIMIT", "10")),
+        REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("REGISTER_RATE_WINDOW_SECONDS", "3600")),
+        # Yalnızca yerel geliştirmede kapatılabilir; üretimde her zaman açıktır (aşağıda zorlanır)
+        ADMIN_2FA_REQUIRED=os.environ.get("ADMIN_2FA_REQUIRED", "true").strip().lower() != "false",
+        DATA_CONTROLLER_NAME=os.environ.get("DATA_CONTROLLER_NAME") or "Umut Bağı",
+        DATA_CONTROLLER_CONTACT=os.environ.get("DATA_CONTROLLER_CONTACT") or "info@umutbagi.org",
+        DATA_HOSTING_NOTE=os.environ.get("DATA_HOSTING_NOTE") or "",
+        ALLOWED_ORIGINS=os.environ.get("ALLOWED_ORIGINS", ""),
+        # Canlıda platformun yük dengeleyicisi (iç ağ) ve Cloudflare güvenilen vekil sayılır
+        TRUSTED_PROXIES=os.environ.get("TRUSTED_PROXIES")
+        or ("private,cloudflare" if flask_env == "production" else "none"),
         EVREN_API_KEY=os.environ.get("EVREN_API_KEY"),
         EVREN_API_BASE_URL=os.environ.get("EVREN_API_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1"),
         EVREN_MODEL=os.environ.get("EVREN_MODEL", "auto"),
@@ -89,6 +202,8 @@ def create_app(test_config=None):
         app.config.update(test_config)
 
     is_testing = bool(app.config.get("TESTING", False))
+    if flask_env == "production" and not is_testing:
+        app.config["ADMIN_2FA_REQUIRED"] = True
     is_development = (flask_env == "development") or bool(app.config.get("DEBUG", False))
 
     if test_config is None or "SESSION_COOKIE_SECURE" not in test_config:
@@ -113,7 +228,17 @@ def create_app(test_config=None):
         if not secret_key:
             app.config["SECRET_KEY"] = "dev-secret-key-change-me"
 
-    CORS(app, resources={r"/api/*": {"origins": os.environ.get("ALLOWED_ORIGINS", "*")}})
+    # Arayüz API ile aynı kökenden sunulur; CORS yalnızca açıkça izin verilen kökenlere açılır (virgülle ayrılır)
+    allowed_origins = [o.strip().rstrip("/") for o in app.config["ALLOWED_ORIGINS"].split(",") if o.strip()]
+    if "*" in allowed_origins and flask_env == "production":
+        app.logger.warning("Üretim ortamında ALLOWED_ORIGINS=* yok sayıldı; izinli alan adlarını açıkça yazın.")
+        allowed_origins = [o for o in allowed_origins if o != "*"]
+    if allowed_origins:
+        CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
+
+    trusted_proxies = parse_trusted_proxies(app.config["TRUSTED_PROXIES"])
+    if trusted_proxies:
+        app.wsgi_app = TrustedProxyMiddleware(app.wsgi_app, trusted_proxies)
 
     db.init_app(app)
 
@@ -128,15 +253,55 @@ def create_app(test_config=None):
 
     @app.errorhandler(413)
     @app.errorhandler(RequestEntityTooLarge)
-    def handle_file_too_large(_error):
-        return jsonify({"error": "Dosya boyutu en fazla 5 MB olabilir."}), 413
+    def handle_file_too_large(error):
+        detail = getattr(error, "description", None)
+        if detail and isinstance(detail, str) and "body" not in detail.lower() and "capacity" not in detail.lower():
+            return jsonify({"error": detail}), 413
+        return jsonify({"error": "Yüklenen dosya boyutu izin verilen üst sınırı aşıyor."}), 413
 
     @app.cli.command("purge-expired-reports")
     def purge_expired_reports_command():
-        """Saklama süresi dolan şifreli rapor dosyalarını siler."""
+        """Saklama süresi dolan rapor verilerini siler ve süresi geçen onayları kaldırır."""
         from app.services.report_service import purge_expired_reports
 
         purged_ids = purge_expired_reports()
         print(f">>> [Cron] {len(purged_ids)} adet süresi dolmuş rapor temizlendi.")
+
+    @app.cli.command("create-admin")
+    @click.option("--email", prompt="E-posta")
+    @click.option("--name", prompt="Ad Soyad")
+    @click.password_option("--password", prompt="Parola", confirmation_prompt="Parola (tekrar)")
+    def create_admin_command(email, name, password):
+        """Yönetici hesabı oluşturur (açık kayıt yönetici rolüne kapalıdır)."""
+        from app.models.user import User
+
+        email = email.strip().lower()
+        if len(password) < 8 or not password.strip():
+            raise click.ClickException("Parola en az 8 karakter olmalıdır.")
+        if User.query.filter_by(email=email).first():
+            raise click.ClickException("Bu e-posta adresi zaten kullanımda.")
+        admin = User(name=name.strip(), email=email, role="admin", is_verified=True)
+        admin.set_password(password)
+        db.session.add(admin)
+        db.session.commit()
+        click.echo("Yönetici hesabı oluşturuldu. İlk girişte iki adımlı doğrulama kurulumu istenecek.")
+
+    @app.cli.command("reset-admin-2fa")
+    @click.option("--email", prompt="E-posta")
+    def reset_admin_2fa_command(email):
+        """Telefonunu kaybeden yöneticinin iki adımlı doğrulamasını sıfırlar; sonraki girişte yeniden kurulur."""
+        from app.models.user import User
+        from app.services.report_service import record_audit_log
+
+        admin = User.query.filter_by(email=email.strip().lower(), role="admin").first()
+        if admin is None:
+            raise click.ClickException("Bu e-postayla bir yönetici hesabı yok.")
+        admin.totp_secret_encrypted = None
+        admin.totp_confirmed_at = None
+        admin.totp_last_step = None
+        record_audit_log(actor_user_id=None, actor_role="system", action="admin_2fa_reset",
+                         details=f"Yönetici #{admin.id} için iki adımlı doğrulama sıfırlandı.")
+        db.session.commit()
+        click.echo("Sıfırlandı. Yönetici sonraki girişinde yeniden kuracak.")
 
     return app

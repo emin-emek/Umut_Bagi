@@ -38,6 +38,15 @@ with app.app_context():
                          disability_summary='Ortopedik engelli raporu (Onay Bekliyor)', disability_percentage=60, disability_group='Ortopedik')
         db.session.add(u_disabled2)
 
+    # Örnek hesaplarla giriş yapılabilmesi için parola yalnızca ortam değişkeninden alınır
+    seed_password = os.environ.get('SEED_USER_PASSWORD') or ''
+    if len(seed_password) >= 8:
+        for seeded_user in (u_admin, u_donor1, u_donor2, u_disabled1, u_disabled2):
+            if not seeded_user.password_hash:
+                seeded_user.set_password(seed_password)
+    else:
+        print('>>> SEED_USER_PASSWORD (en az 8 karakter) tanımlı değil; örnek hesaplarla parola ile giriş yapılamaz.')
+
     db.session.commit()
 
     # İlanları Güncelle veya Ekle

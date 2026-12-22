@@ -32,11 +32,24 @@ class Listing(db.Model):
 
     # Yabancı Anahtarlar (Foreign Keys)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    # İhtiyaç sahibi bağışçıyı kabul edene kadar boştur; iletişim bilgileri ancak dolunca açılır
+    match_confirmed_at = db.Column(db.DateTime, nullable=True)
+    # Reddedilen bağışçılar aynı ilana yeniden teklif gönderemez (virgülle ayrılmış kimlikler)
+    declined_donor_ids = db.Column(db.Text, nullable=True)
+
+    # 'cargo': adresi yalnızca yönetici ve kargo firması görür, bağışçı sadece gönderi kodunu alır.
+    # 'hand': engelli birey elden teslimi seçmiştir; iletişim bilgileri bağışçıya açılır.
+    delivery_method = db.Column(db.String(10), default='cargo', nullable=False)
+    cargo_company = db.Column(db.String(60), nullable=True)
+    cargo_code = db.Column(db.String(64), nullable=True)
+    cargo_code_at = db.Column(db.DateTime, nullable=True)
+
     matched_donor_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
 
     # İlan durumu ve onay durumu denetimi
     __table_args__ = (
         db.CheckConstraint("status IN ('open', 'matched', 'closed')", name="check_listing_status"),
+        db.CheckConstraint("delivery_method IN ('cargo', 'hand')", name="check_listing_delivery_method"),
         db.CheckConstraint(
             "approval_status IN ('pending_verification', 'approved', 'rejected', 'insufficient_document')",
             name="check_listing_approval_status",
@@ -62,7 +75,57 @@ class Listing(db.Model):
         lazy=True,
     )
 
-    def to_dict(self, include_contact=False, include_moderation=False):
+    @property
+    def awaits_owner_approval(self):
+        """Bir bağışçı ihtiyacı üstlenmek istedi, ihtiyaç sahibi henüz karar vermedi."""
+        return self.listing_type == 'need' and self.status == 'matched' and self.match_confirmed_at is None
+
+    @property
+    def is_match_active(self):
+        """İki taraf da belli ve (ihtiyaç ilanında) bağışçı kabul edilmiş."""
+        return self.status == 'matched' and not self.awaits_owner_approval
+
+    @property
+    def needs_cargo_code(self):
+        return self.is_match_active and self.delivery_method == 'cargo' and not self.cargo_code
+
+    @property
+    def recipient_id(self):
+        """Eşyayı alacak engelli bireyin kimliği."""
+        return self.created_by if self.listing_type == 'need' else self.matched_donor_id
+
+    def recipient_contact(self):
+        """Eşyayı alacak kişinin teslimat bilgileri."""
+        if self.listing_type == 'need':
+            name = self.creator.name if self.creator else None
+            return {"name": name, "phone": self.contact_phone, "address": self.contact_address}
+        return {"name": self.claimer_name, "phone": self.claimer_phone, "address": self.claimer_address}
+
+    def erase_contact(self):
+        """Teslimat bittiğinde telefon ve adresi ilandan siler."""
+        self.contact_phone = None
+        self.contact_address = None
+        self.claimer_name = None
+        self.claimer_phone = None
+        self.claimer_address = None
+
+    def has_declined(self, user_id):
+        return str(user_id) in (self.declined_donor_ids or '').split(',')
+
+    def clear_match(self):
+        """Eşleşmeyi kaldırır, talep edenin kişisel verilerini siler ve ilanı yeniden açar."""
+        self.status = 'open'
+        self.matched_donor_id = None
+        self.match_confirmed_at = None
+        self.delivery_method = 'cargo'
+        self.cargo_company = None
+        self.cargo_code = None
+        self.cargo_code_at = None
+        self.claimer_name = None
+        self.claimer_phone = None
+        self.claimer_address = None
+
+    def to_dict(self, include_contact=False, include_claimer=False, include_moderation=False):
         """Model verilerini sözlük biçimine dönüştürür."""
         data = {
             "id": self.id,
@@ -77,16 +140,22 @@ class Listing(db.Model):
             "image_url": self.image_url,
             "created_by": self.created_by,
             "matched_donor_id": self.matched_donor_id,
+            "awaits_owner_approval": self.awaits_owner_approval,
         }
         if include_moderation:
             data["rejection_reason"] = self.rejection_reason
+        # İlanı açanın bilgileri
         if include_contact:
+            data.update({
+                "contact_phone": self.contact_phone,
+                "contact_address": self.contact_address,
+            })
+        # Bağışı talep edenin bilgileri
+        if include_claimer:
             data.update({
                 "claimer_name": self.claimer_name,
                 "claimer_phone": self.claimer_phone,
                 "claimer_address": self.claimer_address,
-                "contact_phone": self.contact_phone,
-                "contact_address": self.contact_address,
             })
         return data
 

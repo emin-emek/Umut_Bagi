@@ -13,6 +13,7 @@ def mask_ctx(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-key-masking",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'mask.db'}",
             "SQLALCHEMY_TRACK_MODIFICATIONS": False,
@@ -91,7 +92,18 @@ def test_matched_donor_sees_contact_stranger_does_not_and_close_flow(mask_ctx):
     csrf = _login(donor, "zeynep.mask@example.com")
     r = donor.post(f"/api/listings/{lid}/match", json={}, headers={"X-CSRF-Token": csrf})
     assert r.status_code == 200
-    data = r.get_json()["listing"]
+    # İhtiyaç sahibi kabul edene kadar ad ve iletişim bilgisi kapalıdır
+    pending = r.get_json()["listing"]
+    assert pending["creator_name"] == "Ahmet Y."
+    assert "contact_phone" not in pending
+
+    owner = app.test_client()
+    o_csrf = _login(owner, "ahmet.mask@example.com")
+    accepted = owner.post(f"/api/listings/{lid}/accept-match", json={"donor_id": pending["matched_donor_id"], "delivery_method": "hand"},
+                          headers={"X-CSRF-Token": o_csrf})
+    assert accepted.status_code == 200
+
+    data = _find(donor, lid)
     assert data["creator_name"] == "Ahmet Yılmaz"
     assert data["contact_phone"] == "05321112233"
     assert data["creator_percentage"] is None  # Sağlık verisi bağışçıya da açılmaz
