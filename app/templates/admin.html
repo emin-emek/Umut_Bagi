@@ -1,211 +1,154 @@
 {% extends 'base.html' %}
 
-{% block title %}Vakıf Yönetim Paneli - Umut Bağı Platformu{% endblock %}
+{% block title %}Yönetim - Umut Bağı{% endblock %}
+
+{% macro status_filter(id, handler, pending) %}
+<label>Durum
+    <select id="{{ id }}" onchange="{{ handler }}()">
+        <option value="{{ pending }}" selected>Karar bekleyenler</option>
+        <option value="verified">Doğrulandı</option>
+        <option value="unverified">Doğrulanamadı</option>
+        <option value="insufficient_document">Belge yetersiz</option>
+        <option value="all">Tümü</option>
+    </select>
+</label>
+{% endmacro %}
+
+{% macro table(tbody_id, headings) %}
+<div class="table-wrap">
+    <table class="data-table">
+        <thead><tr>{% for heading in headings %}<th scope="col">{{ heading }}</th>{% endfor %}</tr></thead>
+        <tbody id="{{ tbody_id }}"><tr><td colspan="{{ headings|length }}" class="none">Yükleniyor.</td></tr></tbody>
+    </table>
+</div>
+{% endmacro %}
 
 {% block content %}
-<style>
-    .admin-wrapper { max-width: 1200px; margin: 0 auto; padding: 6rem 1rem 2rem 1rem; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem; }
-    .kpi-card { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px); padding: 1.5rem; border-radius: 1rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05); border-left: 4px solid var(--primary); display: flex; flex-direction: column; }
-    .kpi-value { font-size: 2.5rem; font-weight: 800; color: #1e293b; margin-top: 0.5rem; }
-    .kpi-title { font-size: 0.9rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
-    .kpi-icon { align-self: flex-end; font-size: 2rem; color: #e2e8f0; margin-top: -30px; }
+<div class="wrap page">
+    <div class="page-head">
+        <h1>Yönetim</h1>
+        <button type="button" class="btn" onclick="exportDataToCSV()">Kullanıcı ve ilanları indir (CSV)</button>
+    </div>
 
-    .data-section { background: rgba(255, 255, 255, 0.95); border-radius: 1rem; box-shadow: 0 4px 15px rgba(0,0,0,0.05); padding: 1.5rem; margin-bottom: 2rem; overflow-x: auto; }
-    .data-table { width: 100%; border-collapse: collapse; text-align: left; }
-    .data-table th { background: #f8fafc; padding: 0.9rem 1rem; font-size: 0.8rem; text-transform: uppercase; color: #64748b; border-bottom: 2px solid #e2e8f0; }
-    .data-table td { padding: 0.9rem 1rem; border-bottom: 1px solid #f1f5f9; font-size: 0.92rem; color: #334155; }
-    .data-table tr:hover { background: #f8fafc; }
+    <dl class="stats" id="kpi-container"></dl>
 
-    .action-btn { background: none; border: none; cursor: pointer; padding: 0.45rem 0.65rem; border-radius: 0.5rem; transition: all 0.2s; font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem; }
-    .btn-delete { color: #ef4444; } .btn-delete:hover { background: #fef2f2; }
-    .btn-reset { color: #f59e0b; } .btn-reset:hover { background: #fffbeb; }
-    .btn-verify { color: #10b981; } .btn-verify:hover { background: #ecfdf5; }
-    .btn-view-doc { color: #2563eb; } .btn-view-doc:hover { background: #eff6ff; }
-    .btn-download-doc { color: #0d9488; } .btn-download-doc:hover { background: #f0fdfa; }
-    .badge-admin { background: #1e293b; color: white; }
-    .manual-banner { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; color: #92400e; padding: 0.9rem 1.1rem; border-radius: 0.75rem; margin-bottom: 1rem; font-size: 0.9rem; display: flex; align-items: center; gap: 0.75rem; }
+    <div class="segments admin-tabs" role="group" aria-label="Yönetim bölümleri">
+        <button type="button" class="segment" data-panel="panel-applications" aria-pressed="true">Belge başvuruları</button>
+        <button type="button" class="segment" data-panel="panel-reports" aria-pressed="false">Sağlık raporları</button>
+        <button type="button" class="segment" data-panel="panel-cargo" aria-pressed="false">Kargo <span id="cargo-count"></span></button>
+        <button type="button" class="segment" data-panel="panel-listings" aria-pressed="false">İlanlar</button>
+        <button type="button" class="segment" data-panel="panel-users" aria-pressed="false">Kullanıcılar</button>
+        <button type="button" class="segment" data-panel="panel-audit" aria-pressed="false">Denetim kayıtları</button>
+    </div>
 
-    .btn-export {
-        background: #10b981; color: white; border: none; padding: 0.75rem 1.5rem;
-        border-radius: 8px; font-weight: 600; cursor: pointer; transition: 0.3s;
-        box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
-    }
-    .btn-export:hover { background: #059669; transform: translateY(-2px); }
-</style>
-
-<div class="admin-wrapper">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2.5rem; flex-wrap: wrap; gap: 1rem;">
-        <div>
-            <h1 style="font-size: 2.5rem; font-weight: 800; color: #0f172a; margin-bottom: 0.5rem;">
-                <i class="fa-solid fa-chart-line" style="color: var(--primary);"></i> Vakıf Yönetim Merkezi
-            </h1>
-            <p style="color: #64748b;">Sağlık raporu kuyruğunu manuel inceleyin, ilanları denetleyin ve denetim izlerini takip edin.</p>
+    <section id="panel-applications">
+        <div class="section-head">
+            <h2>Belge başvuruları</h2>
+            {{ status_filter("doc-app-status-filter", "loadDocumentApplicationQueue", "pending_manual_review") }}
         </div>
-        <button class="btn-export" onclick="exportDataToCSV()">
-            <i class="fa-solid fa-file-excel"></i> Rapor İndir (CSV)
-        </button>
-    </div>
+        <p class="note note--warn">Barkodu e-Devlet'te sorgulayın ve rapordaki adın hesaptaki adla aynı olduğunu kontrol edin. Ön kontrol sonucu raporun gerçek olduğunu kanıtlamaz. Karar verince barkod, T.C. kimlik numarası ve dosya silinir.</p>
+        {{ table("doc-apps-queue-tbody", ["Başvuru", "Kullanıcı", "Rapor", "Ön kontrol", "Karar", "İşlem"]) }}
+    </section>
 
-    <!-- KPI Kartları -->
-    <div class="kpi-grid" id="kpi-container">
-        <div style="text-align: center; color: #94a3b8; width: 100%;">İstatistikler Yükleniyor...</div>
-    </div>
+    <section id="panel-reports" hidden>
+        <div class="section-head">
+            <h2>Sağlık raporları</h2>
+            {{ status_filter("report-status-filter", "loadReportQueue", "pending") }}
+        </div>
+        <p class="note note--warn" id="manual-process-banner-text">Sistem devlet portallarına bağlanmaz ve raporu yapay zekâya göndermez. Belgeyi kendiniz kontrol edin (örneğin erapor.saglik.gov.tr üzerinden veya aslını görerek), sonucu buraya kaydedin.</p>
+        {{ table("reports-queue-tbody", ["Başvuru", "Yüklenme", "Karar", "Kullanıcı", "İlan", "İşlem"]) }}
+    </section>
 
-    <!-- Bekleyen Sağlık Raporları Kuyruğu -->
-    <div class="data-section">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem;">
-            <h2 style="font-size: 1.5rem; font-weight: 700; color: #0f172a;">
-                <i class="fa-solid fa-file-shield"></i> Sağlık Raporu İnceleme Kuyruğu
-            </h2>
-            <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <label for="report-status-filter" style="font-size: 0.85rem; font-weight: 600; color: #475569;">Durum:</label>
-                <select id="report-status-filter" onchange="loadReportQueue()" style="padding: 0.45rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 0.5rem; font-size: 0.88rem;">
-                    <option value="pending" selected>Bekleyenler</option>
-                    <option value="verified">Doğrulandı</option>
-                    <option value="unverified">Doğrulanamadı</option>
-                    <option value="insufficient_document">Yetersiz Belge</option>
-                    <option value="all">Tümü</option>
-                </select>
+    <section id="panel-cargo" hidden>
+        <div class="section-head"><h2>Kargo gönderileri</h2></div>
+        <p class="note note--warn">Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>
+        {{ table("cargo-tbody", ["İlan", "Eşya", "Alıcı", "Kargo kodu", "İşlem"]) }}
+    </section>
+
+    <section id="panel-listings" hidden>
+        <div class="section-head"><h2>İlanlar</h2></div>
+        {{ table("listings-tbody", ["No", "Başlık", "Açan", "Tür", "Onay", "Durum", "Eşleşen", "İşlem"]) }}
+    </section>
+
+    <section id="panel-users" hidden>
+        <div class="section-head"><h2>Kullanıcılar</h2></div>
+        {{ table("users-tbody", ["No", "Ad soyad", "E-posta", "Rol", "Durum", "İşlem"]) }}
+    </section>
+
+    <section id="panel-audit" hidden>
+        <div class="section-head"><h2>Denetim kayıtları</h2></div>
+        {{ table("audit-logs-tbody", ["No", "Tarih", "Kim", "İşlem", "Rapor", "İlan", "Ayrıntı"]) }}
+    </section>
+</div>
+
+<!-- Kargo kodu penceresi -->
+<div class="modal" id="cargo-modal" role="dialog" aria-modal="true" aria-labelledby="cargo-modal-title" style="display: none;">
+    <div class="modal-panel">
+        <div class="modal-head">
+            <h2 id="cargo-modal-title">Kargo kodunu girin</h2>
+            <button type="button" onclick="closeCargoModal()" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <form id="form-cargo" class="modal-body form">
+            <input type="hidden" id="cargo-listing-id">
+            <div class="field">
+                <label for="cargo-company">Kargo firması</label>
+                <input type="text" id="cargo-company" list="cargo-companies" maxlength="60" required>
+                <datalist id="cargo-companies"><option value="PTT Kargo"><option value="Yurtiçi Kargo"><option value="Aras Kargo"><option value="Sürat Kargo"></datalist>
             </div>
-        </div>
-
-        <div class="manual-banner">
-            <i class="fa-solid fa-triangle-exclamation"></i>
-            <span id="manual-process-banner-text">
-                <strong>Manuel Doğrulama Süreci (Otomatik Değildir):</strong> Sistem devlet portallarına otomatik erişim sağlamaz ve rapor içeriğini yapay zekâya göndermez. Yönetici belgeyi kendi yöntemiyle (ör. erapor.saglik.gov.tr üzerinden manuel sorgu veya orijinal belge incelemesi) kontrol edip sonucu yalnızca kayıt altına alır.
-            </span>
-        </div>
-
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Başvuru ID</th>
-                    <th>Yüklenme Tarihi</th>
-                    <th>Durum</th>
-                    <th>Kullanıcı ID</th>
-                    <th>İlişkili İlan ID</th>
-                    <th>İşlemler</th>
-                </tr>
-            </thead>
-            <tbody id="reports-queue-tbody">
-                <tr><td colspan="6" style="text-align:center;">Yükleniyor...</td></tr>
-            </tbody>
-        </table>
-    </div>
-
-    <!-- Kullanıcılar Tablosu -->
-    <div class="data-section">
-        <h2 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 1rem; color: #0f172a;"><i class="fa-solid fa-users"></i> Sistemdeki Kullanıcılar</h2>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Ad Soyad</th>
-                    <th>E-Posta</th>
-                    <th>Rol</th>
-                    <th>Durum</th>
-                    <th>İşlem</th>
-                </tr>
-            </thead>
-            <tbody id="users-tbody">
-                <tr><td colspan="6" style="text-align:center;">Yükleniyor...</td></tr>
-            </tbody>
-        </table>
-    </div>
-
-    <!-- İlanlar Tablosu -->
-    <div class="data-section">
-        <h2 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 1rem; color: #0f172a;"><i class="fa-solid fa-box-open"></i> İlanlar ve Onay / Eşleşme Durumları</h2>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Başlık</th>
-                    <th>Oluşturan</th>
-                    <th>Tip</th>
-                    <th>Onay Durumu</th>
-                    <th>Eşleşme</th>
-                    <th>Eşleşen (Donör)</th>
-                    <th>İşlem</th>
-                </tr>
-            </thead>
-            <tbody id="listings-tbody">
-                <tr><td colspan="8" style="text-align:center;">Yükleniyor...</td></tr>
-            </tbody>
-        </table>
-    </div>
-
-    <!-- Denetim Kayıtları (Audit Log) -->
-    <div class="data-section">
-        <h2 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 1rem; color: #0f172a;"><i class="fa-solid fa-clipboard-list"></i> Denetim Kayıtları (Audit Log)</h2>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Tarih</th>
-                    <th>Aktör</th>
-                    <th>İşlem</th>
-                    <th>Rapor ID</th>
-                    <th>İlan ID</th>
-                    <th>Detay</th>
-                </tr>
-            </thead>
-            <tbody id="audit-logs-tbody">
-                <tr><td colspan="7" style="text-align:center;">Yükleniyor...</td></tr>
-            </tbody>
-        </table>
+            <div class="field">
+                <label for="cargo-code">Firmanın verdiği gönderi kodu</label>
+                <input type="text" id="cargo-code" autocomplete="off" spellcheck="false" maxlength="64" required>
+            </div>
+            <div class="modal-actions">
+                <button type="button" onclick="closeCargoModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Kodu kaydet</button>
+            </div>
+        </form>
     </div>
 </div>
 
-<!-- Manuel Doğrulama Karar Modalı -->
-<div id="verify-decision-modal" style="display: none; position: fixed; inset: 0; z-index: 1100; background: rgba(15, 23, 42, 0.55); align-items: center; justify-content: center; padding: 1rem;">
-    <div style="background: #ffffff; border-radius: 1rem; max-width: 540px; width: 100%; padding: 1.5rem; box-shadow: 0 20px 40px rgba(0,0,0,0.2);">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.75rem;">
-            <h3 style="font-size: 1.25rem; font-weight: 700; color: #0f172a;">Manuel Doğrulama Kaydı</h3>
-            <button type="button" onclick="closeVerifyModal()" style="background: none; border: none; font-size: 1.25rem; cursor: pointer; color: #64748b;">&times;</button>
+<!-- Karar penceresi -->
+<div class="modal" id="verify-decision-modal" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" style="display: none;">
+    <div class="modal-panel">
+        <div class="modal-head">
+            <h2 id="verify-modal-title">Kararı kaydet</h2>
+            <button type="button" onclick="closeVerifyModal()" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-
-        <div class="manual-banner" style="font-size: 0.82rem; padding: 0.65rem 0.9rem;">
-            <i class="fa-solid fa-hand"></i>
-            <span>Bu adım otomatik yapılmaz. Kendi manuel kontrolünüzün sonucunu sisteme kaydedin.</span>
-        </div>
-
-        <form id="form-manual-verify" style="display: flex; flex-direction: column; gap: 0.9rem;">
+        <form id="form-manual-verify" class="modal-body form">
+            <p>Belgeyi kendiniz kontrol ettikten sonra sonucu kaydedin.</p>
             <input type="hidden" id="verify-report-id">
-
-            <div>
-                <label for="verify-result" style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.3rem;">Doğrulama Sonucu</label>
-                <select id="verify-result" required style="width: 100%; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 0.5rem;">
+            <input type="hidden" id="verify-target-type" value="report">
+            <div class="field">
+                <label for="verify-result">Sonuç</label>
+                <select id="verify-result" required>
                     <option value="verified">Doğrulandı</option>
                     <option value="unverified">Doğrulanamadı</option>
-                    <option value="insufficient_document">Yetersiz belge</option>
+                    <option value="insufficient_document">Belge yetersiz</option>
                 </select>
             </div>
-
-            <div>
-                <label for="verify-method" style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.3rem;">Doğrulama Yöntemi</label>
-                <input type="text" id="verify-method" placeholder="Örn: e-Rapor manuel sorgu veya Orijinal belge" required style="width: 100%; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 0.5rem;">
+            <div class="field" id="public-reason-group" style="display: none;">
+                <label for="verify-public-reason">Kullanıcıya gösterilecek neden <span class="optional">(kişisel veri yazmayın)</span></label>
+                <input type="text" id="verify-public-reason" placeholder="Örn: Belgenin tarihi geçmiş.">
             </div>
-
-            <div>
-                <label for="verify-date" style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.3rem;">Doğrulama Tarihi</label>
-                <input type="date" id="verify-date" required style="width: 100%; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 0.5rem;">
+            <div class="field">
+                <label for="verify-method">Nasıl kontrol ettiniz?</label>
+                <input type="text" id="verify-method" placeholder="Örn: e-Rapor sorgusu veya belgenin aslı" required>
             </div>
-
-            <div>
-                <label for="verify-reference-note" style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.3rem;">Yönetici Referans Notu (Kullanıcıya Gösterilmez)</label>
-                <textarea id="verify-reference-note" rows="2" placeholder="Yönetici iç inceleme referansı..." style="width: 100%; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 0.5rem;"></textarea>
+            <div class="field">
+                <label for="verify-date">Kontrol tarihi</label>
+                <input type="date" id="verify-date" required>
             </div>
-
-            <div id="public-reason-group" style="display: none;">
-                <label for="verify-public-reason" style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.3rem;">Kullanıcıya İletilecek Kısa Ret Nedeni (Kişisel Veri İçermemeli)</label>
-                <input type="text" id="verify-public-reason" placeholder="Örn: Belge tarih/format kriterlerini karşılamıyor." style="width: 100%; padding: 0.6rem; border: 1px solid #cbd5e1; border-radius: 0.5rem;">
+            <div class="field" id="valid-until-group">
+                <label for="verify-valid-until">Rapor ne zamana kadar geçerli? <span class="optional">(sürekli raporsa boş bırakın)</span></label>
+                <input type="date" id="verify-valid-until">
             </div>
-
-            <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 0.5rem;">
-                <button type="button" onclick="closeVerifyModal()" class="btn btn-outline btn-sm">Vazgeç</button>
-                <button type="submit" class="btn btn-primary btn-sm">Kararı Kaydet</button>
+            <div class="field">
+                <label for="verify-reference-note">Yönetici notu <span class="optional">(kullanıcı görmez)</span></label>
+                <textarea id="verify-reference-note" rows="2"></textarea>
+            </div>
+            <div class="modal-actions">
+                <button type="button" onclick="closeVerifyModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Kararı kaydet</button>
             </div>
         </form>
     </div>
@@ -228,18 +171,38 @@ function getAdminCsrfHeaders(extra = {}) {
 }
 
 const REPORT_STATUS_LABELS = {
-    pending: 'İnceleme Bekliyor',
+    pending: 'Karar bekliyor',
     verified: 'Doğrulandı',
     unverified: 'Doğrulanamadı',
-    insufficient_document: 'Yetersiz Belge'
+    insufficient_document: 'Belge yetersiz'
 };
 
 const APPROVAL_STATUS_LABELS = {
-    pending_verification: 'Rapor İncelemesi Bekliyor',
+    pending_verification: 'Rapor onayı bekliyor',
     approved: 'Onaylı',
     rejected: 'Reddedildi',
-    insufficient_document: 'Yetersiz Belge'
+    insufficient_document: 'Belge yetersiz'
 };
+
+function statusTag(status, label) {
+    const variant = { verified: 'tag--ok', approved: 'tag--ok', unverified: 'tag--bad', rejected: 'tag--bad' }[status] || 'tag--wait';
+    return `<span class="tag ${variant}">${esc(label)}</span>`;
+}
+
+function formatDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+document.querySelectorAll('.admin-tabs .segment').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.admin-tabs .segment').forEach(other => {
+            other.setAttribute('aria-pressed', String(other === tab));
+            document.getElementById(other.dataset.panel).hidden = other !== tab;
+        });
+    });
+});
 
 async function loadReportQueue() {
     const statusFilter = document.getElementById('report-status-filter')?.value || 'pending';
@@ -252,34 +215,28 @@ async function loadReportQueue() {
         if (!res.ok) throw new Error(data.error || 'Rapor kuyruğu yüklenemedi');
 
         if (!data.reports || data.reports.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:1.5rem;">Bu durumda sağlık raporu başvurusu bulunmuyor.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="none">Bu durumda sağlık raporu yok.</td></tr>';
             return;
         }
 
         tbody.innerHTML = data.reports.map(r => `
             <tr>
-                <td>#${esc(r.id)}</td>
-                <td>${esc(r.uploaded_at)}</td>
-                <td><span class="badge">${esc(REPORT_STATUS_LABELS[r.status] || r.status)}</span></td>
-                <td>Kullanıcı #${esc(r.user_id)}</td>
-                <td>${r.listing_id ? `#${esc(r.listing_id)}` : '-'}</td>
-                <td style="white-space: nowrap;">
+                <td>${esc(r.id)}</td>
+                <td>${esc(formatDate(r.uploaded_at))}</td>
+                <td>${statusTag(r.status, REPORT_STATUS_LABELS[r.status] || r.status)}</td>
+                <td>No ${esc(r.user_id)}</td>
+                <td>${r.listing_id ? `No ${esc(r.listing_id)}` : '-'}</td>
+                <td><div class="row-actions">
                     ${r.file_available ? `
-                        <a href="/api/admin/reports/${esc(r.id)}/view" target="_blank" rel="noopener" onclick="setTimeout(loadAuditLogs, 600)" class="action-btn btn-view-doc" title="Raporu Görüntüle (Denetim Kaydına Yazılır)">
-                            <i class="fa-solid fa-eye"></i> Görüntüle
-                        </a>
-                        <a href="/api/admin/reports/${esc(r.id)}/download" onclick="setTimeout(loadAuditLogs, 600)" class="action-btn btn-download-doc" title="Raporu İndir (Denetim Kaydına Yazılır)">
-                            <i class="fa-solid fa-download"></i> İndir
-                        </a>
-                    ` : '<span style="color:#94a3b8; font-size:0.8rem;">Dosya Süresi Doldu/Silindi</span>'}
-                    <button type="button" class="action-btn btn-verify" onclick="openVerifyModal(${Number(r.id)})" title="Manuel Doğrulama Kararı Kaydet">
-                        <i class="fa-solid fa-clipboard-check"></i> Karar Kaydet
-                    </button>
-                </td>
+                        <a href="/api/admin/reports/${esc(r.id)}/view" target="_blank" rel="noopener" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm">Görüntüle</a>
+                        <a href="/api/admin/reports/${esc(r.id)}/download" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm">İndir</a>
+                    ` : '<span class="muted">Dosya silindi</span>'}
+                    <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(r.id)})">Karar ver</button>
+                </div></td>
             </tr>
         `).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#ef4444;">${esc(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="none">${esc(err.message)}</td></tr>`;
     }
 }
 
@@ -292,31 +249,34 @@ async function loadAuditLogs() {
         if (!res.ok) throw new Error(data.error || 'Denetim kayıtları yüklenemedi');
 
         if (!data.logs || data.logs.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#94a3b8; padding:1.5rem;">Henüz denetim kaydı bulunmuyor.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="none">Henüz kayıt yok.</td></tr>';
             return;
         }
 
         tbody.innerHTML = data.logs.map(log => `
             <tr>
-                <td>#${esc(log.id)}</td>
-                <td>${esc(log.created_at)}</td>
-                <td>${esc(log.actor_role)}${log.actor_user_id ? ` (#${esc(log.actor_user_id)})` : ''}</td>
+                <td>${esc(log.id)}</td>
+                <td>${esc(formatDate(log.created_at))}</td>
+                <td>${esc({ admin: 'Yönetici', donor: 'Bağışçı', disabled: 'İhtiyaç sahibi' }[log.actor_role] || log.actor_role)}${log.actor_user_id ? ` (no ${esc(log.actor_user_id)})` : ''}</td>
                 <td><code>${esc(log.action)}</code></td>
-                <td>${log.report_id ? `#${esc(log.report_id)}` : '-'}</td>
-                <td>${log.listing_id ? `#${esc(log.listing_id)}` : '-'}</td>
+                <td>${esc(log.report_id || '-')}</td>
+                <td>${esc(log.listing_id || '-')}</td>
                 <td>${esc(log.details || '-')}</td>
             </tr>
         `).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#ef4444;">${esc(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="none">${esc(err.message)}</td></tr>`;
     }
 }
 
-function openVerifyModal(reportId) {
+function openVerifyModal(reportId, targetType = 'report') {
     document.getElementById('verify-report-id').value = reportId;
+    document.getElementById('verify-target-type').value = targetType;
     document.getElementById('verify-date').value = new Date().toISOString().split('T')[0];
     document.getElementById('verify-result').value = 'verified';
     document.getElementById('public-reason-group').style.display = 'none';
+    // Geçerlilik tarihi yalnızca belge başvurularında kaydedilir
+    document.getElementById('valid-until-group').style.display = targetType === 'document_application' ? 'grid' : 'none';
     document.getElementById('verify-decision-modal').style.display = 'flex';
 }
 
@@ -325,24 +285,173 @@ function closeVerifyModal() {
     document.getElementById('form-manual-verify').reset();
 }
 
+async function loadDocumentApplicationQueue() {
+    const filter = document.getElementById('doc-app-status-filter')?.value || 'pending_manual_review';
+    const tbody = document.getElementById('doc-apps-queue-tbody');
+    if (!tbody) return;
+
+    try {
+        const res = await fetch(`/api/admin/document-applications?official_status=${encodeURIComponent(filter)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Belge başvuru kuyruğu yüklenemedi');
+
+        if (!data.applications || data.applications.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="none">Bu durumda başvuru yok.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = data.applications.map(a => {
+            const docLinks = Object.entries(a.documents || {}).map(([slot, d]) => {
+                const label = 'Raporu aç';
+                const pct = Math.round((d.classification_confidence || 0) * 100);
+                if (!d.file_available) return '<span class="muted">Dosya silindi</span>';
+                const type = DOC_CLASS_LABELS[d.predicted_class] || d.predicted_class;
+                return `<a href="/api/admin/document-applications/${Number(a.id)}/documents/${Number(d.id)}/view" target="_blank" rel="noopener" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm" title="Tanınan tür: ${esc(type)} (%${pct})">${esc(label)}</a>`;
+            }).join(' ');
+
+            return `
+                <tr>
+                    <td>${esc(a.id)}<div class="muted">${esc(formatDate(a.verification_submitted_at))}</div></td>
+                    <td>No ${esc(a.user_id)}${a.listing_id ? `<div class="muted">İlan ${esc(a.listing_id)}</div>` : ''}</td>
+                    <td id="evidence-${Number(a.id)}">${a.verification_channel === 'barcode'
+                        ? (a.reference_available
+                            ? `<button type="button" class="btn btn--sm" onclick="showReference(${Number(a.id)})">Barkodu göster</button>`
+                            : '<span class="muted">Barkod silindi</span>')
+                        : (docLinks || '<span class="muted">Yüklenmedi</span>')}</td>
+                    <td>${a.verification_channel === 'barcode' ? '-' : esc(CONSISTENCY_LABELS[a.document_consistency_status] || a.document_consistency_status)}</td>
+                    <td>${statusTag(a.official_verification_status, REPORT_STATUS_LABELS[a.official_verification_status] || 'Karar bekliyor')}</td>
+                    <td><div class="row-actions">
+                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, 'document_application')">Karar ver</button>
+                    </div></td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="none">${esc(err.message)}</td></tr>`;
+    }
+}
+
+function renderCargoQueue(listings) {
+    // Kodu bekleyenler üstte; kodu girilmiş gönderiler alıcı teslim alana kadar altta kalır
+    const shipments = listings
+        .filter(l => l.needs_cargo_code || (l.status === 'matched' && l.cargo_code))
+        .sort((a, b) => Number(b.needs_cargo_code) - Number(a.needs_cargo_code));
+    const waiting = shipments.filter(l => l.needs_cargo_code).length;
+    document.getElementById('cargo-count').textContent = waiting ? `(${waiting})` : '';
+    document.getElementById('cargo-tbody').innerHTML = shipments.length ? shipments.map(l => `
+        <tr>
+            <td>${esc(l.id)}</td>
+            <td><strong>${esc(l.title)}</strong></td>
+            <td id="recipient-${Number(l.id)}"><button type="button" class="btn btn--sm" onclick="showRecipient(${Number(l.id)})">Alıcı bilgilerini göster</button></td>
+            <td>${l.cargo_code ? `${esc(l.cargo_company)}<br><code>${esc(l.cargo_code)}</code>` : statusTag('', 'Kod bekliyor')}</td>
+            <td><button type="button" class="btn btn--sm ${l.cargo_code ? '' : 'btn--donate'}" onclick="openCargoModal(${Number(l.id)})">${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}</button></td>
+        </tr>`).join('') : '<tr><td colspan="5" class="none">Bekleyen kargo gönderisi yok.</td></tr>';
+}
+
+async function showRecipient(listingId) {
+    try {
+        const res = await fetch(`/api/listings/admin/listings/${listingId}/recipient`, {
+            method: 'POST',
+            headers: getAdminCsrfHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        document.getElementById(`recipient-${listingId}`).innerHTML = `
+            <dl class="contact">
+                <dt>Ad soyad</dt><dd>${esc(data.name || '-')}</dd>
+                <dt>Telefon</dt><dd>${esc(data.phone || '-')}</dd>
+                <dt>Adres</dt><dd>${esc(data.address || '-')}</dd>
+            </dl>`;
+        loadAuditLogs();
+    } catch (err) {
+        showToast(err.message || 'Alıcı bilgileri gösterilemedi.', 'danger');
+    }
+}
+
+function openCargoModal(listingId) {
+    const listing = adminDataCache.listings.find(l => l.id === listingId);
+    document.getElementById('cargo-listing-id').value = listingId;
+    document.getElementById('cargo-company').value = listing?.cargo_company || '';
+    document.getElementById('cargo-code').value = listing?.cargo_code || '';
+    document.getElementById('cargo-modal').style.display = 'flex';
+}
+
+function closeCargoModal() {
+    document.getElementById('cargo-modal').style.display = 'none';
+}
+
+document.getElementById('form-cargo').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const listingId = document.getElementById('cargo-listing-id').value;
+    try {
+        const res = await fetch(`/api/listings/admin/listings/${encodeURIComponent(listingId)}/cargo`, {
+            method: 'POST',
+            headers: getAdminCsrfHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+                company: document.getElementById('cargo-company').value,
+                code: document.getElementById('cargo-code').value
+            })
+        });
+        const data = await res.json();
+        showToast(data.message || data.error, res.ok ? 'success' : 'danger');
+        if (res.ok) {
+            closeCargoModal();
+            loadAdminData();
+            loadAuditLogs();
+        }
+    } catch (err) {
+        showToast('Sunucu hatası.', 'danger');
+    }
+});
+
+async function showReference(applicationId) {
+    const cell = document.getElementById(`evidence-${applicationId}`);
+    try {
+        const res = await fetch(`/api/admin/document-applications/${applicationId}/reference`, {
+            method: 'POST',
+            headers: getAdminCsrfHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        cell.innerHTML = `
+            <dl class="contact">
+                <dt>Barkod</dt><dd>${esc(data.barcode)}</dd>
+                <dt>T.C. kimlik no</dt><dd>${esc(data.tc_no)}</dd>
+                <dt>Hesaptaki ad</dt><dd>${esc(data.account_name)}</dd>
+                <dd><a href="https://www.turkiye.gov.tr/belge-dogrulama" target="_blank" rel="noopener noreferrer">e-Devlet'te doğrula</a></dd>
+            </dl>`;
+        loadAuditLogs();
+    } catch (err) {
+        showToast(err.message || 'Barkod gösterilemedi.', 'danger');
+    }
+}
+
 document.getElementById('verify-result')?.addEventListener('change', (e) => {
     document.getElementById('public-reason-group').style.display =
-        e.target.value === 'unverified' ? 'block' : 'none';
+        e.target.value === 'unverified' ? 'grid' : 'none';
+    document.getElementById('valid-until-group').style.display =
+        e.target.value === 'verified' ? 'grid' : 'none';
 });
 
 document.getElementById('form-manual-verify')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const reportId = document.getElementById('verify-report-id').value;
+    const targetId = document.getElementById('verify-report-id').value;
+    const targetType = document.getElementById('verify-target-type')?.value || 'report';
     const payload = {
         result: document.getElementById('verify-result').value,
         verification_method: document.getElementById('verify-method').value,
         verified_at: document.getElementById('verify-date').value,
         reference_note: document.getElementById('verify-reference-note').value,
-        public_reason: document.getElementById('verify-public-reason').value
+        public_reason: document.getElementById('verify-public-reason').value,
+        report_valid_until: document.getElementById('verify-valid-until').value
     };
 
+    const endpoint = targetType === 'document_application'
+        ? `/api/admin/document-applications/${encodeURIComponent(targetId)}/review`
+        : `/api/admin/reports/${encodeURIComponent(targetId)}/verify`;
+
     try {
-        const res = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}/verify`, {
+        const res = await fetch(endpoint, {
             method: 'POST',
             headers: getAdminCsrfHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(payload)
@@ -351,6 +460,7 @@ document.getElementById('form-manual-verify')?.addEventListener('submit', async 
         if (res.ok) {
             showToast(result.message || 'Manuel doğrulama kararı kaydedildi.');
             closeVerifyModal();
+            loadDocumentApplicationQueue();
             loadReportQueue();
             loadAdminData();
             loadAuditLogs();
@@ -371,94 +481,62 @@ async function loadAdminData() {
 
         adminDataCache = data;
 
-        document.getElementById('kpi-container').innerHTML = `
-            <div class="kpi-card" style="border-color: #3b82f6;">
-                <span class="kpi-title">Toplam Kullanıcı</span>
-                <span class="kpi-value">${Number(data.stats.total_users)}</span>
-                <i class="fa-solid fa-users kpi-icon"></i>
-            </div>
-            <div class="kpi-card" style="border-color: #f97316;">
-                <span class="kpi-title">Bağışçılar / İhtiyaç Sahipleri</span>
-                <span class="kpi-value" style="font-size: 2rem;">${Number(data.stats.total_donors)} / ${Number(data.stats.total_disabled)}</span>
-                <i class="fa-solid fa-hand-holding-heart kpi-icon"></i>
-            </div>
-            <div class="kpi-card" style="border-color: #10b981;">
-                <span class="kpi-title">Gerçekleşen İyilik (Eşleşen)</span>
-                <span class="kpi-value">${Number(data.stats.matched_listings)}</span>
-                <i class="fa-solid fa-check-double kpi-icon"></i>
-            </div>
-            <div class="kpi-card" style="border-color: #8b5cf6;">
-                <span class="kpi-title">Bekleyen İlanlar</span>
-                <span class="kpi-value">${Number(data.stats.open_listings)}</span>
-                <i class="fa-solid fa-hourglass-half kpi-icon"></i>
-            </div>
-        `;
+        const stats = [
+            ['Kullanıcı', data.stats.total_users],
+            ['Bağışçı', data.stats.total_donors],
+            ['İhtiyaç sahibi', data.stats.total_disabled],
+            ['Açık ilan', data.stats.open_listings],
+            ['Eşleşen veya teslim edilen', Number(data.stats.matched_listings) + Number(data.stats.closed_listings)]
+        ];
+        document.getElementById('kpi-container').innerHTML = stats
+            .map(([label, value]) => `<div class="stat"><dt>${label}</dt><dd>${Number(value)}</dd></div>`)
+            .join('');
 
         const usersTbody = document.getElementById('users-tbody');
         if (data.users && data.users.length > 0) {
             usersTbody.innerHTML = data.users.map(u => `
                 <tr>
-                    <td>#${esc(u.id)}</td>
-                    <td style="font-weight: 600;">${esc(u.name)}</td>
+                    <td>${esc(u.id)}</td>
+                    <td><strong>${esc(u.name)}</strong></td>
                     <td>${esc(u.email)}</td>
-                    <td><span class="badge badge-${esc(u.role === 'admin' ? 'admin' : u.role)}">${esc(u.role === 'disabled' ? 'İHTİYAÇ SAHİBİ' : (u.role === 'donor' ? 'BAĞIŞÇI' : 'YÖNETİCİ'))}</span></td>
-                    <td>
-                        <span class="badge ${u.is_verified ? 'badge-success' : 'badge-warning'}">
-                            ${u.is_verified ? 'Onaylı' : 'Pasif'}
-                        </span>
-                    </td>
-                    <td>
+                    <td>${esc({ admin: 'Yönetici', donor: 'Bağışçı', disabled: 'İhtiyaç sahibi' }[u.role] || u.role)}</td>
+                    <td>${u.role === 'disabled' ? (u.is_verified ? statusTag('verified', 'Raporu onaylı') : statusTag('', 'Rapor onayı yok')) : '-'}</td>
+                    <td><div class="row-actions">
                         ${u.role === 'disabled' && !u.is_verified ?
-                            `<button class="action-btn btn-verify" onclick="verifyUser(${Number(u.id)})" title="Manuel Doğrulama Kaydına Göre Onayla">
-                                <i class="fa-solid fa-check"></i>
-                            </button>`
-                        : ''}
+                            `<button type="button" class="btn btn--sm" onclick="verifyUser(${Number(u.id)})">Onayla</button>` : ''}
                         ${u.role !== 'admin' ?
-                            `<button class="action-btn btn-delete" onclick="deleteUser(${Number(u.id)})" title="Kullanıcıyı Sil">
-                                <i class="fa-solid fa-trash-can"></i>
-                            </button>`
-                        : '<span style="color:#cbd5e1; font-size:0.8rem;">Silinemez</span>'}
-                    </td>
+                            `<button type="button" class="btn btn--sm btn--danger" onclick="deleteUser(${Number(u.id)})">Sil</button>` : ''}
+                    </div></td>
                 </tr>
             `).join('');
         } else {
-            usersTbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding: 2rem;">Sistemde henüz kayıtlı kullanıcı bulunmuyor.</td></tr>';
+            usersTbody.innerHTML = '<tr><td colspan="6" class="none">Henüz kullanıcı yok.</td></tr>';
         }
+
+        renderCargoQueue(data.listings || []);
 
         const listingsTbody = document.getElementById('listings-tbody');
         if (data.listings && data.listings.length > 0) {
             listingsTbody.innerHTML = data.listings.map(l => `
                 <tr>
-                    <td>#${esc(l.id)}</td>
-                    <td style="font-weight: 600;">${esc(l.title)}</td>
+                    <td>${esc(l.id)}</td>
+                    <td><strong>${esc(l.title)}</strong></td>
                     <td>${esc(l.creator_name)}</td>
-                    <td>${l.listing_type === 'donation' ? 'Bağış' : 'İhtiyaç'}</td>
-                    <td><span class="badge">${esc(APPROVAL_STATUS_LABELS[l.approval_status] || l.approval_status)}</span></td>
-                    <td>
-                        <span class="badge ${l.status === 'open' ? 'badge-success' : 'badge-disabled'}">
-                            ${l.status === 'open' ? 'Açık' : 'Eşleşti'}
-                        </span>
-                    </td>
-                    <td style="font-weight:600;">${esc(l.matched_donor_name || '-')}</td>
-                    <td>
+                    <td>${l.listing_type === 'donation' ? '<span class="tag tag--donation">Bağış</span>' : '<span class="tag tag--need">İhtiyaç</span>'}</td>
+                    <td>${l.listing_type === 'need' ? statusTag(l.approval_status, APPROVAL_STATUS_LABELS[l.approval_status] || l.approval_status) : '-'}</td>
+                    <td>${l.status === 'open' ? 'Açık' : (l.status === 'closed' ? 'Teslim edildi' : 'Eşleşti')}</td>
+                    <td>${esc(l.matched_donor_name || '-')}</td>
+                    <td><div class="row-actions">
                         ${l.listing_type === 'need' && l.approval_status !== 'approved' ?
-                            `<button class="action-btn btn-verify" onclick="approveListing(${Number(l.id)})" title="Doğrulanmış Rapor Kaydına İstinaden Onayla">
-                                <i class="fa-solid fa-check"></i>
-                            </button>`
-                        : ''}
+                            `<button type="button" class="btn btn--sm" onclick="approveListing(${Number(l.id)})">Onayla</button>` : ''}
                         ${l.status === 'matched' ?
-                            `<button class="action-btn btn-reset" onclick="resetMatch(${Number(l.id)})" title="Eşleşmeyi Boz">
-                                <i class="fa-solid fa-link-slash"></i>
-                            </button>`
-                        : ''}
-                        <button class="action-btn btn-delete" onclick="deleteAdminListing(${Number(l.id)})" title="İlanı Sistemden Kalıcı Olarak Sil">
-                            <i class="fa-solid fa-trash-can"></i>
-                        </button>
-                    </td>
+                            `<button type="button" class="btn btn--sm" onclick="resetMatch(${Number(l.id)})">Eşleşmeyi boz</button>` : ''}
+                        <button type="button" class="btn btn--sm btn--danger" onclick="deleteAdminListing(${Number(l.id)})">Sil</button>
+                    </div></td>
                 </tr>
             `).join('');
         } else {
-            listingsTbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#94a3b8; padding: 2rem;">Sistemde henüz açılmış ilan bulunmuyor.</td></tr>';
+            listingsTbody.innerHTML = '<tr><td colspan="8" class="none">Henüz ilan yok.</td></tr>';
         }
     } catch (err) {
         console.error('Admin veri çekme hatası:', err);
@@ -563,7 +641,9 @@ async function deleteAdminListing(id) {
 }
 
 function csvCell(value) {
-    const str = String(value ?? '').replace(/"/g, '""');
+    let str = String(value ?? '').replace(/"/g, '""');
+    // Excel'in kullanıcı girdisini formül olarak çalıştırmasını önle
+    if (/^[=+\-@\t\r]/.test(str)) str = `'${str}`;
     return `"${str}"`;
 }
 
@@ -610,6 +690,7 @@ function exportDataToCSV() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    loadDocumentApplicationQueue();
     loadReportQueue();
     loadAdminData();
     loadAuditLogs();

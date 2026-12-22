@@ -1,482 +1,386 @@
 {% extends 'base.html' %}
 
-{% block title %}İlanlar - Umut Bağı Platformu{% endblock %}
+{% block title %}İlanlar - Umut Bağı{% endblock %}
+
+{% macro categories() %}
+<option value="Medikal">Medikal</option>
+<option value="Erişilebilirlik">Erişilebilirlik</option>
+<option value="Eğitim">Eğitim</option>
+<option value="Teknoloji">Teknoloji</option>
+<option value="Diğer">Diğer</option>
+{% endmacro %}
+
+{% macro delivery_choice(name) %}
+<fieldset>
+    <legend>Eşyayı nasıl teslim almak istersiniz?</legend>
+    <div class="choices">
+        <label class="choice">
+            <input type="radio" name="{{ name }}" value="cargo" checked>
+            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır.</small></span>
+        </label>
+        <label class="choice">
+            <input type="radio" name="{{ name }}" value="hand">
+            <span><strong>Elden</strong> <small>Tam adınız, telefonunuz ve adresiniz bağışçıya gösterilir.</small></span>
+        </label>
+    </div>
+</fieldset>
+{% endmacro %}
 
 {% block content %}
-<div class="listings-container">
-    <!-- KVKK Uyumlu Sağlık Kurulu Raporu Yükleme Alanı (JS ile kontrol edilecek) -->
-    <div id="verification-banner" style="display: none; background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid var(--warning); padding: 1.5rem 2rem; border-radius: var(--radius-md); margin-bottom: 2.5rem; flex-direction: column; gap: 1rem; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);">
-        <div style="display: flex; align-items: flex-start; gap: 1rem;">
-            <i class="fa-solid fa-shield-halved fa-2xl" style="color: var(--warning); margin-top: 0.25rem;"></i>
-            <div>
-                <h3 style="font-size: 1.2rem; margin-bottom: 0.35rem; color: #0f172a;">Sağlık Kurulu Raporu Doğrulama Başvurusu</h3>
-                <p style="color: #475569; font-size: 0.92rem; line-height: 1.5;">
-                    İhtiyaç ilanlarınızın yayınlanabilmesi ve bağış taleplerinizin onaylanabilmesi için Engelli Sağlık Kurulu Raporunuzu yalnızca <strong>PDF</strong> formatında (en fazla 5 MB) yükleyebilirsiniz.
-                    <strong>Bu işlem otomatik değildir; yüklediğiniz belge yapay zekâya veya e-Devlet/e-Rapor sistemlerine otomatik gönderilmez, yetkili yönetici tarafından manuel olarak incelenir.</strong>
-                </p>
-            </div>
+<div class="wrap page">
+    <div class="page-head">
+        <div>
+            <h1>İlanlar</h1>
+            <p id="listings-intro">İlanlara göz atabilirsiniz. Karşılık vermek için giriş yapın.</p>
         </div>
-
-        <div id="kvkk-consent-box" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 0.75rem; padding: 1rem; font-size: 0.85rem; color: #334155; line-height: 1.5;">
-            <strong style="display: block; margin-bottom: 0.25rem; color: #0f172a;">KVKK Açık Rıza Bilgilendirmesi</strong>
-            <span id="kvkk-consent-text">Açık rıza metni yükleniyor...</span>
+        <div class="page-actions">
+            <button type="button" id="btn-voice-assistant" style="display: none;" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i> <span id="btn-voice-assistant-label">Sesle ilan aç</span></button>
+            <button type="button" id="btn-new-listing" style="display: none;" class="btn btn--donate">Bağış ilanı aç</button>
+            <button type="button" id="btn-new-need" style="display: none;" class="btn btn--need">İhtiyaç ilanı aç</button>
         </div>
+    </div>
 
-        <form id="form-verify-report" style="display: flex; flex-direction: column; gap: 0.9rem;">
-            <div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;">
-                <label for="report-listing-select" style="font-size: 0.85rem; font-weight: 600; color: #334155;">İlişkili İhtiyaç İlanı (İsteğe Bağlı):</label>
-                <select id="report-listing-select" style="padding: 0.45rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 0.5rem; font-size: 0.88rem; color: #1e293b; background: #fff;">
-                    <option value="">Genel Üyelik Doğrulaması</option>
-                </select>
-            </div>
+    <!-- Kimlik ve rapor başvurusu: yalnızca ihtiyaç sahiplerine görünür (main.js) -->
+    <details class="verify" id="verification-banner" style="display: none;">
+        <summary>
+            <h2>Rapor onayı</h2>
+            <span class="tag tag--wait" id="verification-state">Onay gerekiyor</span>
+            <span class="muted" id="verification-hint">Bağış talep edebilmek için raporunuzu onaylatın.</span>
+        </summary>
+        <div class="verify-body">
+            <p>Raporunuzu yetkili vakıf yöneticisi kontrol eder. <strong>Kimlik görüntüsü istemiyoruz.</strong> Verdiğiniz bilgiler karar verilince silinir.</p>
 
-            <label style="display: flex; align-items: flex-start; gap: 0.6rem; font-size: 0.88rem; color: #1e293b; cursor: pointer;">
-                <input type="checkbox" id="report-consent-checkbox" required style="margin-top: 0.25rem;">
-                <span>Yukarıdaki KVKK açık rıza metnini okudum, özel nitelikli kişisel veri niteliğindeki raporumun şifrelenerek yalnızca yönetici incelemesi amacıyla saklanmasını onaylıyorum.</span>
-            </label>
+            <form id="form-document-verification" class="form">
+                <fieldset>
+                    <legend>Raporunuzda e-Devlet barkodu var mı?</legend>
+                    <div class="choices">
+                        <label class="choice">
+                            <input type="radio" name="report-channel" value="barcode" checked>
+                            <span><strong>Evet, barkodu var</strong> <small>Barkod numarasını yazmanız yeterli, dosya yüklemezsiniz.</small></span>
+                        </label>
+                        <label class="choice">
+                            <input type="radio" name="report-channel" value="upload">
+                            <span><strong>Hayır, eski bir rapor</strong> <small>Raporun fotoğrafını veya PDF'ini yüklersiniz.</small></span>
+                        </label>
+                    </div>
+                </fieldset>
 
-            <div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;">
-                <div style="position: relative; overflow: hidden; display: inline-block;">
-                    <button type="button" class="btn btn-outline btn-sm"><i class="fa-solid fa-file-pdf"></i> Rapor PDF Seç (Max 5 MB)</button>
-                    <input type="file" id="report-file" accept=".pdf,application/pdf" required style="font-size: 100px; position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer;">
+                <div id="report-barcode-fields" class="field-row">
+                    <div class="field">
+                        <label for="report-barcode">Barkod numarası</label>
+                        <input type="text" id="report-barcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="48" required aria-describedby="report-barcode-hint">
+                        <span id="report-barcode-hint" class="hint">Raporun üzerinde, karekodun yanında yazar. Raporu e-Devlet'ten barkodlu olarak indirebilirsiniz.</span>
+                    </div>
+                    <div class="field">
+                        <label for="report-tc">T.C. kimlik numarası</label>
+                        <input type="text" id="report-tc" inputmode="numeric" autocomplete="off" maxlength="11" pattern="[0-9]{11}" required aria-describedby="report-tc-hint">
+                        <span id="report-tc-hint" class="hint">e-Devlet barkodu bu numarayla birlikte soruyor. Şifreli saklanır.</span>
+                    </div>
                 </div>
-                <span id="selected-file-name" style="color: #475569; font-size: 0.9rem;">Dosya seçilmedi</span>
-                <button type="submit" class="btn btn-secondary btn-sm"><i class="fa-solid fa-lock"></i> Şifreli Olarak İncelemeye Gönder</button>
+
+                <div id="report-upload-fields" style="display: none;">
+                    <div class="upload">
+                        <label for="doc-disability-report">Engelli sağlık kurulu raporu</label>
+                        <input type="file" id="doc-disability-report" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" aria-describedby="doc-disability-report-status doc-limits-hint">
+                        <span id="doc-disability-report-status" class="hint" aria-live="polite"></span>
+                        <span id="doc-limits-hint" class="hint">JPEG, JPG, PNG (en fazla 10 MB) veya PDF (en fazla 20 MB, 10 sayfa).</span>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="report-listing-select">Bu başvuru bir ilanınızla mı ilgili? <span class="optional">(isteğe bağlı)</span></label>
+                    <select id="report-listing-select"><option value="">Hayır, üyeliğim için</option></select>
+                </div>
+
+                <label class="check">
+                    <input type="checkbox" id="report-notice-checkbox" required>
+                    <span><a href="{{ url_for('pages.privacy_notice_view') }}" target="_blank" rel="noopener">Aydınlatma metnini</a> okudum.</span>
+                </label>
+                <fieldset class="consent-box">
+                    <legend>Açık rıza</legend>
+                    <label class="check">
+                        <input type="checkbox" id="report-consent-checkbox" required>
+                        <span>{{ report_consent_text }}</span>
+                    </label>
+                </fieldset>
+                <div><button type="submit" id="btn-submit-documents" class="btn btn--donate">Başvuruyu gönder</button></div>
+            </form>
+
+            <div id="doc-processing-panel" style="display: none;" aria-live="polite">
+                <h3>Raporunuz kontrol ediliyor</h3>
+                <ol id="doc-processing-steps" class="steps">
+                    {% for step in ["Dosya yükleniyor", "Görsel kalitesi kontrol ediliyor", "Belge türü belirleniyor", "Bilgiler okunuyor", "Hesabınızla karşılaştırılıyor", "Sonuç hazırlanıyor"] %}
+                    <li data-step="{{ loop.index }}" class="doc-step-item"><i class="fa-regular fa-circle" aria-hidden="true"></i><span>{{ step }}</span></li>
+                    {% endfor %}
+                </ol>
+                <div id="doc-result-banner" class="note" style="display: none;"></div>
             </div>
-        </form>
 
-        <div id="my-reports-status" style="display: none; border-top: 1px solid #e2e8f0; padding-top: 0.9rem;">
-            <h4 style="font-size: 0.95rem; font-weight: 700; color: #0f172a; margin-bottom: 0.5rem;">Rapor Başvuru Durumlarım</h4>
-            <div id="my-reports-list" style="display: flex; flex-direction: column; gap: 0.5rem;"></div>
+            <div id="my-doc-applications-status" style="display: none;">
+                <h3>Başvurularım</h3>
+                <div id="my-doc-applications-list" class="records"></div>
+            </div>
+            <div id="my-reports-status" style="display: none;">
+                <h3>Önceki rapor başvurularım</h3>
+                <div id="my-reports-list" class="records"></div>
+            </div>
         </div>
-    </div>
+    </details>
 
-    <!-- İlanlar Başlık ve İlan Ekleme Butonu (Tailwind Header) -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between bg-white p-6 rounded-2xl shadow-sm border border-gray-100 mb-8 gap-4">
-        <div class="flex-1">
-            <h1 class="text-4xl md:text-5xl font-extrabold text-gray-900 tracking-tight leading-tight">
-                Aktif <span class="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-teal-500">Bağış İlanları</span>
-            </h1>
-            <p class="mt-4 text-lg text-gray-600 max-w-2xl leading-relaxed">
-                Bağışçıların platforma eklediği eşyaları inceleyin. İhtiyacınız olan ürünleri e-Devlet onaylı hesabınızla güvenle talep edebilirsiniz.
-            </p>
+    <div class="filters">
+        <div class="segments" id="main-filter-buttons" role="group" aria-label="İlan türü">
+            <button type="button" class="segment main-filter-btn" data-filter="all" aria-pressed="true" onclick="setMainFilter('all')">Tümü</button>
+            <button type="button" class="segment main-filter-btn" data-filter="other-needs" aria-pressed="false" onclick="setMainFilter('other-needs')">İhtiyaçlar</button>
+            <button type="button" class="segment main-filter-btn" data-filter="donations" aria-pressed="false" onclick="setMainFilter('donations')">Bağışlar</button>
+            <button type="button" class="segment main-filter-btn" data-filter="my-listings" aria-pressed="false" onclick="setMainFilter('my-listings')" style="display: none;">Benim</button>
         </div>
-        <div class="w-full md:w-auto flex flex-col sm:flex-row gap-3">
-            <button id="btn-voice-assistant" style="display: none;" class="w-full sm:w-auto bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-bold py-3 px-6 rounded-2xl shadow-lg shadow-indigo-600/30 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 flex items-center justify-center gap-2 focus:outline-none focus:ring-4 focus:ring-indigo-500/50" aria-label="Sesli Komutla İlan veya Talep Oluştur">
-                <i class="fa-solid fa-microphone text-xl"></i>
-                <span id="btn-voice-assistant-label">Sesli Asistan</span>
-            </button>
-            <button id="btn-new-listing" style="display: none;" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-2xl shadow-lg shadow-blue-600/30 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 flex items-center justify-center gap-2">
-                <i class="fa-solid fa-camera text-xl"></i>
-                <span>Eşya Bağışla</span>
-            </button>
-            <button id="btn-new-need" style="display: none;" class="w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-6 rounded-2xl shadow-lg shadow-orange-500/30 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 flex items-center justify-center gap-2">
-                <i class="fa-solid fa-hand-holding-heart text-xl"></i>
-                <span>İhtiyacım Var</span>
-            </button>
-        </div>
+        <input type="search" class="search" id="search-input" aria-label="İlanlarda ara" placeholder="Ne arıyorsunuz?" oninput="applyFilters()">
+        <select id="filter-category" aria-label="Kategori" onchange="applyFilters()"><option value="">Tüm kategoriler</option>{{ categories() }}</select>
+        <select id="filter-city" aria-label="İl" onchange="applyFilters()"><option value="">Tüm iller</option></select>
     </div>
-
-    <!-- Ana Filtre Butonları (WCAG Uyumlu, Erişilebilir) -->
-    <div class="flex flex-col md:flex-row gap-4 mb-6 w-full" id="main-filter-buttons">
-        <!-- İlanlarım -->
-        <button onclick="setMainFilter('my-listings')" class="main-filter-btn group flex-1 flex flex-col items-center justify-center p-6 bg-white border-2 border-gray-200 rounded-2xl shadow-sm hover:border-blue-500 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-blue-500/50 active:scale-[0.98] transition-all duration-200" aria-label="İlanlarım, kendi açtığınız veya talep ettiğiniz ilanları listeler" data-filter="my-listings">
-            <svg class="w-12 h-12 mb-3 text-blue-600 group-hover:text-blue-700 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-            </svg>
-            <span class="text-xl font-bold text-gray-800 group-hover:text-blue-600 transition-colors">İlanlarım</span>
-        </button>
-        
-        <!-- Diğer İlanlar -->
-        <button onclick="setMainFilter('other-needs')" class="main-filter-btn group flex-1 flex flex-col items-center justify-center p-6 bg-white border-2 border-gray-200 rounded-2xl shadow-sm hover:border-orange-500 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-orange-500/50 active:scale-[0.98] transition-all duration-200" aria-label="Diğer İlanlar, platformdaki diğer engelli bireylerin açtığı ihtiyaç ilanlarını listeler" data-filter="other-needs">
-            <svg class="w-12 h-12 mb-3 text-orange-500 group-hover:text-orange-600 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
-            </svg>
-            <span id="other-needs-text" class="text-xl font-bold text-gray-800 group-hover:text-orange-500 transition-colors">Diğer İlanlar</span>
-        </button>
-        
-        <!-- Paylaşım Merkezi -->
-        <button onclick="setMainFilter('donations')" class="main-filter-btn group flex-1 flex flex-col items-center justify-center p-6 bg-white border-2 border-gray-200 rounded-2xl shadow-sm hover:border-teal-500 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-teal-500/50 active:scale-[0.98] transition-all duration-200" aria-label="Paylaşım Merkezi, bağışçıların eklediği eşya bağış ilanlarını listeler" data-filter="donations">
-            <svg class="w-12 h-12 mb-3 text-teal-500 group-hover:text-teal-600 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-            </svg>
-            <span class="text-xl font-bold text-gray-800 group-hover:text-teal-500 transition-colors">Paylaşım Merkezi</span>
-        </button>
-    </div>
-
-    <!-- Arama Çubuğu -->
-    <div style="display: flex; justify-content: flex-end; margin-bottom: 2.5rem;">
-        <div class="listings-search-bar" style="width: 100%; max-width: 400px; background-color: white; border: 1px solid #e5e7eb; border-radius: 1rem; padding: 0.5rem 1rem; display: flex; align-items: center; box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);">
-            <i class="fa-solid fa-magnifying-glass" style="color: #9ca3af; margin-right: 0.75rem;"></i>
-            <input type="text" id="search-input" placeholder="İlanlarda ara..." oninput="filterBySearch()" style="width: 100%; border: none; outline: none; background: transparent; color: #374151;">
-        </div>
-    </div>
-
-    <!-- İlan Grid Yapısı -->
-    <div class="listings-grid" id="listings-grid">
-        <!-- JS ile dinamik olarak doldurulacaktır -->
-    </div>
+    <p class="listings-count" id="listings-count" aria-live="polite"></p>
+    <div id="listings-grid"></div>
 </div>
 
-<!-- Yeni İlan Oluşturma Modalı (Tailwind CSS) -->
-<div class="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm transition-all" id="new-listing-modal" style="display: none; opacity: 0; pointer-events: none;">
-    <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden flex flex-col transform transition-all m-4 scale-95 opacity-0" id="new-listing-modal-content">
-        <!-- Header -->
-        <div class="flex items-center justify-between px-8 py-6 border-b border-gray-100">
-            <h2 class="text-2xl font-bold text-gray-800">Yeni İlan Ekle</h2>
-            <div class="flex items-center gap-2">
-                <button type="button" id="btn-listing-voice-switch" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors">
-                    <i class="fa-solid fa-microphone"></i> Sesle Doldur
-                </button>
-                <button type="button" id="btn-close-modal" class="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-                    <i class="fa-solid fa-xmark text-xl"></i>
-                </button>
-            </div>
+<!-- Bağış ilanı -->
+<div class="modal" id="new-listing-modal" role="dialog" aria-modal="true" aria-labelledby="new-listing-modal-title" style="display: none; opacity: 0; pointer-events: none;">
+    <div class="modal-panel scale-95 opacity-0" id="new-listing-modal-content">
+        <div class="modal-head">
+            <h2 id="new-listing-modal-title">Bağış ilanı aç</h2>
+            <button type="button" id="btn-listing-voice-switch" class="btn btn--sm"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle doldur</button>
+            <button type="button" id="btn-close-modal" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-
-        <!-- Form -->
-        <form id="form-new-listing" class="p-8 flex flex-col gap-6 overflow-y-auto max-h-[80vh]">
-            
-            <!-- 1) Resim Yükleme Alanı -->
-            <div class="flex flex-col gap-2">
-                <label class="text-sm font-semibold text-gray-700">Fotoğraf Yükle</label>
-                
-                <!-- Dosya Yükleme Kutusu -->
-                <div id="image-upload-box" class="relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-3xl transition-colors cursor-pointer border-gray-300 hover:bg-gray-50 bg-white" onclick="document.getElementById('listing-image').click()">
-                    <div class="flex flex-col items-center justify-center pt-5 pb-6 pointer-events-none">
-                        <i class="fa-solid fa-cloud-arrow-up text-4xl mb-3 text-gray-400"></i>
-                        <p class="mb-2 text-sm text-gray-500 font-medium">Yüklemek için tıklayın veya sürükleyin</p>
-                        <p class="text-xs text-gray-400">PNG, JPG, WEBP (Max. 5MB)</p>
+        <form id="form-new-listing" class="modal-body form">
+            <div class="field">
+                <label for="listing-title">Ne bağışlıyorsunuz?</label>
+                <input type="text" id="listing-title" placeholder="Örn: Katlanır tekerlekli sandalye" required>
+            </div>
+            <div class="field">
+                <label for="listing-image">Fotoğraf <span class="optional">(isteğe bağlı)</span></label>
+                <div id="image-upload-box" class="dropzone">
+                    <div>
+                        <strong>Fotoğraf seçin veya buraya sürükleyin</strong>
+                        <p class="hint">PNG, JPG veya WEBP, en fazla 5 MB</p>
                     </div>
-                    <input type="file" id="listing-image" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-50" accept="image/*" capture="environment">
+                    <input type="file" id="listing-image" accept="image/png,image/jpeg,image/webp" capture="environment">
                 </div>
-
-                <!-- Resim Önizleme Kutusu (Başlangıçta Gizli) -->
-                <div id="image-preview-box" class="relative w-full h-48 rounded-3xl overflow-hidden border border-gray-200 group hidden">
-                    <img id="image-preview-img" src="" alt="Önizleme" class="w-full h-full object-cover">
-                    <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                        <button type="button" id="btn-remove-image" class="bg-white/90 text-red-600 hover:text-red-700 px-4 py-2 rounded-xl font-semibold shadow-sm flex items-center gap-2 transform hover:scale-105 transition-all">
-                            <i class="fa-solid fa-trash-can"></i> Resmi Kaldır
-                        </button>
-                    </div>
+                <div id="image-preview-box" class="preview hidden">
+                    <img id="image-preview-img" alt="Seçtiğiniz fotoğraf">
+                    <button type="button" id="btn-remove-image" class="btn btn--sm btn--danger">Fotoğrafı kaldır</button>
                 </div>
             </div>
-
-            <!-- 2) Ürün Adı -->
-            <div class="flex flex-col gap-2">
-                <label for="listing-title" class="text-sm font-semibold text-gray-700">İlan Başlığı</label>
-                <input type="text" id="listing-title" placeholder="Örn: Temiz İkinci El Tekerlekli Sandalye" class="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-gray-800" required>
+            <div class="field">
+                <label for="listing-description">Durumu nasıl?</label>
+                <textarea id="listing-description" rows="4" placeholder="Örn: Bir yıl kullanıldı, frenleri yeni değişti." required></textarea>
             </div>
-
-            <!-- 3) Kategori -->
-            <div class="flex flex-col gap-2">
-                <label for="listing-category" class="text-sm font-semibold text-gray-700">Kategori</label>
-                <div class="relative">
-                    <select id="listing-category" class="w-full px-5 py-3.5 appearance-none bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-gray-800" required>
-                        <option value="" disabled selected>Kategori Seçiniz</option>
-                        <option value="Medikal">Medikal</option>
-                        <option value="Erişilebilirlik">Erişilebilirlik</option>
-                        <option value="Eğitim">Eğitim</option>
-                        <option value="Teknoloji">Teknoloji</option>
-                        <option value="Diğer">Diğer</option>
-                    </select>
-                    <div class="absolute inset-y-0 right-0 flex items-center px-5 pointer-events-none text-gray-400">
-                        <i class="fa-solid fa-chevron-down"></i>
-                    </div>
+            <div class="field">
+                <label for="listing-category">Kategori</label>
+                <select id="listing-category" required><option value="" disabled selected>Seçin</option>{{ categories() }}</select>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="listing-city">İl <span class="optional">(isteğe bağlı)</span></label>
+                    <input type="text" id="listing-city">
+                </div>
+                <div class="field">
+                    <label for="listing-district">İlçe <span class="optional">(isteğe bağlı)</span></label>
+                    <input type="text" id="listing-district">
                 </div>
             </div>
-
-            <!-- Konum (İsteğe Bağlı) -->
-            <div class="flex flex-col sm:flex-row gap-4">
-                <div class="flex-1 flex flex-col gap-2">
-                    <label for="listing-city" class="text-sm font-semibold text-gray-700">Şehir (İsteğe Bağlı)</label>
-                    <input type="text" id="listing-city" placeholder="Örn: Ankara" class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-gray-800">
-                </div>
-                <div class="flex-1 flex flex-col gap-2">
-                    <label for="listing-district" class="text-sm font-semibold text-gray-700">İlçe (İsteğe Bağlı)</label>
-                    <input type="text" id="listing-district" placeholder="Örn: Çankaya" class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-gray-800">
-                </div>
-            </div>
-
-            <!-- 4) Ürün Detayları -->
-            <div class="flex flex-col gap-2">
-                <label for="listing-description" class="text-sm font-semibold text-gray-700">Detaylı Açıklama</label>
-                <textarea id="listing-description" rows="4" placeholder="Ürünün durumu veya ihtiyacın detayı hakkında bilgi verin..." class="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all resize-none text-gray-800" required></textarea>
-            </div>
-
-            <!-- Footer Butonları -->
-            <div class="flex items-center gap-4 mt-4 pt-6 border-t border-gray-100">
-                <button type="button" id="btn-cancel-modal" class="flex-1 py-3.5 px-6 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-2xl transition-colors active:scale-95">
-                    İptal
-                </button>
-                <button type="submit" class="flex-[2] py-3.5 px-6 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition-colors shadow-lg shadow-blue-600/30 active:scale-95 flex justify-center items-center gap-2">
-                    <i class="fa-solid fa-image"></i>
-                    İlanı Yayınla
-                </button>
+            <div class="modal-actions">
+                <button type="button" id="btn-cancel-modal" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">İlanı yayınla</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Yeni İhtiyaç Bildirme Modalı (Tailwind CSS) -->
-<div class="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm transition-all" id="new-need-modal" style="display: none; opacity: 0; pointer-events: none;">
-    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col transform transition-all m-4 scale-95 opacity-0" id="new-need-modal-content">
-        <!-- Header -->
-        <div class="flex items-center justify-between px-8 py-6 border-b border-gray-100">
-            <h2 class="text-2xl font-bold text-gray-800">İhtiyacımı Bildir</h2>
-            <div class="flex items-center gap-2">
-                <button type="button" id="btn-need-voice-switch" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors">
-                    <i class="fa-solid fa-microphone"></i> Sesle Doldur
-                </button>
-                <button type="button" id="btn-close-need-modal" class="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-                    <i class="fa-solid fa-xmark text-xl"></i>
-                </button>
-            </div>
+<!-- İhtiyaç ilanı -->
+<div class="modal" id="new-need-modal" role="dialog" aria-modal="true" aria-labelledby="new-need-modal-title" style="display: none; opacity: 0; pointer-events: none;">
+    <div class="modal-panel scale-95 opacity-0" id="new-need-modal-content">
+        <div class="modal-head">
+            <h2 id="new-need-modal-title">İhtiyaç ilanı aç</h2>
+            <button type="button" id="btn-need-voice-switch" class="btn btn--sm"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle doldur</button>
+            <button type="button" id="btn-close-need-modal" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-
-        <!-- Form -->
-        <form id="form-new-need" class="p-8 flex flex-col gap-6 overflow-y-auto max-h-[80vh]">
-            
-            <div class="bg-orange-50 border border-orange-100 p-4 rounded-2xl text-orange-800 text-sm flex items-start gap-3">
-                <i class="fa-solid fa-circle-info text-orange-500 mt-0.5"></i>
-                <p>Oluşturacağınız bu talep, diğer engelli bireylerin ve bağışçıların görebileceği şekilde yayınlanacaktır. Adınız ve soyadınız sistemden otomatik olarak alınacaktır.</p>
+        <form id="form-new-need" class="modal-body form">
+            <div class="field">
+                <label for="need-title">Neye ihtiyacınız var?</label>
+                <input type="text" id="need-title" placeholder="Örn: Katlanır tekerlekli sandalye">
             </div>
-
-            <!-- Adres: Şehir / İlçe -->
-            <div class="flex flex-col sm:flex-row gap-4">
-                <div class="flex-1 flex flex-col gap-2">
-                    <label for="need-city" class="text-sm font-semibold text-gray-700">Şehir</label>
-                    <input type="text" id="need-city" placeholder="Örn: İstanbul" class="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all text-gray-800" required>
+            <div class="field">
+                <label for="need-description">Biraz anlatın</label>
+                <textarea id="need-description" rows="3" placeholder="Örn: Üniversitede ders notlarımı dinleyebilmek için ekran okuyucuya ihtiyacım var." required></textarea>
+            </div>
+            <div class="field">
+                <label for="need-category">Kategori</label>
+                <select id="need-category">{{ categories() }}</select>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="need-city">İl</label>
+                    <input type="text" id="need-city" required>
                 </div>
-                <div class="flex-1 flex flex-col gap-2">
-                    <label for="need-district" class="text-sm font-semibold text-gray-700">İlçe</label>
-                    <input type="text" id="need-district" placeholder="Örn: Kadıköy" class="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all text-gray-800" required>
-                </div>
-            </div>
-
-            <!-- Telefon Numarası -->
-            <div class="flex flex-col gap-2">
-                <label for="need-phone" class="text-sm font-semibold text-gray-700">Telefon Numarası</label>
-                <input type="tel" id="need-phone" placeholder="Örn: 05xx xxx xx xx" class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all text-gray-800" required>
-            </div>
-
-            <!-- Tam Adres -->
-            <div class="flex flex-col gap-2">
-                <label for="need-address" class="text-sm font-semibold text-gray-700">Tam Teslimat Adresi</label>
-                <textarea id="need-address" rows="2" placeholder="Mahalle, Sokak, No, Daire..." class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all resize-none text-gray-800" required></textarea>
-            </div>
-
-
-
-            <!-- İhtiyaç Başlığı ve Kategori -->
-            <div class="flex flex-col sm:flex-row gap-4">
-                <div class="flex-[2] flex flex-col gap-2">
-                    <label for="need-title" class="text-sm font-semibold text-gray-700">Talep Başlığı</label>
-                    <input type="text" id="need-title" placeholder="Örn: Katlanabilir Manuel Tekerlekli Sandalye İhtiyacı" class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all text-gray-800">
-                </div>
-                <div class="flex-1 flex flex-col gap-2">
-                    <label for="need-category" class="text-sm font-semibold text-gray-700">Kategori</label>
-                    <select id="need-category" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all text-gray-800">
-                        <option value="Medikal">Medikal</option>
-                        <option value="Erişilebilirlik">Erişilebilirlik</option>
-                        <option value="Eğitim">Eğitim</option>
-                        <option value="Teknoloji">Teknoloji</option>
-                        <option value="Diğer">Diğer</option>
-                    </select>
+                <div class="field">
+                    <label for="need-district">İlçe</label>
+                    <input type="text" id="need-district" required>
                 </div>
             </div>
-
-            <!-- İhtiyaç Detayı -->
-            <div class="flex flex-col gap-2">
-                <label for="need-description" class="text-sm font-semibold text-gray-700">İhtiyacınızı Anlatın</label>
-                <textarea id="need-description" rows="3" placeholder="Örn: Üniversite eğitimim için sesli ekran okuyucu program lisansına veya ses kayıt cihazına ihtiyacım var..." class="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all resize-none text-gray-800" required></textarea>
+            <div class="field">
+                <label for="need-phone">Telefon</label>
+                <input type="tel" id="need-phone" placeholder="05xx xxx xx xx" autocomplete="tel" required>
             </div>
-
-            <!-- Footer Butonları -->
-            <div class="flex items-center gap-4 mt-2 pt-6 border-t border-gray-100">
-                <button type="button" id="btn-cancel-need-modal" class="flex-1 py-3.5 px-6 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-2xl transition-colors active:scale-95">
-                    İptal
-                </button>
-                <button type="submit" class="flex-[2] py-3.5 px-6 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-2xl transition-colors shadow-lg shadow-orange-500/30 active:scale-95 flex justify-center items-center gap-2">
-                    <i class="fa-solid fa-paper-plane"></i>
-                    Talep Yayınla
-                </button>
+            <div class="field">
+                <label for="need-address">Teslimat adresi</label>
+                <textarea id="need-address" rows="2" placeholder="Mahalle, sokak, numara, daire" required></textarea>
+            </div>
+            <p class="note">İlanınız yönetici onayından sonra yayınlanır. Adınız kısaltılarak görünür; telefon ve adresiniz ilanda görünmez.</p>
+            <div class="modal-actions">
+                <button type="button" id="btn-cancel-need-modal" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--need">İlanı gönder</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Bağış Talep Etme Modalı (Tailwind CSS) -->
-<div class="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm transition-all" id="claim-modal" style="display: none; opacity: 0; pointer-events: none;">
-    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col transform transition-all m-4 scale-95 opacity-0" id="claim-modal-content">
-        <!-- Header -->
-        <div class="flex items-center justify-between px-8 py-6 border-b border-gray-100">
-            <h2 class="text-2xl font-bold text-gray-800">Bağışı Talep Et</h2>
-            <button type="button" id="btn-close-claim-modal" class="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-                <i class="fa-solid fa-xmark text-xl"></i>
-            </button>
+<!-- Bağış talebi -->
+<div class="modal" id="claim-modal" role="dialog" aria-modal="true" aria-labelledby="claim-modal-title" style="display: none; opacity: 0; pointer-events: none;">
+    <div class="modal-panel scale-95 opacity-0" id="claim-modal-content">
+        <div class="modal-head">
+            <h2 id="claim-modal-title">Bağışı talep et</h2>
+            <button type="button" id="btn-close-claim-modal" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-
-        <!-- Form -->
-        <form id="form-claim-listing" class="p-8 flex flex-col gap-5 overflow-y-auto max-h-[80vh]">
-            <p class="text-sm text-gray-500 mb-2">Bu bağışı teslim alabilmeniz için bağışçının size ulaşabileceği iletişim ve adres bilgilerinizi giriniz. Bu bilgiler sadece ilanı veren bağışçıyla paylaşılacaktır.</p>
-            
+        <form id="form-claim-listing" class="modal-body form">
+            {{ delivery_choice('claim-delivery') }}
             <input type="hidden" id="claim-listing-id">
-
-            <!-- 1) Ad Soyad -->
-            <div class="flex flex-col gap-2">
-                <label for="claim-name" class="text-sm font-semibold text-gray-700">Ad Soyad</label>
-                <input type="text" id="claim-name" class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-gray-800" required>
+            <div class="field">
+                <label for="claim-name">Ad soyad</label>
+                <input type="text" id="claim-name" autocomplete="name" required>
             </div>
-
-            <!-- 2) Telefon Numarası -->
-            <div class="flex flex-col gap-2">
-                <label for="claim-phone" class="text-sm font-semibold text-gray-700">Telefon Numarası</label>
-                <input type="tel" id="claim-phone" placeholder="Örn: 05xx xxx xx xx" class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-gray-800" required>
+            <div class="field">
+                <label for="claim-phone">Telefon</label>
+                <input type="tel" id="claim-phone" placeholder="05xx xxx xx xx" autocomplete="tel" required>
             </div>
-
-            <!-- 3) Tam Adres -->
-            <div class="flex flex-col gap-2">
-                <label for="claim-address" class="text-sm font-semibold text-gray-700">Tam Teslimat Adresi</label>
-                <textarea id="claim-address" rows="3" placeholder="Mahalle, Sokak, No, Daire, İlçe/İl..." class="w-full px-5 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all resize-none text-gray-800" required></textarea>
+            <div class="field">
+                <label for="claim-address">Teslimat adresi</label>
+                <textarea id="claim-address" rows="3" placeholder="Mahalle, sokak, numara, daire, ilçe, il" required></textarea>
             </div>
-
-            <!-- Footer Butonları -->
-            <div class="flex items-center gap-4 mt-2 pt-6 border-t border-gray-100">
-                <button type="button" id="btn-cancel-claim-modal" class="flex-1 py-3.5 px-6 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-2xl transition-colors active:scale-95">
-                    İptal
-                </button>
-                <button type="submit" class="flex-[2] py-3.5 px-6 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-2xl transition-colors shadow-lg shadow-teal-600/30 active:scale-95 flex justify-center items-center gap-2">
-                    <i class="fa-solid fa-check"></i>
-                    Talebi Onayla
-                </button>
+            <div class="modal-actions">
+                <button type="button" id="btn-cancel-claim-modal" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Talep et</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Erişilebilir Sesli AI Asistan Modalı -->
-<div class="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm transition-all" id="voice-assistant-modal" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title" style="display: none; opacity: 0; pointer-events: none;">
-    <div class="bg-white w-full max-w-2xl max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col transform transition-all m-4 scale-95 opacity-0" id="voice-assistant-modal-content">
-        <!-- Header -->
-        <div class="flex items-center justify-between px-7 py-5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
-                    <i class="fa-solid fa-waveform-lines fa-microphone-lines text-xl"></i>
-                </div>
-                <div>
-                    <h2 id="voice-modal-title" class="text-xl font-bold">Erişilebilir Sesli İlan Asistanı</h2>
-                    <p id="voice-modal-subtitle" class="text-xs text-indigo-100">Mikrofona basın ve ihtiyacınızı veya bağışınızı doğal bir şekilde anlatın</p>
-                </div>
-            </div>
-            <button type="button" id="btn-close-voice-modal" class="p-2 text-white/80 hover:text-white hover:bg-white/15 rounded-full transition-colors" aria-label="Sesli asistan penceresini kapat">
-                <i class="fa-solid fa-xmark text-xl"></i>
-            </button>
+<!-- Bağışçının kabulü ve teslim şekli -->
+<div class="modal" id="accept-modal" role="dialog" aria-modal="true" aria-labelledby="accept-modal-title" style="display: none;">
+    <div class="modal-panel">
+        <div class="modal-head">
+            <h2 id="accept-modal-title">Bağışçıyı kabul edin</h2>
+            <button type="button" data-modal-close onclick="closeAcceptModal()" class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
+        <form id="form-accept-match" class="modal-body form">
+            <p><strong id="accept-donor-name"></strong> ihtiyacınızı karşılayacak.</p>
+            <input type="hidden" id="accept-listing-id">
+            <input type="hidden" id="accept-donor-id">
+            {{ delivery_choice('accept-delivery') }}
+            <div class="field">
+                <label for="accept-phone">Telefon</label>
+                <input type="tel" id="accept-phone" autocomplete="tel" maxlength="20" required>
+            </div>
+            <div class="field">
+                <label for="accept-address">Teslimat adresi</label>
+                <textarea id="accept-address" rows="3" placeholder="Mahalle, sokak, numara, daire, ilçe, il" required></textarea>
+            </div>
+            <div class="modal-actions">
+                <button type="button" onclick="closeAcceptModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Kabul et</button>
+            </div>
+        </form>
+    </div>
+</div>
 
-        <!-- Body -->
-        <div class="p-6 sm:p-8 flex flex-col gap-5 overflow-y-auto max-h-[82vh]">
-            <!-- Büyük Mikrofon Alanı -->
-            <div class="flex flex-col items-center justify-center text-center bg-slate-50 border border-slate-200 rounded-3xl p-6 gap-4">
-                <button type="button" id="btn-voice-mic" class="voice-mic-btn w-24 h-24 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-xl shadow-indigo-600/30 flex items-center justify-center text-3xl transition-all active:scale-95 focus:outline-none focus:ring-4 focus:ring-indigo-400" aria-label="Konuşmayı başlat veya durdur">
-                    <i id="voice-mic-icon" class="fa-solid fa-microphone"></i>
-                </button>
-                <div aria-live="polite" class="space-y-1">
-                    <p id="voice-status-text" class="text-base font-bold text-slate-800">Konuşmak için mikrofona dokunun</p>
-                    <p id="voice-browser-hint" class="text-xs text-slate-500">Türkçe ses tanıma aktif (Chrome/Edge önerilir; desteklenmezse aşağıya yazabilirsiniz).</p>
+<!-- Sesli ilan asistanı -->
+<div class="modal" id="voice-assistant-modal" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title" style="display: none; opacity: 0; pointer-events: none;">
+    <div class="modal-panel modal-panel--wide scale-95 opacity-0" id="voice-assistant-modal-content">
+        <div class="modal-head">
+            <div>
+                <h2 id="voice-modal-title">Sesle ilan açın</h2>
+                <p id="voice-modal-subtitle">Mikrofona basın ve ihtiyacınızı veya bağışınızı anlatın.</p>
+            </div>
+            <button type="button" id="btn-close-voice-modal" data-modal-close class="icon-btn" aria-label="Sesli asistan penceresini kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div class="modal-body voice">
+            <div class="voice-stage">
+                <button type="button" id="btn-voice-mic" data-modal-focus class="voice-mic-btn" aria-label="Konuşmayı başlat veya durdur"><i id="voice-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+                <div aria-live="polite">
+                    <strong id="voice-status-text">Konuşmak için mikrofona dokunun</strong>
+                    <p id="voice-browser-hint" class="hint">Ses tanıma en iyi Chrome ve Edge'de çalışır. Çalışmazsa aşağıya yazabilirsiniz.</p>
                 </div>
             </div>
 
-            <!-- Hızlı Örnek Cümleler -->
-            <div class="flex flex-col gap-2">
-                <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Hızlı Örnekler (Tek Tıkla Dene)</span>
-                <div id="voice-sample-chips" class="flex flex-wrap gap-2"></div>
+            <div class="field">
+                <label for="voice-transcript-input">Söyledikleriniz</label>
+                <textarea id="voice-transcript-input" rows="2" placeholder="Konuşmanız burada görünür. Buraya yazabilirsiniz de."></textarea>
+                <div><button type="button" id="btn-voice-analyze" class="btn btn--donate btn--sm">İlanı hazırla</button></div>
             </div>
 
-            <!-- Konuşma Metni (STT Çıktısı / Manuel Düzenleme) -->
-            <div class="flex flex-col gap-2">
-                <label for="voice-transcript-input" class="text-sm font-semibold text-slate-700">Algılanan Konuşma / Metin Girişi</label>
-                <div class="flex flex-col sm:flex-row gap-2">
-                    <textarea id="voice-transcript-input" rows="2" placeholder="Mikrofonla söyledikleriniz burada görünür veya doğrudan yazabilirsiniz..." class="flex-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none text-sm text-slate-800 resize-none"></textarea>
-                    <button type="button" id="btn-voice-analyze" class="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap">
-                        <i class="fa-solid fa-wand-magic-sparkles"></i>
-                        <span>Analiz Et</span>
-                    </button>
-                </div>
+            <div>
+                <span class="hint">Örnek bir cümleyle deneyin:</span>
+                <div id="voice-sample-chips" class="chips"></div>
             </div>
 
-            <!-- Eksik Bilgi Sorusu Kutusu (TTS) -->
-            <div id="voice-followup-box" style="display: none;" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
-                <i class="fa-solid fa-circle-question text-amber-600 text-xl mt-0.5"></i>
-                <div class="flex-1">
-                    <div class="text-xs font-bold uppercase tracking-wider text-amber-700 mb-1">Asistanın Sorusu</div>
-                    <p id="voice-followup-text" class="text-sm font-semibold text-amber-950 leading-relaxed"></p>
-                    <div class="mt-3 flex flex-wrap gap-2">
-                        <button type="button" id="btn-voice-answer-mic" class="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5">
-                            <i class="fa-solid fa-microphone"></i> Cevabı Sesle Söyle
-                        </button>
-                    </div>
+            <div id="voice-followup-box" style="display: none;" class="note note--warn">
+                <div>
+                    <strong>Eksik bir bilgi var</strong>
+                    <p id="voice-followup-text"></p>
+                    <button type="button" id="btn-voice-answer-mic" class="btn btn--sm" style="margin-top: 0.6rem;"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle yanıtla</button>
                 </div>
             </div>
 
-            <!-- Yapılandırılmış İlan Önizleme Kartı -->
-            <div id="voice-draft-box" style="display: none;" class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 flex flex-col gap-3">
-                <div class="flex items-center justify-between flex-wrap gap-2">
-                    <span class="text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
-                        <i class="fa-solid fa-check-double"></i> Yapılandırılmış İlan Taslağı
-                    </span>
-                    <div class="flex items-center gap-2">
-                        <span id="voice-engine-badge" class="px-2.5 py-0.5 bg-white border border-emerald-200 text-emerald-700 text-xs font-semibold rounded-full"></span>
-                        <button type="button" id="btn-voice-replay-tts" class="px-3 py-1 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-xl flex items-center gap-1.5">
-                            <i class="fa-solid fa-volume-high"></i> Sesli Dinle
-                        </button>
+            <div id="voice-draft-box" style="display: none;">
+                <div class="draft" style="width: 100%;">
+                    <div class="draft-head">
+                        <h3>İlan taslağınız</h3>
+                        <span id="voice-engine-badge" class="hint"></span>
+                        <button type="button" id="btn-voice-replay-tts" class="btn btn--sm"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Dinle</button>
                     </div>
-                </div>
+                    <div class="facts">
+                        <div><strong>Başlık:</strong> <span id="voice-preview-title"></span></div>
+                        <div><strong>Kategori:</strong> <span id="voice-preview-category"></span></div>
+                        <div><strong>Konum:</strong> <span id="voice-preview-location">Belirtilmedi</span></div>
+                        <div id="voice-preview-extra-wrap" style="display: none;"><strong id="voice-preview-extra-label">Detay:</strong> <span id="voice-preview-extra"></span></div>
+                        <div><strong>Açıklama:</strong> <span id="voice-preview-description"></span></div>
+                    </div>
 
-                <div class="bg-white rounded-xl p-4 border border-emerald-100 space-y-2 text-sm text-slate-700">
-                    <div><strong class="text-slate-900">Başlık:</strong> <span id="voice-preview-title"></span></div>
-                    <div class="flex flex-wrap gap-4">
-                        <span><strong class="text-slate-900">Kategori:</strong> <span id="voice-preview-category" class="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md font-semibold text-xs"></span></span>
-                        <span><strong class="text-slate-900">Konum:</strong> <span id="voice-preview-location">Belirtilmedi</span></span>
-                        <span id="voice-preview-extra-wrap" style="display: none;"><strong class="text-slate-900" id="voice-preview-extra-label">Detay:</strong> <span id="voice-preview-extra"></span></span>
-                    </div>
-                    <div><strong class="text-slate-900">Açıklama:</strong> <span id="voice-preview-description"></span></div>
-                </div>
-
-                <!-- KVKK Güvenli Ek Alanlar (Sadece İhtiyaç Talebi İçin) -->
-                <div id="voice-need-contact-fields" style="display: none;" class="bg-white rounded-xl p-4 border border-orange-200 space-y-3">
-                    <div class="text-xs text-orange-800 flex items-start gap-2">
-                        <i class="fa-solid fa-shield-halved text-orange-500 mt-0.5"></i>
-                        <span id="voice-contact-prefill-note"><strong>KVKK Güvencesi:</strong> Kayıtlı telefon ve adresiniz otomatik alınır; eksikse mikrofonla sesli söyleyebilirsiniz.</span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div class="flex gap-1.5 items-center">
-                            <input type="tel" id="voice-need-phone" placeholder="Telefon (Örn: 05xx xxx xx xx)" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 outline-none focus:ring-2 focus:ring-orange-400">
-                            <button type="button" id="btn-voice-phone-mic" title="Telefonu sesle söyle" aria-label="Telefon numarasını sesle söyle" class="px-3 py-2.5 bg-orange-100 hover:bg-orange-200 text-orange-700 rounded-xl text-sm flex-shrink-0">
-                                <i class="fa-solid fa-microphone"></i>
-                            </button>
+                    <div id="voice-need-contact-fields" style="display: none;">
+                        <div class="form">
+                            <p id="voice-contact-prefill-note" class="hint"></p>
+                            <div class="field">
+                                <label for="voice-need-phone">Telefon</label>
+                                <div class="with-mic">
+                                    <input type="tel" id="voice-need-phone" placeholder="05xx xxx xx xx">
+                                    <button type="button" id="btn-voice-phone-mic" aria-label="Telefon numarasını sesle söyle" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="voice-need-address">Teslimat adresi</label>
+                                <div class="with-mic">
+                                    <input type="text" id="voice-need-address" placeholder="Mahalle, sokak, numara">
+                                    <button type="button" id="btn-voice-address-mic" aria-label="Teslimat adresini sesle söyle" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+                                </div>
+                            </div>
                         </div>
-                        <div class="flex gap-1.5 items-center">
-                            <input type="text" id="voice-need-address" placeholder="Tam Teslimat Adresi (Mahalle, Sokak, No)" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 outline-none focus:ring-2 focus:ring-orange-400">
-                            <button type="button" id="btn-voice-address-mic" title="Adresi sesle söyle" aria-label="Teslimat adresini sesle söyle" class="px-3 py-2.5 bg-orange-100 hover:bg-orange-200 text-orange-700 rounded-xl text-sm flex-shrink-0">
-                                <i class="fa-solid fa-microphone"></i>
-                            </button>
-                        </div>
                     </div>
-                </div>
 
-                <!-- Onay Aksiyonları -->
-                <div class="flex flex-col sm:flex-row gap-3 pt-1">
-                    <button type="button" id="btn-voice-to-form" class="flex-1 py-3 px-4 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded-2xl text-sm transition-colors flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-pen-to-square"></i> Formda Düzenle
-                    </button>
-                    <button type="button" id="btn-voice-publish" class="flex-[2] py-3 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-sm shadow-lg shadow-emerald-600/25 transition-colors flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-check"></i> Onayla ve Yayınla
-                    </button>
+                    <div class="modal-actions">
+                        <button type="button" id="btn-voice-to-form" class="btn">Formda düzenle</button>
+                        <button type="button" id="btn-voice-publish" class="btn btn--donate">Onayla ve gönder</button>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 </div>
-
 {% endblock %}

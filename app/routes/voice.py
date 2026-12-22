@@ -1,6 +1,6 @@
 from flask import Blueprint, current_app, g, jsonify, request
 
-from app.security import login_required, rate_limit, session_required
+from app.security import clean_text, get_json_dict, login_required, rate_limit, session_required
 from app.services.voice_assistant import (
     analyze_voice_registration,
     analyze_voice_transcript,
@@ -14,8 +14,8 @@ voice_bp = Blueprint("voice", __name__, url_prefix="/voice")
 @login_required
 def parse_voice_command():
     """Sesli komut metnini yapılandırılmış ilan/talep taslağına dönüştürür."""
-    data = request.get_json(silent=True) or {}
-    transcript = (data.get("transcript") or "").strip()
+    data = get_json_dict()
+    transcript = clean_text(data.get("transcript"))
 
     if not transcript:
         return jsonify({"error": "Konuşma metni boş olamaz."}), 400
@@ -28,7 +28,7 @@ def parse_voice_command():
         return jsonify({"error": "Sesli ilan asistanı yalnızca ihtiyaç sahibi veya bağışçı hesapları içindir."}), 403
 
     default_type = "need" if user.role == "disabled" else "donation"
-    listing_type = (data.get("listing_type") or default_type).strip()
+    listing_type = clean_text(data.get("listing_type")) or default_type
 
     if listing_type == "need":
         if user.role != "disabled":
@@ -65,8 +65,8 @@ def parse_voice_command():
 )
 def parse_voice_registration():
     """Sesli kayıt asistanı için konuşma metninden üyelik bilgilerini yerel olarak çıkarır."""
-    data = request.get_json(silent=True) or {}
-    transcript = (data.get("transcript") or "").strip()
+    data = get_json_dict()
+    transcript = clean_text(data.get("transcript"))
 
     if not transcript:
         return jsonify({"error": "Konuşma metni boş olamaz."}), 400
@@ -89,9 +89,9 @@ def parse_voice_registration():
 @login_required
 def parse_voice_contact():
     """Sesli söylenen telefon veya adres metnini temizler."""
-    data = request.get_json(silent=True) or {}
-    field = (data.get("field") or "").strip()
-    transcript = (data.get("transcript") or "").strip()
+    data = get_json_dict()
+    field = clean_text(data.get("field"))
+    transcript = clean_text(data.get("transcript"))
 
     if not transcript:
         return jsonify({"error": "Konuşma metni boş olamaz."}), 400

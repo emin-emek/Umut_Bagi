@@ -1,6 +1,7 @@
 import os
-import random
+import re
 import uuid
+from datetime import date
 from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from werkzeug.utils import secure_filename
@@ -9,18 +10,28 @@ from app import db
 from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
 from app.models.user import User
-from app.security import admin_required, get_current_user, login_required
+from app.security import (
+    admin_required,
+    clean_text,
+    get_current_user,
+    get_json_dict,
+    login_required,
+)
 from app.services.masking import mask_name
 from app.services.report_service import (
     delete_stored_file,
+    detach_listing_references,
     get_latest_verified_record_for_user,
+    has_verified_application_for_user,
     has_verified_record_for_listing,
     record_audit_log,
+    utc_now,
 )
 
 listings_bp = Blueprint('listings', __name__, url_prefix='/listings')
 
 ALLOWED_IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
+MAX_LISTING_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 def _get_listing_upload_dir():
@@ -77,16 +88,34 @@ def _serialize_listing(listing, current_user):
     is_owner = bool(current_user and current_user.id == listing.created_by)
     is_matched = bool(current_user and current_user.id == listing.matched_donor_id)
     is_admin = bool(current_user and current_user.role == 'admin')
-    can_view_identity = is_owner or is_matched or is_admin
     can_view_health_detail = is_owner or is_admin
+    is_party = is_owner or is_matched
+    is_recipient = bool(current_user) and current_user.id == listing.recipient_id
+
+    # Herkes kendi telefon ve adresini görür. Bağışçı alıcınınkini ancak alıcı elden teslimi seçtiyse ve eşleşme
+    # kesinleştiyse görür; kargoda yalnızca gönderi kodunu alır. Yönetici ayrı ve kayıtlı bir istekle açar.
+    shares_contact = is_party and listing.is_match_active and listing.delivery_method == 'hand'
+    # Eşyayı alacak kişinin tam adı da adresi gibi korunur
+    can_view_recipient_name = is_admin or is_recipient or shares_contact
 
     ldict = listing.to_dict(
-        include_contact=can_view_identity,
+        include_contact=is_owner or shares_contact,
+        include_claimer=is_matched or shares_contact,
         include_moderation=can_view_health_detail,
     )
+    if is_party or is_admin:
+        ldict.update({
+            "delivery_method": listing.delivery_method,
+            "needs_cargo_code": listing.needs_cargo_code,
+            "cargo_company": listing.cargo_company,
+            "cargo_code": listing.cargo_code,
+        })
+    creator_is_recipient = listing.listing_type == 'need'
+    can_view_creator_name = can_view_recipient_name if creator_is_recipient else (is_admin or is_party)
+    can_view_partner_name = (is_admin or is_party) if creator_is_recipient else can_view_recipient_name
     raw_creator_name = listing.creator.name if listing.creator else "Bilinmeyen Kullanıcı"
-    ldict['creator_name'] = raw_creator_name if can_view_identity else mask_name(raw_creator_name)
-    ldict['creator_is_verified'] = listing.creator.is_verified if listing.creator else False
+    ldict['creator_name'] = raw_creator_name if can_view_creator_name else mask_name(raw_creator_name)
+    ldict['creator_is_verified'] = listing.creator.has_current_verification if listing.creator else False
     # KVKK Madde 6: Özel nitelikli sağlık verisi (oran ve tanı grubu) genel akışta ifşa edilmez
     ldict['creator_percentage'] = (
         listing.creator.disability_percentage
@@ -99,9 +128,18 @@ def _serialize_listing(listing, current_user):
         else None
     )
     if listing.matched_donor:
+        if is_owner and listing.awaits_owner_approval:
+            # Karar verirken yardımcı olması için: bağışçının daha önce tamamladığı teslimat sayısı
+            ldict['matched_donor_completed'] = Listing.query.filter(
+                Listing.status == 'closed',
+                db.or_(
+                    db.and_(Listing.listing_type == 'need', Listing.matched_donor_id == listing.matched_donor_id),
+                    db.and_(Listing.listing_type == 'donation', Listing.created_by == listing.matched_donor_id),
+                ),
+            ).count()
         ldict['matched_donor_name'] = (
             listing.matched_donor.name
-            if can_view_identity
+            if can_view_partner_name
             else mask_name(listing.matched_donor.name)
         )
     else:
@@ -128,8 +166,9 @@ def get_listings():
     for listing in listings:
         if listing.listing_type == 'need' and listing.approval_status != 'approved':
             is_owner = bool(current_user and current_user.id == listing.created_by)
+            is_matched = bool(current_user and current_user.id == listing.matched_donor_id)
             is_admin = bool(current_user and current_user.role == 'admin')
-            if not (is_owner or is_admin):
+            if not (is_owner or is_matched or is_admin):
                 continue
         result.append(_serialize_listing(listing, current_user))
     return jsonify(result), 200
@@ -140,18 +179,18 @@ def get_listings():
 def create_listing():
     """Yeni bir ilan oluşturur. İhtiyaç ilanları rapor doğrulaması tamamlanana kadar beklemeye alınır."""
     if request.is_json:
-        data = request.get_json(silent=True) or {}
+        data = get_json_dict()
     else:
         data = request.form
 
-    title = (data.get('title') or '').strip()
-    description = (data.get('description') or '').strip()
-    category = (data.get('category') or '').strip()
-    listing_type = (data.get('listing_type') or 'donation').strip()
-    city = (data.get('city') or '').strip() or None
-    district = (data.get('district') or '').strip() or None
-    contact_phone = (data.get('contact_phone') or '').strip() or None
-    contact_address = (data.get('contact_address') or '').strip() or None
+    title = clean_text(data.get('title'))[:255]
+    description = clean_text(data.get('description'))
+    category = clean_text(data.get('category'))[:100]
+    listing_type = clean_text(data.get('listing_type')) or 'donation'
+    city = clean_text(data.get('city'))[:100] or None
+    district = clean_text(data.get('district'))[:100] or None
+    contact_phone = clean_text(data.get('contact_phone')) or None
+    contact_address = clean_text(data.get('contact_address')) or None
 
     if not title or not description or not category:
         return jsonify({"error": "Eksik parametre. 'title', 'description' ve 'category' zorunludur."}), 400
@@ -191,7 +230,9 @@ def create_listing():
                 return jsonify({"error": "Yalnızca PNG, JPG, JPEG veya WEBP görselleri kabul edilir."}), 400
 
             file.stream.seek(0)
-            raw_image_bytes = file.stream.read()
+            raw_image_bytes = file.stream.read(MAX_LISTING_IMAGE_BYTES + 1)
+            if len(raw_image_bytes) > MAX_LISTING_IMAGE_BYTES:
+                return jsonify({"error": "İlan görseli en fazla 5 MB olabilir."}), 413
             if not _validate_image_magic_bytes(raw_image_bytes, ext):
                 return (
                     jsonify(
@@ -205,7 +246,9 @@ def create_listing():
                     400,
                 )
 
-            unique_filename = f"{uuid.uuid4().hex}_{filename}"
+            # image_url sütunu ve dosya sistemi sınırları için uzun adları kısalt
+            safe_stem = os.path.splitext(filename)[0][:80]
+            unique_filename = f"{uuid.uuid4().hex}_{safe_stem}{ext}"
             upload_folder = _get_listing_upload_dir()
             os.makedirs(upload_folder, exist_ok=True)
 
@@ -238,7 +281,7 @@ def create_listing():
                     "message": (
                         "İlan başarıyla oluşturuldu."
                         if initial_approval_status == 'approved'
-                        else "İhtiyaç ilanınız oluşturuldu. Yayınlanması için sağlık raporunuzu yükleyip yönetici onayını bekleyiniz."
+                        else "İhtiyaç ilanınız oluşturuldu. Raporunuz onaylanınca yayınlanacak."
                     ),
                     "listing": _serialize_listing(new_listing, user),
                 }
@@ -275,6 +318,7 @@ def get_admin_data():
         "total_donors": sum(1 for u in users if u.role == 'donor'),
         "total_listings": len(listings),
         "matched_listings": sum(1 for l in listings if l.status == 'matched'),
+        "closed_listings": sum(1 for l in listings if l.status == 'closed'),
         "open_listings": sum(1 for l in listings if l.status == 'open'),
     }
 
@@ -294,8 +338,14 @@ def admin_delete_user(user_id):
 
     deleted_user_id = user.id
     deleted_user_role = user.role
+    from app.models.document_verification import UploadedDocument, VerificationApplication
+
     user_reports = HealthReport.query.filter_by(user_id=deleted_user_id).all()
-    storage_filenames = [r.storage_filename for r in user_reports if r.storage_filename]
+    user_applications = VerificationApplication.query.filter_by(user_id=deleted_user_id).all()
+    user_uploaded_docs = UploadedDocument.query.filter_by(user_id=deleted_user_id).all()
+    storage_filenames = [r.storage_filename for r in user_reports if r.storage_filename] + [
+        d.storage_filename for d in user_uploaded_docs if d.storage_filename
+    ]
     report_ids = [r.id for r in user_reports]
 
     user_listings = Listing.query.filter_by(created_by=deleted_user_id).all()
@@ -307,18 +357,29 @@ def admin_delete_user(user_id):
             AuditLog.query.filter(AuditLog.report_id.in_(report_ids)).update(
                 {AuditLog.report_id: None}, synchronize_session=False
             )
-        if listing_ids:
-            AuditLog.query.filter(AuditLog.listing_id.in_(listing_ids)).update(
-                {AuditLog.listing_id: None}, synchronize_session=False
-            )
+        detach_listing_references(listing_ids)
         AuditLog.query.filter_by(actor_user_id=deleted_user_id).update(
             {AuditLog.actor_user_id: None}, synchronize_session=False
         )
         ManualVerificationRecord.query.filter_by(admin_user_id=deleted_user_id).update(
             {ManualVerificationRecord.admin_user_id: None}, synchronize_session=False
         )
+        VerificationApplication.query.filter_by(verification_reviewer_id=deleted_user_id).update(
+            {VerificationApplication.verification_reviewer_id: None}, synchronize_session=False
+        )
+        User.query.filter_by(verification_reviewer_id=deleted_user_id).update(
+            {User.verification_reviewer_id: None}, synchronize_session=False
+        )
 
-        # ON DELETE RESTRICT (health_reports.consent_record_id) nedeniyle önce raporlar ve doğrulamalar silinir
+        # Kullanıcının üstlendiği/talep ettiği ilanlarda kişisel veri bırakma; yarım kalan eşleşmeyi yeniden aç
+        for matched_listing in Listing.query.filter_by(matched_donor_id=deleted_user_id).all():
+            final_status = 'open' if matched_listing.status == 'matched' else matched_listing.status
+            matched_listing.clear_match()
+            matched_listing.status = final_status
+
+        # ON DELETE RESTRICT (consent_record_id) nedeniyle önce başvurular ve raporlar silinir
+        for application in user_applications:
+            db.session.delete(application)
         for report in user_reports:
             db.session.delete(report)
         db.session.flush()
@@ -359,7 +420,7 @@ def admin_verify_user(user_id):
         return jsonify({"error": "Kullanıcı bulunamadı."}), 404
 
     verified_record = get_latest_verified_record_for_user(user.id)
-    if not verified_record:
+    if not verified_record and not has_verified_application_for_user(user.id):
         return (
             jsonify(
                 {
@@ -371,13 +432,16 @@ def admin_verify_user(user_id):
             400,
         )
 
+    if user.report_expiry_date and user.report_expiry_date < date.today():
+        return jsonify({"error": "Raporun süresi dolmuş. Kullanıcının yeni rapor bilgisiyle başvurması gerekiyor."}), 400
+
     try:
         user.is_verified = True
         record_audit_log(
             actor_user_id=g.current_user.id,
             actor_role=g.current_user.role,
             action='user_verified',
-            report_id=verified_record.report_id,
+            report_id=verified_record.report_id if verified_record else None,
             details=f"Kullanıcı #{user.id} manuel doğrulama kaydına dayanarak onaylandı.",
         )
         db.session.commit()
@@ -425,20 +489,90 @@ def admin_reset_listing(listing_id):
     if not listing:
         return jsonify({"error": "İlan bulunamadı."}), 404
 
+    if listing.status != 'matched':
+        return jsonify({"error": "Bozulabilecek aktif bir eşleşme bulunmuyor."}), 400
+
     try:
-        listing.status = 'open'
-        listing.matched_donor_id = None
-
-        if listing.listing_type == 'donation':
-            listing.claimer_name = None
-            listing.claimer_phone = None
-            listing.claimer_address = None
-
+        listing.clear_match()
         db.session.commit()
         return jsonify({"message": "Eşleşme başarıyla bozuldu ve ilan tekrar açıldı."}), 200
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Eşleşme sıfırlanırken hata oluştu."}), 500
+
+
+def _get_cargo_listing(listing_id):
+    """Kargo işlemi yapılabilecek ilanı veya hata yanıtını döndürür."""
+    listing = db.session.get(Listing, listing_id)
+    if not listing:
+        return None, (jsonify({"error": "İlan bulunamadı."}), 404)
+    if not listing.is_match_active or listing.delivery_method != 'cargo':
+        return None, (jsonify({"error": "Bu ilan için bekleyen bir kargo gönderisi yok."}), 409)
+    return listing, None
+
+
+@listings_bp.route('/admin/listings/<int:listing_id>/recipient', methods=['POST'])
+@login_required
+@admin_required
+def admin_view_recipient(listing_id):
+    """Kargo gönderisi oluşturmak için alıcının bilgilerini gösterir; her görüntüleme kayda geçer."""
+    listing, error = _get_cargo_listing(listing_id)
+    if error:
+        return error
+    record_audit_log(
+        actor_user_id=g.current_user.id,
+        actor_role=g.current_user.role,
+        action='recipient_address_viewed',
+        listing_id=listing.id,
+        details="Kargo için alıcı bilgileri görüntülendi.",
+    )
+    db.session.commit()
+    response = jsonify(listing.recipient_contact())
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200
+
+
+@listings_bp.route('/admin/listings/<int:listing_id>/cargo', methods=['POST'])
+@login_required
+@admin_required
+def admin_set_cargo_code(listing_id):
+    """Kargo firmasının verdiği gönderi kodunu kaydeder; bağışçı yalnızca bu kodu görür."""
+    listing, error = _get_cargo_listing(listing_id)
+    if error:
+        return error
+
+    data = get_json_dict()
+    company = clean_text(data.get('company'))[:60]
+    code = re.sub(r"\s+", "", clean_text(data.get('code')))
+    if not company:
+        return jsonify({"error": "Kargo firmasını yazın."}), 400
+    if not CARGO_CODE_PATTERN.match(code):
+        return jsonify({"error": "Kargo kodunu firmanın verdiği gibi yazın (harf, rakam ve tire)."}), 400
+    duplicate = Listing.query.filter(
+        Listing.id != listing.id, Listing.cargo_code == code, Listing.cargo_company == company
+    ).first()
+    if duplicate:
+        return jsonify({"error": f"Bu kod {duplicate.id} numaralı ilanda kullanılmış. Kodu kontrol edin."}), 409
+
+    try:
+        listing.cargo_company = company
+        listing.cargo_code = code
+        listing.cargo_code_at = utc_now()
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action='cargo_code_saved',
+            listing_id=listing.id,
+            details=f"Kargo kodu girildi ({company}).",
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Kargo kodu kaydedilirken bir sunucu hatası oluştu."}), 500
+    return jsonify({
+        "message": "Kargo kodu kaydedildi. Bağışçı artık kodu görüyor.",
+        "listing": _serialize_listing(listing, g.current_user),
+    }), 200
 
 
 @listings_bp.route('/admin/listings/<int:listing_id>', methods=['DELETE'])
@@ -452,6 +586,7 @@ def admin_delete_listing(listing_id):
 
     image_url = listing.image_url
     try:
+        detach_listing_references([listing.id])
         db.session.delete(listing)
         db.session.commit()
     except Exception:
@@ -466,10 +601,10 @@ def admin_delete_listing(listing_id):
 @login_required
 def match_listing(listing_id):
     """Oturum açmış kullanıcı ile uygun ilanı atomik olarak eşleştirir."""
-    data = request.get_json(silent=True) or {}
-    claimer_name = str(data.get('claimer_name') or '').strip()
-    claimer_phone = str(data.get('claimer_phone') or '').strip()
-    claimer_address = str(data.get('claimer_address') or '').strip()
+    data = get_json_dict()
+    claimer_name = clean_text(data.get('claimer_name'))
+    claimer_phone = clean_text(data.get('claimer_phone'))
+    claimer_address = clean_text(data.get('claimer_address'))
 
     listing = db.session.get(Listing, listing_id)
     if not listing:
@@ -485,7 +620,7 @@ def match_listing(listing_id):
     if listing.listing_type == 'donation':
         if actor.role != 'disabled':
             return jsonify({"error": "Bu bağış ilanını sadece engelli bireyler talep edebilir."}), 403
-        if not actor.is_verified:
+        if not actor.has_current_verification:
             return (
                 jsonify(
                     {
@@ -508,6 +643,9 @@ def match_listing(listing_id):
                 ),
                 400,
             )
+        delivery_method = _parse_delivery_method(data)
+        if delivery_method is None:
+            return jsonify({"error": "Geçersiz teslim şekli."}), 400
         claimer_name = claimer_name[:150]
         claimer_phone = claimer_phone[:20]
     elif listing.listing_type == 'need':
@@ -515,11 +653,14 @@ def match_listing(listing_id):
             return jsonify({"error": "Bu ihtiyaç ilanını sadece bağışçılar (donörler) üstlenebilir."}), 403
         if listing.approval_status != 'approved':
             return jsonify({"error": "Onaylanmamış ihtiyaç ilanları üstlenilemez."}), 400
+        if listing.has_declined(actor.id):
+            return jsonify({"error": "İhtiyaç sahibi bu ilan için teklifinizi daha önce kabul etmedi."}), 403
 
     try:
         update_values = {
             'matched_donor_id': actor.id,
             'status': 'matched',
+            'match_confirmed_at': None,
         }
         if listing.listing_type == 'donation':
             update_values.update(
@@ -527,6 +668,7 @@ def match_listing(listing_id):
                     'claimer_name': claimer_name,
                     'claimer_phone': claimer_phone,
                     'claimer_address': claimer_address,
+                    'delivery_method': delivery_method,
                 }
             )
 
@@ -543,15 +685,18 @@ def match_listing(listing_id):
         db.session.refresh(listing)
 
         msg = (
-            "İlan başarıyla adınıza rezerve edildi."
+            (
+                "Talebiniz alındı. Kargo kodu hazırlanınca bağışçı paketi gönderecek."
+                if delivery_method == 'cargo'
+                else "Talebiniz alındı. Bağışçı teslimat için sizi arayacak."
+            )
             if listing.listing_type == 'donation'
-            else "İhtiyaç ilanını başarıyla üstlendiniz, dayanışmanız için teşekkür ederiz."
+            else "Teklifiniz iletildi. İhtiyaç sahibi kabul edince teslimat bilgisi burada görünecek."
         )
         return (
             jsonify(
                 {
                     "message": msg,
-                    "cargo_code": f"PTT-UMT-{random.randint(1000, 9999)}",
                     "listing": _serialize_listing(listing, actor),
                 }
             ),
@@ -560,6 +705,103 @@ def match_listing(listing_id):
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Eşleşme sırasında bir sunucu hatası oluştu."}), 500
+
+
+CARGO_CODE_PATTERN = re.compile(r"^[A-Za-z0-9-]{4,64}$")
+
+
+def _parse_delivery_method(data):
+    """Teslim şeklini döndürür; belirtilmemişse adresi gizli tutan kargo, geçersizse None."""
+    method = clean_text(data.get('delivery_method')) or 'cargo'
+    return method if method in ('cargo', 'hand') else None
+
+
+def _decide_match(listing_id, accept):
+    """İhtiyaç sahibinin, ilanını üstlenmek isteyen bağışçı hakkındaki kararını atomik olarak uygular."""
+    listing = db.session.get(Listing, listing_id)
+    if not listing:
+        return jsonify({"error": "İlan bulunamadı."}), 404
+    if listing.created_by != g.current_user.id:
+        return jsonify({"error": "Bu kararı yalnızca ilanın sahibi verebilir."}), 403
+    if not listing.awaits_owner_approval:
+        return jsonify({"error": "Karar bekleyen bir teklif yok."}), 400
+
+    # Ekranda görülen bağışçı ile karar verilen bağışçının aynı olduğundan emin ol
+    donor_id = listing.matched_donor_id
+    if clean_text(get_json_dict().get('donor_id')) != str(donor_id):
+        return jsonify({"error": "Teklif değişmiş. Sayfayı yenileyip tekrar bakın."}), 409
+
+    data = get_json_dict()
+    delivery_method = _parse_delivery_method(data)
+    # Alıcı, kabul ederken teslimat bilgilerini düzeltebilir
+    contact_phone = clean_text(data.get('contact_phone'))[:20] or listing.contact_phone
+    contact_address = clean_text(data.get('contact_address')) or listing.contact_address
+    if accept:
+        if delivery_method is None:
+            return jsonify({"error": "Geçersiz teslim şekli."}), 400
+        if not contact_phone or not contact_address:
+            return jsonify({"error": "Teslimat için telefon ve adres gerekiyor."}), 400
+
+    pending = Listing.query.filter_by(
+        id=listing_id, status='matched', matched_donor_id=donor_id, match_confirmed_at=None
+    )
+    try:
+        if accept:
+            updated = pending.update(
+                {
+                    'match_confirmed_at': utc_now(),
+                    'delivery_method': delivery_method,
+                    'contact_phone': contact_phone,
+                    'contact_address': contact_address,
+                },
+                synchronize_session=False,
+            )
+        else:
+            declined = ','.join(filter(None, [listing.declined_donor_ids, str(donor_id)]))
+            updated = pending.update(
+                {'status': 'open', 'matched_donor_id': None, 'declined_donor_ids': declined},
+                synchronize_session=False,
+            )
+        if not updated:
+            db.session.rollback()
+            return jsonify({"error": "Teklif değişmiş. Sayfayı yenileyip tekrar bakın."}), 409
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action='match_accepted' if accept else 'match_declined',
+            listing_id=listing_id,
+            details=f"Bağışçı #{donor_id} için karar verildi.",
+        )
+        db.session.commit()
+        db.session.refresh(listing)
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Karar kaydedilirken bir sunucu hatası oluştu."}), 500
+
+    if not accept:
+        message = "Teklifi kabul etmediniz. İlanınız yeniden yayında."
+    elif delivery_method == 'hand':
+        message = "Bağışçıyı kabul ettiniz. Telefon ve adresiniz artık ona görünüyor."
+    else:
+        message = "Bağışçıyı kabul ettiniz. Kargo kodu hazırlanıyor, adresiniz bağışçıya gösterilmiyor."
+    return jsonify({
+        "message": message,
+        "listing": _serialize_listing(listing, g.current_user),
+    }), 200
+
+
+@listings_bp.route('/<int:listing_id>/accept-match', methods=['POST'])
+@login_required
+def accept_match(listing_id):
+    """İhtiyaç sahibi bağışçıyı kabul eder; iletişim bilgileri bu andan sonra açılır."""
+    return _decide_match(listing_id, accept=True)
+
+
+@listings_bp.route('/<int:listing_id>/decline-match', methods=['POST'])
+@login_required
+def decline_match(listing_id):
+    """İhtiyaç sahibi bağışçıyı kabul etmez; ilan yeniden açılır."""
+    return _decide_match(listing_id, accept=False)
 
 
 @listings_bp.route('/<int:listing_id>/cancel', methods=['POST'])
@@ -577,14 +819,7 @@ def cancel_match(listing_id):
         return jsonify({"error": "Sadece eşleşen kişi iptal edebilir."}), 403
 
     try:
-        listing.matched_donor_id = None
-        listing.status = 'open'
-
-        if listing.listing_type == 'donation':
-            listing.claimer_name = None
-            listing.claimer_phone = None
-            listing.claimer_address = None
-
+        listing.clear_match()
         db.session.commit()
         return jsonify({"message": "İptal işlemi başarıyla gerçekleştirildi, ilan tekrar açıldı."}), 200
     except Exception:
@@ -606,9 +841,15 @@ def close_listing(listing_id):
     actor = g.current_user
     if actor.role != 'admin' and actor.id not in (listing.created_by, listing.matched_donor_id):
         return jsonify({"error": "Bu ilanı tamamlama yetkiniz bulunmuyor."}), 403
+    if listing.awaits_owner_approval:
+        return jsonify({"error": "Bağışçı henüz kabul edilmediği için teslimat tamamlanamaz."}), 400
+    # Kapanınca adres silinir; kargodaki paketin teslim alındığını yalnızca alıcı bilebilir
+    if listing.delivery_method == 'cargo' and actor.role != 'admin' and actor.id != listing.recipient_id:
+        return jsonify({"error": "Kargoyla gönderilen eşyanın teslimini yalnızca alıcı onaylayabilir."}), 403
 
     try:
         listing.status = 'closed'
+        listing.erase_contact()
         db.session.commit()
         return jsonify({
             "message": "Dayanışma tamamlandı olarak işaretlendi. Katkınız için teşekkür ederiz!",
@@ -632,6 +873,7 @@ def delete_listing(listing_id):
 
     image_url = listing.image_url
     try:
+        detach_listing_references([listing.id])
         db.session.delete(listing)
         db.session.commit()
     except Exception:

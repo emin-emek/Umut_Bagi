@@ -37,12 +37,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (menuToggle && navLinks) {
         menuToggle.addEventListener("click", () => {
-            navLinks.classList.toggle("active");
+            menuToggle.setAttribute("aria-expanded", String(navLinks.classList.toggle("active")));
         });
     }
 
     await syncServerSession();
     updateAuthUI();
+    loadHomeListings();
 
     if (window.location.pathname === "/listings-view") {
         await loadListings();
@@ -53,9 +54,86 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (window.location.pathname.includes("/auth/view") || window.location.pathname.includes("/auth")) {
         setupAuthForms();
+        setupTwoFactorForm();
         setupVoiceRegistration();
     }
 });
+
+// --- AÇILIR PENCERELERDE KLAVYE VE EKRAN OKUYUCU DESTEĞİ ---
+// Pencereler kendi kodlarıyla (style.display / pointerEvents) açılıp kapanır; burada yalnızca durum değişimi izlenir:
+// açılınca arka plan "inert" yapılır ve odak pencereye taşınır, kapanınca odak pencereyi açan öğeye döner.
+function setupDialogAccessibility() {
+    const openDialogs = []; // En son açılan pencere sonda
+    const isOpen = dialog => dialog.style.display !== "none" && dialog.style.pointerEvents !== "none";
+
+    function isolate(dialog) {
+        const isolated = [];
+        for (let node = dialog; node !== document.body; node = node.parentElement) {
+            for (const sibling of node.parentElement.children) {
+                // Bildirimler ve erişilebilirlik menüsü pencere açıkken de kullanılabilir kalır
+                if (sibling === node || sibling.inert || sibling.matches("#toast-container, #a11y-widget, script, style")) continue;
+                sibling.inert = true;
+                isolated.push(sibling);
+            }
+        }
+        return isolated;
+    }
+
+    function handleOpen(dialog) {
+        const active = document.activeElement;
+        // Bir pencereden diğerine geçildiyse ilk pencereyi açan öğeyi koru
+        const parent = openDialogs.find(entry => entry.dialog.contains(active));
+        const opener = parent ? parent.opener : active;
+        openDialogs.push({ dialog, opener, isolated: isolate(dialog) });
+        (dialog.querySelector("[data-modal-focus]") || dialog).focus({ preventScroll: true });
+    }
+
+    function handleClose(entry) {
+        openDialogs.splice(openDialogs.indexOf(entry), 1);
+        entry.isolated.forEach(el => { el.inert = false; });
+        const top = openDialogs[openDialogs.length - 1];
+        if (top) {
+            // Kalan pencerenin arka planı, kapanan pencere tarafından ayrılmış olabilir
+            top.isolated.push(...isolate(top.dialog));
+            return;
+        }
+        const canFocus = entry.opener && entry.opener.isConnected && entry.opener.getClientRects().length > 0;
+        const target = canFocus && entry.opener !== document.body ? entry.opener : document.getElementById("main-content");
+        if (target) target.focus({ preventScroll: true });
+    }
+
+    const observer = new MutationObserver(records => {
+        const dialogs = new Set(records.map(record => record.target));
+        // Önce kapananlar işlenir; aynı anda açılan pencere böylece odağı geri kaybetmez
+        dialogs.forEach(dialog => {
+            const entry = openDialogs.find(item => item.dialog === dialog);
+            if (entry && !isOpen(dialog)) handleClose(entry);
+        });
+        dialogs.forEach(dialog => {
+            if (isOpen(dialog) && !openDialogs.some(item => item.dialog === dialog)) handleOpen(dialog);
+        });
+    });
+
+    document.querySelectorAll('[role="dialog"]').forEach(dialog => {
+        dialog.tabIndex = -1;
+        observer.observe(dialog, { attributes: true, attributeFilter: ["style"] });
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+
+        const a11yMenu = document.getElementById("a11y-menu");
+        if (a11yMenu && a11yMenu.classList.contains("active")) {
+            document.getElementById("a11y-close").click();
+            return;
+        }
+        const top = openDialogs[openDialogs.length - 1];
+        const closeButton = top && top.dialog.querySelector("[data-modal-close]");
+        if (closeButton) closeButton.click();
+    });
+}
+
+document.addEventListener("DOMContentLoaded", setupDialogAccessibility);
 
 // --- TOAST BİLDİRİM SİSTEMİ (XSS Korumalı) ---
 function showToast(message, type = "success") {
@@ -117,9 +195,9 @@ function updateAuthUI() {
             if (usernameEl) usernameEl.textContent = user.name;
             if (roleEl) {
                 if (user.role === "admin") {
-                    roleEl.textContent = "YÖNETİCİ";
+                    roleEl.textContent = "Yönetici";
                 } else {
-                    roleEl.textContent = user.role === "disabled" ? "İhtiyaç Sahibi" : "Bağışçı";
+                    roleEl.textContent = user.role === "disabled" ? "İhtiyaç sahibi" : "Bağışçı";
                 }
                 roleEl.className = `badge badge-${user.role}`;
 
@@ -129,10 +207,10 @@ function updateAuthUI() {
                 const oldPoints = userInfoContainer.querySelector(".badge-points");
                 if (oldPoints) oldPoints.remove();
 
-                if (user.is_verified) {
+                if (user.is_verified && user.role !== "admin") {
                     const verifiedBadge = document.createElement("span");
                     verifiedBadge.className = "badge-verified";
-                    verifiedBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> Onaylı';
+                    verifiedBadge.textContent = user.role === "disabled" ? "Raporu onaylı" : "Onaylı";
                     userInfoContainer.appendChild(verifiedBadge);
                 }
 
@@ -151,13 +229,17 @@ function updateAuthUI() {
 
                     const pointsBadge = document.createElement("span");
                     pointsBadge.className = `badge-points ${badgeClass}`;
-                    pointsBadge.innerHTML = `<i class="fa-solid fa-star"></i> ${Number(pts)} Puan - ${escapeHtml(badgeName)}`;
+                    pointsBadge.textContent = `${Number(pts)} puan, ${badgeName}`;
                     userInfoContainer.appendChild(pointsBadge);
                 }
             }
-            const otherNeedsText = document.getElementById("other-needs-text");
-            if (otherNeedsText) {
-                otherNeedsText.textContent = user.role === "donor" ? "Umut Bekleyenler" : "Diğer İlanlar";
+            const intro = document.getElementById("listings-intro");
+            if (intro) {
+                intro.textContent = {
+                    disabled: "Size uygun bir bağışı talep edin veya neye ihtiyacınız olduğunu yazın.",
+                    donor: "Bir ihtiyacı üstlenin veya elinizdeki eşyayı bağışlayın.",
+                    admin: "Yönetici olarak görüntülüyorsunuz."
+                }[user.role] || "";
             }
         }
     } else {
@@ -187,18 +269,80 @@ async function logout() {
 }
 
 // --- AUTH (GİRİŞ/KAYIT) SAYFASI İŞLEMLERİ ---
+function finishLogin(data) {
+    if (data.csrf_token) setCsrfToken(data.csrf_token);
+    localStorage.setItem("user", JSON.stringify(data.user));
+    showToast("Giriş yapıldı.");
+    updateAuthUI();
+    setTimeout(() => {
+        window.location.href = data.user.role === "admin" ? "/admin" : "/listings-view";
+    }, 1000);
+}
+
+// Yönetici girişinde ikinci adım; ilk girişte karekodla kurulum da burada yapılır
+async function openTwoFactorStep(mode) {
+    if (mode === "setup") {
+        const response = await fetch("/api/auth/2fa/setup", {
+            method: "POST",
+            headers: { "X-CSRF-Token": getCsrfToken() }
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            showToast(data.error || "Doğrulama kurulumu açılamadı.", "danger");
+            return;
+        }
+        document.getElementById("twofa-qr").src = data.qr;
+        document.getElementById("twofa-secret").textContent = data.secret.match(/.{1,4}/g).join(" ");
+    }
+    document.getElementById("twofa-setup").style.display = mode === "setup" ? "grid" : "none";
+    document.getElementById("auth-tabs").style.display = "none";
+    document.getElementById("form-login").style.display = "none";
+    document.getElementById("form-2fa").style.display = "block";
+    document.getElementById("twofa-code").focus();
+}
+
+function setupTwoFactorForm() {
+    const form = document.getElementById("form-2fa");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const codeInput = document.getElementById("twofa-code");
+        try {
+            const response = await fetch("/api/auth/2fa/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+                body: JSON.stringify({ code: codeInput.value })
+            });
+            const data = await response.json();
+            if (response.ok) {
+                finishLogin(data);
+                return;
+            }
+            showToast(data.error || "Kod doğrulanamadı.", "danger");
+            codeInput.value = "";
+            codeInput.focus();
+        } catch (err) {
+            showToast("Sunucu ile bağlantı kurulamadı.", "danger");
+        }
+    });
+    document.getElementById("twofa-back").addEventListener("click", () => window.location.reload());
+}
+
 function setupAuthForms() {
     const loginTab = document.getElementById("tab-login");
     const registerTab = document.getElementById("tab-register");
     const loginForm = document.getElementById("form-login");
     const registerForm = document.getElementById("form-register");
-    const registerRole = document.getElementById("register-role");
-    const disabilityGroup = document.getElementById("disability-group");
+    const registerRoles = document.querySelectorAll('input[name="register-role"]');
+    const consentBox = document.getElementById("register-consent-box");
+    const consentInput = document.getElementById("register-consent");
 
     if (loginTab && registerTab) {
         loginTab.addEventListener("click", () => {
             loginTab.classList.add("active");
             registerTab.classList.remove("active");
+            loginTab.setAttribute("aria-pressed", "true");
+            registerTab.setAttribute("aria-pressed", "false");
             loginForm.style.display = "block";
             registerForm.style.display = "none";
         });
@@ -206,27 +350,38 @@ function setupAuthForms() {
         registerTab.addEventListener("click", () => {
             registerTab.classList.add("active");
             loginTab.classList.remove("active");
+            registerTab.setAttribute("aria-pressed", "true");
+            loginTab.setAttribute("aria-pressed", "false");
             registerForm.style.display = "block";
             loginForm.style.display = "none";
         });
     }
 
-    if (registerRole && disabilityGroup) {
-        registerRole.addEventListener("change", (e) => {
-            if (e.target.value === "disabled") {
-                disabilityGroup.style.display = "block";
-                document.getElementById("register-disability").setAttribute("required", "required");
-            } else {
-                disabilityGroup.style.display = "none";
-                document.getElementById("register-disability").removeAttribute("required");
-            }
-        });
+    if (registerRoles.length && consentBox) {
+        // Engellilik bilgisi özel nitelikli veridir; açık rıza yalnızca bu rol seçildiğinde istenir
+        const onRoleChange = (e) => {
+            const needsConsent = e.target.value === "disabled";
+            consentBox.style.display = needsConsent ? "block" : "none";
+            consentInput.required = needsConsent;
+            if (!needsConsent) consentInput.checked = false;
+        };
+        registerRoles.forEach(input => input.addEventListener("change", onRoleChange));
+
+        // Ana sayfadaki "Bir ihtiyacım var" / "Bağış yapmak istiyorum" düğmeleri rolü seçili getirir
+        const requested = [...registerRoles].find(
+            input => input.value === new URLSearchParams(window.location.search).get("rol")
+        );
+        if (requested && registerTab) {
+            registerTab.click();
+            requested.click();
+        }
     }
 
     if (loginForm) {
         loginForm.addEventListener("submit", async (e) => {
             e.preventDefault();
             const email = document.getElementById("login-email").value;
+            const password = document.getElementById("login-password").value;
 
             try {
                 const response = await fetch("/api/auth/login", {
@@ -235,19 +390,19 @@ function setupAuthForms() {
                         "Content-Type": "application/json",
                         "X-CSRF-Token": getCsrfToken()
                     },
-                    body: JSON.stringify({ email })
+                    body: JSON.stringify({ email, password })
                 });
 
                 const data = await response.json();
 
                 if (response.ok) {
                     if (data.csrf_token) setCsrfToken(data.csrf_token);
-                    localStorage.setItem("user", JSON.stringify(data.user));
-                    showToast("Giriş başarılı! Yönlendiriliyorsunuz...");
-                    updateAuthUI();
-                    setTimeout(() => {
-                        window.location.href = "/listings-view";
-                    }, 1000);
+                    if (data.two_factor) {
+                        document.getElementById("login-password").value = "";
+                        await openTwoFactorStep(data.two_factor);
+                        return;
+                    }
+                    finishLogin(data);
                 } else {
                     showToast(data.error || "Giriş başarısız.", "danger");
                 }
@@ -262,17 +417,18 @@ function setupAuthForms() {
             e.preventDefault();
             const name = document.getElementById("register-name").value;
             const email = document.getElementById("register-email").value;
-            const role = document.getElementById("register-role").value;
-            const disability_summary = document.getElementById("register-disability").value;
+            const password = document.getElementById("register-password").value;
+            const role = document.querySelector('input[name="register-role"]:checked')?.value || "";
             const phoneEl = document.getElementById("register-phone");
             const addressEl = document.getElementById("register-address");
 
-            const payload = { name, email, role };
+            const payload = {
+                name, email, role, password, auto_login: true,
+                notice_read: document.getElementById("register-notice").checked,
+                health_consent: consentInput.checked
+            };
             if (phoneEl && phoneEl.value.trim()) payload.phone = phoneEl.value.trim();
             if (addressEl && addressEl.value.trim()) payload.address = addressEl.value.trim();
-            if (role === "disabled") {
-                payload.disability_summary = disability_summary;
-            }
 
             try {
                 const response = await fetch("/api/auth/register", {
@@ -287,9 +443,13 @@ function setupAuthForms() {
                 const data = await response.json();
 
                 if (response.ok) {
-                    showToast("Kayıt başarılı! Giriş yapabilirsiniz.");
-                    registerForm.reset();
-                    loginTab.click();
+                    if (data.csrf_token) setCsrfToken(data.csrf_token);
+                    localStorage.setItem("user", JSON.stringify(data.user));
+                    showToast("Hesabınız açıldı.");
+                    updateAuthUI();
+                    setTimeout(() => {
+                        window.location.href = "/listings-view";
+                    }, 1000);
                 } else {
                     showToast(data.error || "Kayıt başarısız.", "danger");
                 }
@@ -308,7 +468,7 @@ async function loadListings(silent = false) {
     if (!grid) return;
 
     if (!silent) {
-        grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 3rem;"><i class="fa-solid fa-spinner fa-spin fa-2xl" style="color: var(--secondary);"></i><p style="margin-top: 1rem; color: var(--text-muted);">İlanlar yükleniyor...</p></div>';
+        grid.innerHTML = '<div class="empty"><p>İlanlar yükleniyor.</p></div>';
     }
 
     try {
@@ -321,6 +481,7 @@ async function loadListings(silent = false) {
 
         allListings = freshListings;
         populateReportListingSelect();
+        populateCityFilter();
         if (typeof applyFilters === "function") {
             applyFilters();
         } else {
@@ -328,292 +489,297 @@ async function loadListings(silent = false) {
         }
     } catch (err) {
         if (!silent) {
-            grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 3rem; color: var(--danger);"><i class="fa-solid fa-triangle-exclamation fa-2xl"></i><p style="margin-top: 1rem;">İlanlar yüklenirken bir hata oluştu.</p></div>';
+            grid.innerHTML = '<div class="empty"><p>İlanlar yüklenemedi.</p><button type="button" class="btn" onclick="loadListings()">Tekrar dene</button></div>';
         }
     }
 }
 
-function getApprovalBadgeMarkup(l) {
-    if (l.listing_type !== "need") return "";
-    if (l.approval_status === "approved") {
-        return '<span class="px-2 py-1 bg-emerald-50 text-emerald-700 rounded-md text-xs font-semibold"><i class="fa-solid fa-circle-check"></i> Onaylı İlan</span>';
+const LISTING_STATUS_TAGS = {
+    rejected: ["tag--bad", "Reddedildi"],
+    insufficient_document: ["tag--wait", "Belge yetersiz"],
+    pending_verification: ["tag--wait", "Yönetici onayı bekliyor"]
+};
+
+const CATEGORY_ICONS = {
+    "Medikal": "fa-heart-pulse",
+    "Erişilebilirlik": "fa-universal-access",
+    "Eğitim": "fa-book-open",
+    "Teknoloji": "fa-laptop"
+};
+
+function listingTypeTag(l) {
+    return l.listing_type === "need"
+        ? '<span class="tag tag--need">İhtiyaç</span>'
+        : '<span class="tag tag--donation">Bağış</span>';
+}
+
+function listingPlace(l) {
+    return [l.district, l.city].filter(Boolean).join(", ");
+}
+
+function contactMarkup(title, name, phone, address) {
+    return `
+        <dl class="contact">
+            <dt>${title}</dt>
+            <dd>${escapeHtml(name || "")}</dd>
+            <dd><a href="tel:${escapeHtml(String(phone || "").replace(/[^\d+]/g, ""))}">${escapeHtml(phone || "")}</a></dd>
+            <dd>${escapeHtml(address || "")}</dd>
+        </dl>`;
+}
+
+function cargoCodeMarkup(l, note) {
+    return `
+        <div class="cargo">
+            <strong>${escapeHtml(l.cargo_company)}</strong>
+            <code>${escapeHtml(l.cargo_code)}</code>
+            ${note}
+        </div>`;
+}
+
+// Eşyayı alacak engelli bireyin gördüğü teslimat bilgisi
+function recipientDeliveryMarkup(l, button) {
+    const id = Number(l.id);
+    const senderName = escapeHtml((l.listing_type === "need" ? l.matched_donor_name : l.creator_name) || "Bağışçı");
+    const status = l.delivery_method === "hand"
+        ? `<p>${senderName} teslimat için sizi arayacak.</p>`
+        : (l.cargo_code
+            ? cargoCodeMarkup(l, "Bağışçı paketi bu kodla gönderecek.")
+            : "<p>Kargo kodunuz hazırlanıyor. Bağışçı adresinizi görmüyor.</p>");
+    return `${status}
+        ${button(`closeListing(${id})`, "Teslim aldım", "btn--donate")}
+        ${l.listing_type === "donation" ? button(`cancelMatch(${id})`, "Talebimi geri çek", "btn--danger btn--sm") : ""}`;
+}
+
+// Eşyayı gönderecek bağışçının gördüğü teslimat bilgisi; kargoda alıcının bilgileri hiç gelmez
+function senderDeliveryMarkup(l, button) {
+    const id = Number(l.id);
+    const isNeed = l.listing_type === "need";
+    const parts = [];
+    if (l.delivery_method === "hand") {
+        parts.push(isNeed
+            ? contactMarkup("Alıcının bilgileri", l.creator_name, l.contact_phone, l.contact_address)
+            : contactMarkup("Alıcının bilgileri", l.claimer_name, l.claimer_phone, l.claimer_address));
+        parts.push(button(`closeListing(${id})`, "Teslim ettim", "btn--donate"));
+    } else if (l.cargo_code) {
+        parts.push(cargoCodeMarkup(l, "Paketi şubeye bırakırken bu kodu söyleyin. Alıcı adresi gerekmez."));
+    } else {
+        parts.push("<p>Eşleştiniz. Kargo kodu hazırlanıyor, burada görünecek.</p>");
     }
-    if (l.approval_status === "rejected") {
-        return '<span class="px-2 py-1 bg-red-50 text-red-700 rounded-md text-xs font-semibold"><i class="fa-solid fa-circle-xmark"></i> Reddedildi</span>';
+    if (isNeed) {
+        const query = encodeURIComponent(l.title);
+        parts.push(`<a href="https://www.google.com/search?tbm=shop&q=${query}" target="_blank" rel="noopener noreferrer" class="btn btn--sm">Mağazalarda ara</a>`);
+        parts.push(button(`cancelMatch(${id})`, "Vazgeç", "btn--danger btn--sm"));
     }
-    if (l.approval_status === "insufficient_document") {
-        return '<span class="px-2 py-1 bg-amber-50 text-amber-800 rounded-md text-xs font-semibold"><i class="fa-solid fa-file-circle-exclamation"></i> Yetersiz Belge</span>';
+    return parts.join("");
+}
+
+// İlanın durumuna ve bakan kişiye göre sağ sütunda gösterilecek bilgi ve düğmeler
+function listingActionsMarkup(l, user) {
+    const id = Number(l.id);
+    const isNeed = l.listing_type === "need";
+    const isOwner = Boolean(user) && user.id === l.created_by;
+    const isPartner = Boolean(user) && user.id === l.matched_donor_id;
+    const partnerName = escapeHtml(l.matched_donor_name || "bir üye");
+    const button = (action, label, variant = "") =>
+        `<button type="button" onclick="${action}" class="btn ${variant}">${label}</button>`;
+
+    if (l.status === "closed") return "<p>Teslim edildi, ilan tamamlandı.</p>";
+
+    if (l.awaits_owner_approval) {
+        if (isOwner) {
+            const completed = Number(l.matched_donor_completed || 0);
+            return `
+                <div class="note note--warn">
+                    <strong>${partnerName}</strong> ihtiyacınızı karşılamak istiyor.
+                    ${completed ? `Daha önce ${completed} teslimat tamamladı.` : "Sitede henüz tamamladığı bir teslimat yok."}
+                </div>
+                ${button(`openAcceptModal(${id})`, "Kabul et", "btn--donate")}
+                ${button(`declineMatch(${id}, ${Number(l.matched_donor_id)})`, "Reddet")}`;
+        }
+        if (isPartner) {
+            return `<p>Teklifiniz iletildi. İhtiyaç sahibi kabul edince teslimat bilgisi burada görünecek.</p>
+                ${button(`cancelMatch(${id})`, "Teklifimi geri çek", "btn--danger btn--sm")}`;
+        }
+        return "<p>Bir bağışçının teklifi değerlendiriliyor.</p>";
     }
-    return '<span class="px-2 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-semibold"><i class="fa-solid fa-hourglass-half"></i> İncelemede</span>';
+
+    if (l.status !== "open") {
+        // İhtiyaç ilanında alıcı ilanın sahibi, bağış ilanında talep eden kişidir
+        const isRecipient = isNeed ? isOwner : isPartner;
+        const isSender = isNeed ? isPartner : isOwner;
+        if (isRecipient) return recipientDeliveryMarkup(l, button);
+        if (isSender) return senderDeliveryMarkup(l, button);
+        return "<p>Eşleşti, teslimat bekleniyor.</p>";
+    }
+
+    if (isOwner) {
+        const waiting = isNeed && l.approval_status !== "approved"
+            ? "Raporunuz onaylanınca ilanınız yayınlanır."
+            : (isNeed ? "İlanınız yayında. Bir bağışçı bekleniyor." : "İlanınız yayında. Bir talep bekleniyor.");
+        const reason = l.rejection_reason ? `<p class="note note--warn">${escapeHtml(l.rejection_reason)}</p>` : "";
+        return `${reason}<p>${waiting}</p>${button(`deleteListing(${id})`, "İlanı kaldır", "btn--danger btn--sm")}`;
+    }
+
+    if (!user) {
+        return `<a href="/auth/view" class="btn">${isNeed ? "Destek olmak için giriş yapın" : "Talep etmek için giriş yapın"}</a>`;
+    }
+    if (!isNeed && user.role === "disabled") {
+        return user.is_verified
+            ? button(`matchListing(${id})`, "Talep et", "btn--donate")
+            : "<p>Talep edebilmek için önce raporunuzun onaylanması gerekiyor.</p>";
+    }
+    if (isNeed && user.role === "donor" && l.approval_status === "approved") {
+        return button(`matchListing(${id})`, "Bu ihtiyacı karşıla", "btn--donate")
+            + "<p>Elinizdeki eşyayı verebilir veya yenisini alabilirsiniz.</p>";
+    }
+    return `<p>${isNeed ? "Bir bağışçı bekleniyor." : "Bir talep bekleniyor."}</p>`;
+}
+
+function listingMarkup(l, user, index) {
+    const statusTag = l.listing_type === "need" && l.status === "open" ? LISTING_STATUS_TAGS[l.approval_status] : null;
+    const photo = l.image_url
+        ? `<img class="listing-photo" loading="${index < 4 ? "eager" : "lazy"}" alt="İlan fotoğrafı: ${escapeHtml(l.title)}" src="${escapeHtml(l.image_url.startsWith("http") ? l.image_url : `/static/${l.image_url}`)}">`
+        : `<div class="listing-photo listing-photo--none" aria-hidden="true"><i class="fa-solid ${CATEGORY_ICONS[l.category] || "fa-box-open"}"></i></div>`;
+    const place = listingPlace(l);
+    const report = l.creator_percentage && l.creator_group
+        ? `Raporu onaylı (%${escapeHtml(l.creator_percentage)} ${escapeHtml(l.creator_group)})`
+        : "Raporu onaylı";
+
+    return `
+        <article class="listing">
+            ${photo}
+            <div>
+                <div class="listing-tags">
+                    ${listingTypeTag(l)}
+                    <span class="muted">${escapeHtml(l.category)}</span>
+                    ${statusTag ? `<span class="tag ${statusTag[0]}">${statusTag[1]}</span>` : ""}
+                </div>
+                <h2>${escapeHtml(l.title)}</h2>
+                <p class="listing-text">${escapeHtml(l.description)}</p>
+                <div class="listing-meta">
+                    ${place ? `<span>${escapeHtml(place)}</span>` : ""}
+                    <span>${escapeHtml(l.creator_name)}</span>
+                    ${l.creator_is_verified && l.listing_type === "need" ? `<span class="verified"><i class="fa-solid fa-check" aria-hidden="true"></i> ${report}</span>` : ""}
+                </div>
+            </div>
+            <div class="listing-actions">${listingActionsMarkup(l, user)}</div>
+        </article>`;
 }
 
 function displayListings(listings) {
     const grid = document.getElementById("listings-grid");
     if (!grid) return;
 
+    const count = document.getElementById("listings-count");
+    if (count) count.textContent = listings.length ? `${listings.length} ilan` : "";
+
     if (listings.length === 0) {
-        grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 3rem; color: var(--text-muted);"><i class="fa-solid fa-folder-open fa-2xl"></i><p style="margin-top: 1rem;">Henüz uygun ilan bulunmuyor.</p></div>';
+        grid.innerHTML = allListings.length === 0
+            ? '<div class="empty"><p>Henüz ilan yok. İlk ilanı siz açabilirsiniz.</p></div>'
+            : '<div class="empty"><p>Bu aramaya uyan ilan yok.</p><button type="button" class="btn" onclick="clearFilters()">Filtreleri temizle</button></div>';
         return;
     }
 
-    const currentUser = getLoggedInUser();
-
-    grid.innerHTML = listings.map(l => {
-        let actionBtn = "";
-
-        if (l.status === "open") {
-            if (l.listing_type === "donation") {
-                if (currentUser && currentUser.role === "disabled") {
-                    if (currentUser.is_verified) {
-                        actionBtn = `
-                        <button onclick="matchListing(${Number(l.id)})" class="flex-1 flex items-center justify-center gap-2 bg-teal-500 hover:bg-teal-600 text-white font-semibold py-2.5 px-2 rounded-xl active:scale-95 transition-transform duration-200 shadow-sm text-sm sm:text-base">
-                          <span class="text-lg">🤝</span>
-                          <span>İhtiyacım Var (Talep Et)</span>
-                        </button>`;
-                    } else {
-                        actionBtn = '<div class="w-full text-center bg-orange-50 text-orange-700 font-semibold py-2.5 px-4 rounded-xl text-sm border border-orange-200"><i class="fa-solid fa-shield-halved"></i> Talep Etmek İçin Raporunuzu Yükleyip Onay Bekleyin</div>';
-                    }
-                } else if (currentUser && currentUser.role === "donor") {
-                    if (currentUser.id === l.created_by) {
-                        actionBtn = `
-                        <div class="w-full text-center text-gray-500 font-medium py-2 text-sm mb-2"><i class="fa-solid fa-info-circle"></i> İhtiyaç Sahibinin Talebi Bekleniyor</div>
-                        <div class="flex justify-end mt-1">
-                            <button onclick="deleteListing(${Number(l.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 font-medium py-1.5 px-3 rounded-lg transition-colors text-xs border border-red-200"><i class="fa-solid fa-trash"></i> Bağış İlanını Kaldır</button>
-                        </div>`;
-                    } else {
-                        actionBtn = '<div class="w-full text-center text-gray-500 font-medium py-2 text-sm"><i class="fa-solid fa-info-circle"></i> İhtiyaç Sahibinin Talebi Bekleniyor</div>';
-                    }
-                } else {
-                    actionBtn = '<a href="/auth/view" class="w-full text-center bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 px-4 rounded-xl transition-colors duration-200 text-sm"><i class="fa-solid fa-lock"></i> Talep Etmek İçin Giriş Yap</a>';
-                }
-            } else if (l.listing_type === "need") {
-                if (currentUser && currentUser.role === "donor" && l.approval_status === "approved") {
-                    actionBtn = `
-                    <div class="flex flex-col sm:flex-row gap-2 w-full">
-                        <button onclick="matchListing(${Number(l.id)}, 'donate')" class="flex-1 flex items-center justify-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-1 rounded-xl active:scale-95 transition-transform duration-200 shadow-sm text-sm">
-                            <span class="text-lg">📦</span>
-                            <span>Elindekini Bağışla</span>
-                        </button>
-                        <button onclick="matchListing(${Number(l.id)}, 'purchase')" class="flex-1 flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-1 rounded-xl active:scale-95 transition-transform duration-200 shadow-sm text-sm">
-                            <span class="text-lg">🛒</span>
-                            <span>Üstlen (Satın Al)</span>
-                        </button>
-                    </div>`;
-                } else if (currentUser && currentUser.role === "disabled" && currentUser.id === l.created_by) {
-                    const noticeText = l.rejection_reason
-                        ? `<div class="w-full text-left bg-amber-50 text-amber-800 border border-amber-200 p-2.5 rounded-lg text-xs mb-2">${escapeHtml(l.rejection_reason)}</div>`
-                        : '';
-                    actionBtn = `
-                    <div class="w-full">
-                        ${noticeText}
-                        <div class="w-full text-center text-gray-500 font-medium py-1 text-sm mb-2">
-                            ${l.approval_status === 'approved' ? '<i class="fa-solid fa-info-circle"></i> Bağışçının Desteği Bekleniyor' : '<i class="fa-solid fa-clock"></i> Yönetici Rapor İncelemesi Bekleniyor'}
-                        </div>
-                        <div class="flex justify-end mt-1">
-                            <button onclick="deleteListing(${Number(l.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 font-medium py-1.5 px-3 rounded-lg transition-colors text-xs border border-red-200"><i class="fa-solid fa-trash"></i> Talebimi Kaldır</button>
-                        </div>
-                    </div>`;
-                } else if (currentUser && currentUser.role === "disabled") {
-                    actionBtn = '<div class="w-full text-center text-gray-500 font-medium py-2 text-sm"><i class="fa-solid fa-info-circle"></i> Bağışçının Desteği Bekleniyor</div>';
-                } else {
-                    actionBtn = '<a href="/auth/view" class="w-full text-center bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 px-4 rounded-xl transition-colors duration-200 text-sm"><i class="fa-solid fa-lock"></i> Destek Olmak İçin Giriş Yap</a>';
-                }
-            }
-        } else if (l.status === "closed") {
-            const safeDonorName = escapeHtml(l.matched_donor_name || "Bir Üye");
-            actionBtn = `<div class="w-full text-center bg-slate-100 text-slate-700 border border-slate-200 font-semibold py-2.5 px-3 rounded-xl text-sm"><i class="fa-solid fa-award text-emerald-600 mr-1"></i> Dayanışma Tamamlandı (${safeDonorName})</div>`;
-        } else {
-            const safeDonorName = escapeHtml(l.matched_donor_name || "Bir Üye");
-            if (l.listing_type === "donation") {
-                const isCreator = currentUser && currentUser.id === l.created_by;
-                const isMatchedUser = currentUser && currentUser.id === l.matched_donor_id;
-                if (isCreator && l.claimer_name) {
-                    actionBtn = `
-                    <div class="flex-1 w-full">
-                        <div class="w-full bg-teal-50 p-4 rounded-xl border border-teal-200 mt-2 mb-2">
-                            <div class="text-sm font-bold text-teal-800 mb-2 border-b border-teal-200 pb-1"><i class="fa-solid fa-address-book"></i> Talep Edenin İletişim Bilgileri</div>
-                            <p class="text-xs text-teal-900 mb-1"><strong><i class="fa-solid fa-user text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_name)}</p>
-                            <p class="text-xs text-teal-900 mb-1"><strong><i class="fa-solid fa-phone text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_phone)}</p>
-                            <p class="text-xs text-teal-900"><strong><i class="fa-solid fa-map-location-dot text-teal-600 w-4"></i></strong> ${escapeHtml(l.claimer_address)}</p>
-                        </div>
-                        <div class="flex justify-end mt-1">
-                            <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Edildi</button>
-                        </div>
-                    </div>`;
-                } else if (isMatchedUser) {
-                    actionBtn = `
-                    <div class="w-full">
-                        <div class="w-full text-center bg-emerald-50 text-emerald-600 border border-emerald-200 font-medium py-2 rounded-xl text-sm mb-2"><i class="fa-solid fa-circle-check"></i> Bu ilanı siz talep ettiniz.</div>
-                        <div class="flex justify-between gap-2 mt-1">
-                            <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Aldım</button>
-                            <button onclick="cancelMatch(${Number(l.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 font-medium py-1.5 px-3 rounded-lg transition-colors text-xs border border-red-200"><i class="fa-solid fa-xmark"></i> Talebimi İptal Et</button>
-                        </div>
-                    </div>`;
-                } else {
-                    actionBtn = `<div class="w-full text-center bg-emerald-50 text-emerald-600 border border-emerald-200 font-medium py-2 rounded-xl text-sm"><i class="fa-solid fa-circle-check"></i> ${safeDonorName} isimli üyeye rezerve edildi</div>`;
-                }
-            } else {
-                const isCreator = currentUser && currentUser.id === l.created_by;
-                const isMatchedDonor = currentUser && currentUser.id === l.matched_donor_id;
-                if (isMatchedDonor) {
-                    actionBtn = `
-                    <div class="w-full">
-                    ${l.contact_phone ? `
-                    <div class="flex-1 w-full bg-blue-50 p-4 rounded-xl border border-blue-200 mt-2 mb-2">
-                        <div class="text-sm font-bold text-blue-800 mb-2 border-b border-blue-200 pb-1"><i class="fa-solid fa-address-book"></i> İhtiyaç Sahibinin İletişim Bilgileri</div>
-                        <p class="text-xs text-blue-900 mb-1"><strong><i class="fa-solid fa-user text-blue-600 w-4"></i></strong> ${escapeHtml(l.creator_name)}</p>
-                        <p class="text-xs text-blue-900 mb-1"><strong><i class="fa-solid fa-phone text-blue-600 w-4"></i></strong> ${escapeHtml(l.contact_phone)}</p>
-                        <p class="text-xs text-blue-900"><strong><i class="fa-solid fa-map-location-dot text-blue-600 w-4"></i></strong> ${escapeHtml(l.contact_address)}</p>
-                    </div>` : '<div class="w-full text-center bg-blue-50 text-blue-600 border border-blue-200 font-medium py-2 rounded-xl text-sm mb-2"><i class="fa-solid fa-circle-check"></i> Bu ihtiyacı siz üstlendiniz.</div>'}
-                    <div class="flex justify-between gap-2 mt-1">
-                        <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Edildi</button>
-                        <button onclick="cancelMatch(${Number(l.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 font-medium py-1.5 px-3 rounded-lg transition-colors text-xs border border-red-200"><i class="fa-solid fa-xmark"></i> İşlemi İptal Et</button>
-                    </div>
-                    </div>`;
-                } else if (isCreator) {
-                    actionBtn = `
-                    <div class="w-full">
-                        <div class="w-full text-center bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium py-2 rounded-xl text-sm mb-2"><i class="fa-solid fa-hand-holding-heart"></i> Talebiniz ${safeDonorName} tarafından üstlenildi</div>
-                        <div class="flex justify-end mt-1">
-                            <button onclick="closeListing(${Number(l.id)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-1.5 px-3 rounded-lg transition-colors text-xs"><i class="fa-solid fa-check-double"></i> Teslim Aldım</button>
-                        </div>
-                    </div>`;
-                } else {
-                    actionBtn = `<div class="w-full text-center bg-emerald-50 text-emerald-600 border border-emerald-200 font-medium py-2 rounded-xl text-sm"><i class="fa-solid fa-hand-holding-heart"></i> Bu ihtiyaç ${safeDonorName} tarafından karşılandı</div>`;
-                }
-            }
-        }
-
-        let verifiedBadgeMarkup = "";
-        if (l.creator_is_verified) {
-            let details = "";
-            if (l.creator_percentage && l.creator_group) {
-                details = ` (%${escapeHtml(l.creator_percentage)} ${escapeHtml(l.creator_group)})`;
-            }
-            verifiedBadgeMarkup = `
-            <div class="flex items-center gap-1 text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md text-xs font-medium" title="Manuel İnceleme Onaylı">
-              <i class="fa-solid fa-circle-check"></i>
-              <span>Onaylı${details}</span>
-            </div>`;
-        }
-
-        let imageMarkup = '<div class="h-48 bg-gray-100 flex items-center justify-center text-gray-400"><i class="fa-solid fa-image text-4xl opacity-50"></i></div>';
-        if (l.image_url) {
-            const safeUrl = escapeHtml(l.image_url.startsWith('http') ? l.image_url : `/static/${l.image_url}`);
-            imageMarkup = `<img src="${safeUrl}" alt="İlan Görseli" class="w-full h-48 object-cover border-b border-gray-100">`;
-        }
-
-        const cardBorderColor = l.listing_type === 'need' ? 'border-orange-200' : 'border-gray-100';
-        const badgeType = l.listing_type === 'need'
-            ? `<span class="px-3 py-1 bg-orange-100 text-orange-700 text-xs font-bold rounded-full uppercase tracking-wider"><i class="fa-solid fa-bullhorn mr-1"></i> İHTİYAÇ: ${escapeHtml(l.category)}</span>`
-            : `<span class="px-3 py-1 bg-indigo-50 text-indigo-600 text-xs font-bold rounded-full uppercase tracking-wider"><i class="fa-solid fa-gift mr-1"></i> BAĞIŞ: ${escapeHtml(l.category)}</span>`;
-
-        let locationMarkup = "";
-        if (l.city && l.district) {
-            const locColor = l.listing_type === 'need' ? 'text-orange-600' : 'text-indigo-600';
-            locationMarkup = `<div class="text-xs ${locColor} mt-2 flex items-center gap-1 font-medium"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(l.city)} / ${escapeHtml(l.district)}</div>`;
-        } else if (l.city) {
-            const locColor = l.listing_type === 'need' ? 'text-orange-600' : 'text-indigo-600';
-            locationMarkup = `<div class="text-xs ${locColor} mt-2 flex items-center gap-1 font-medium"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(l.city)}</div>`;
-        }
-
-        return `
-            <div class="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow duration-300 border ${cardBorderColor} overflow-hidden flex flex-col h-full text-left">
-              ${imageMarkup}
-              <div class="p-5 flex-1 flex flex-col">
-                <div class="flex items-center justify-between gap-2 flex-wrap mb-3">
-                  ${badgeType}
-                  ${verifiedBadgeMarkup}
-                  ${getApprovalBadgeMarkup(l)}
-                </div>
-                <h3 class="text-xl font-bold text-gray-900 mb-2 line-clamp-2">
-                  ${escapeHtml(l.title)}
-                </h3>
-                <p class="text-gray-600 text-sm line-clamp-3 mb-4 flex-1">
-                  ${escapeHtml(l.description)}
-                </p>
-                <div class="text-xs text-gray-500 mt-2 flex items-center justify-between">
-                  <div class="flex items-center gap-1">
-                    <i class="fa-solid fa-user"></i> <strong>${escapeHtml(l.creator_name)}</strong>
-                  </div>
-                  ${locationMarkup}
-                </div>
-              </div>
-              <div class="p-4 pt-0 mt-auto flex gap-3 w-full">
-                ${actionBtn}
-              </div>
-            </div>
-        `;
-    }).join("");
+    const user = getLoggedInUser();
+    // Karşılık verilebilecek ilanlar üstte, tamamlananlar en altta
+    const statusRank = { open: 0, matched: 1, closed: 2 };
+    // Kullanıcının kararını bekleyen teklifler her zaman en üstte
+    const rank = l => (l.awaits_owner_approval && user && l.created_by === user.id ? -1 : statusRank[l.status] ?? 1);
+    grid.innerHTML = [...listings]
+        .sort((a, b) => rank(a) - rank(b))
+        .map((l, index) => listingMarkup(l, user, index))
+        .join("");
 }
 
-let currentMainFilter = 'all';
+// Ana sayfadaki "Şu an açık ilanlar" listesi
+async function loadHomeListings() {
+    const list = document.getElementById("home-listings");
+    if (!list) return;
+
+    const user = getLoggedInUser();
+    const actions = document.getElementById("home-actions");
+    if (user && actions) {
+        const own = {
+            disabled: '<a href="/listings-view?yeni=1" class="btn btn--need btn--lg">İhtiyaç ilanı aç</a>',
+            donor: '<a href="/listings-view?yeni=1" class="btn btn--donate btn--lg">Bağış ilanı aç</a>',
+            admin: '<a href="/admin" class="btn btn--donate btn--lg">Yönetim paneline git</a>'
+        }[user.role] || "";
+        actions.innerHTML = `${own}<a href="/listings-view" class="btn btn--lg">İlanlara göz at</a>`;
+    }
+
+    try {
+        const response = await fetch("/api/listings");
+        if (!response.ok) throw new Error();
+        const open = (await response.json())
+            .filter(l => l.status === "open" && (l.listing_type === "donation" || l.approval_status === "approved"))
+            .slice(0, 5);
+        list.innerHTML = open.length
+            ? open.map(l => `
+                <li class="board-item">
+                    ${listingTypeTag(l)}
+                    <strong>${escapeHtml(l.title)}</strong>
+                    <span>${escapeHtml(listingPlace(l) || l.category)}</span>
+                </li>`).join("")
+            : '<li class="board-empty">Şu an açık ilan yok. İlk ilanı siz açabilirsiniz.</li>';
+    } catch (err) {
+        list.innerHTML = '<li class="board-empty">İlanlar yüklenemedi. Sayfayı yenileyip tekrar deneyin.</li>';
+    }
+}
+
+let currentMainFilter = "all";
 
 function setMainFilter(filterType) {
     currentMainFilter = filterType;
-
-    const buttons = document.querySelectorAll(".main-filter-btn");
-    buttons.forEach(b => {
-        if (b.getAttribute("data-filter") === filterType) {
-            b.classList.add("ring-4", "shadow-md");
-            if (filterType === 'my-listings') b.classList.add("border-blue-500");
-            else if (filterType === 'other-needs') b.classList.add("border-orange-500");
-            else if (filterType === 'donations') b.classList.add("border-teal-500");
-            b.classList.remove("border-gray-200");
-        } else {
-            b.classList.remove("ring-4", "shadow-md", "border-blue-500", "border-orange-500", "border-teal-500");
-            b.classList.add("border-gray-200");
-        }
-    });
-
     applyFilters();
+}
+
+function clearFilters() {
+    ["search-input", "filter-category", "filter-city"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+    });
+    setMainFilter("all");
+}
+
+function populateCityFilter() {
+    const select = document.getElementById("filter-city");
+    if (!select) return;
+    const selected = select.value;
+    const cities = [...new Set(allListings.map(l => l.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr"));
+    select.replaceChildren(new Option("Tüm iller", ""), ...cities.map(city => new Option(city, city)));
+    if (cities.includes(selected)) select.value = selected;
 }
 
 function applyFilters() {
-    let filtered = allListings;
-    const currentUser = getLoggedInUser();
+    const user = getLoggedInUser();
+    const isMine = l => Boolean(user) && (l.created_by === user.id || l.matched_donor_id === user.id);
 
-    if (currentMainFilter === 'my-listings') {
-        if (!currentUser) {
-            filtered = [];
-        } else {
-            filtered = allListings.filter(l => {
-                if (l.created_by === currentUser.id) return true;
-                if (currentUser.role === 'donor' && l.matched_donor_id === currentUser.id) return true;
-                return false;
-            });
-        }
-    } else if (currentMainFilter === 'other-needs') {
-        filtered = allListings.filter(l => l.listing_type === 'need');
-        if (currentUser) {
-            filtered = filtered.filter(l => l.created_by !== currentUser.id);
-        }
-    } else if (currentMainFilter === 'donations') {
-        filtered = allListings.filter(l => l.listing_type === 'donation');
-        if (currentUser) {
-            filtered = filtered.filter(l => l.created_by !== currentUser.id);
-        }
-    }
+    document.querySelectorAll(".main-filter-btn").forEach(button => {
+        const filter = button.dataset.filter;
+        button.setAttribute("aria-pressed", String(filter === currentMainFilter));
+        if (filter === "my-listings") button.style.display = user && user.role !== "admin" ? "" : "none";
+    });
 
-    const searchInput = document.getElementById("search-input");
-    const query = searchInput ? searchInput.value.toLowerCase() : "";
-    if (query) {
-        filtered = filtered.filter(l =>
-            l.title.toLowerCase().includes(query) ||
-            (l.description && l.description.toLowerCase().includes(query)) ||
-            (l.category && l.category.toLowerCase().includes(query)) ||
-            (l.creator_name && l.creator_name.toLowerCase().includes(query))
-        );
-    }
+    const byType = {
+        "my-listings": isMine,
+        "other-needs": l => l.listing_type === "need",
+        "donations": l => l.listing_type === "donation"
+    }[currentMainFilter] || (() => true);
+    const value = id => (document.getElementById(id)?.value || "").trim();
+    const query = value("search-input").toLocaleLowerCase("tr");
+    const category = value("filter-category");
+    const city = value("filter-city");
 
-    displayListings(filtered);
+    displayListings(allListings.filter(l =>
+        byType(l)
+        && (!category || l.category === category)
+        && (!city || l.city === city)
+        && (!query || [l.title, l.description, l.category, l.creator_name, l.city, l.district]
+            .some(text => text && text.toLocaleLowerCase("tr").includes(query)))
+    ));
 }
 
-function filterBySearch() {
-    applyFilters();
-}
-
-async function matchListing(listingId, actionType = 'default') {
+async function matchListing(listingId) {
     const user = getLoggedInUser();
     const listing = allListings.find(l => l.id === listingId);
     if (!listing) return;
@@ -635,6 +801,10 @@ async function matchListing(listingId, actionType = 'default') {
         if (claimModalBackdrop && claimListingId) {
             claimListingId.value = listingId;
             if (claimName) claimName.value = user.name;
+            const claimPhone = document.getElementById("claim-phone");
+            const claimAddress = document.getElementById("claim-address");
+            if (claimPhone && !claimPhone.value && user.phone) claimPhone.value = user.phone;
+            if (claimAddress && !claimAddress.value && user.address) claimAddress.value = user.address;
 
             claimModalBackdrop.style.display = "flex";
             setTimeout(() => {
@@ -651,16 +821,11 @@ async function matchListing(listingId, actionType = 'default') {
             return;
         }
 
-        let newTab = null;
-        if (actionType === 'purchase') {
-            newTab = window.open("about:blank", "_blank");
-        }
-
-        submitMatchRequest(listingId, {}, actionType === 'purchase', newTab);
+        submitMatchRequest(listingId, {});
     }
 }
 
-async function submitMatchRequest(listingId, payload, isNeedMatch = false, newTab = null) {
+async function submitMatchRequest(listingId, payload) {
     try {
         const response = await fetch(`/api/listings/${listingId}/match`, {
             method: "POST",
@@ -676,24 +841,66 @@ async function submitMatchRequest(listingId, payload, isNeedMatch = false, newTa
         if (response.ok) {
             showToast(data.message || "Eşleşme başarıyla tamamlandı.");
             loadListings();
-
-            if (data.cargo_code) {
-                alert(`EŞLEŞME BAŞARILI!\n\nDemo Lojistik Kargo Kodu: ${data.cargo_code}\nUmut Bağı'na desteğiniz için teşekkürler!`);
-            }
-
-            if (isNeedMatch && newTab) {
-                const searchQuery = encodeURIComponent((data.listing && data.listing.title) || "engelli destek ekipmanı");
-                newTab.location.href = `https://www.google.com/search?tbm=shop&q=${searchQuery}`;
-            }
         } else {
-            if (newTab) newTab.close();
             showToast(data.error || "Eşleşme başarısız oldu.", "danger");
         }
     } catch (err) {
-        if (newTab) newTab.close();
         showToast("Sunucu ile bağlantı hatası.", "danger");
     }
 }
+
+async function sendMatchDecision(listingId, action, payload) {
+    try {
+        const response = await fetch(`/api/listings/${listingId}/${action}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        showToast(data.message || data.error || "İşlem tamamlanamadı.", response.ok ? "success" : "danger");
+        loadListings();
+        return response.ok;
+    } catch (err) {
+        showToast("Sunucu ile bağlantı hatası.", "danger");
+        return false;
+    }
+}
+
+function declineMatch(listingId, donorId) {
+    sendMatchDecision(listingId, "decline-match", { donor_id: donorId });
+}
+
+function openAcceptModal(listingId) {
+    const listing = allListings.find(l => l.id === listingId);
+    if (!listing) return;
+    const user = getLoggedInUser() || {};
+    document.getElementById("form-accept-match").reset();
+    document.getElementById("accept-listing-id").value = listing.id;
+    document.getElementById("accept-donor-id").value = listing.matched_donor_id;
+    document.getElementById("accept-donor-name").textContent = listing.matched_donor_name;
+    document.getElementById("accept-phone").value = listing.contact_phone || user.phone || "";
+    document.getElementById("accept-address").value = listing.contact_address || user.address || "";
+    document.getElementById("accept-modal").style.display = "flex";
+}
+
+function closeAcceptModal() {
+    document.getElementById("accept-modal").style.display = "none";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("form-accept-match");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const accepted = await sendMatchDecision(document.getElementById("accept-listing-id").value, "accept-match", {
+            donor_id: document.getElementById("accept-donor-id").value,
+            delivery_method: form.querySelector('input[name="accept-delivery"]:checked').value,
+            contact_phone: document.getElementById("accept-phone").value,
+            contact_address: document.getElementById("accept-address").value
+        });
+        if (accepted) closeAcceptModal();
+    });
+});
 
 async function cancelMatch(listingId) {
     if (!confirm("Bu işlemi iptal etmek istediğinizden emin misiniz? İlan tekrar yayınlanacaktır.")) return;
@@ -722,7 +929,7 @@ async function cancelMatch(listingId) {
 }
 
 async function closeListing(listingId) {
-    if (!confirm("Teslimatın tamamlandığını ve dayanışmanın başarıyla sonuçlandığını onaylıyor musunuz?")) return;
+    if (!confirm("Eşya teslim edildi mi? Onayladığınızda ilan kapanır, telefon ve adres silinir.")) return;
 
     try {
         const response = await fetch(`/api/listings/${listingId}/close`, {
@@ -818,6 +1025,13 @@ function setupListingForm() {
 
     if (openModalBtn && modalBackdrop) openModalBtn.addEventListener("click", openModal);
     if (closeModalBtn && modalBackdrop) closeModalBtn.addEventListener("click", closeModal);
+
+    // Ana sayfadaki "ilan aç" düğmesinden gelindiyse form doğrudan açılır
+    if (user && new URLSearchParams(window.location.search).has("yeni")) {
+        window.history.replaceState(null, "", window.location.pathname);
+        const opener = { donor: openModalBtn, disabled: openNeedBtn }[user.role];
+        if (opener) setTimeout(() => opener.click(), 0);
+    }
     if (cancelModalBtn && modalBackdrop) cancelModalBtn.addEventListener("click", closeModal);
 
     if (modalBackdrop) {
@@ -829,6 +1043,11 @@ function setupListingForm() {
     if (imageInput && uploadBox && previewBox && previewImg && removeImgBtn) {
         imageInput.addEventListener("change", (e) => {
             const file = e.target.files[0];
+            if (file && file.size > 5 * 1024 * 1024) {
+                showToast("İlan görseli en fazla 5 MB olabilir.", "danger");
+                imageInput.value = "";
+                return;
+            }
             if (file && file.type.startsWith('image/')) {
                 const reader = new FileReader();
                 reader.onload = (ev) => {
@@ -842,17 +1061,22 @@ function setupListingForm() {
 
         uploadBox.addEventListener("dragover", (e) => {
             e.preventDefault();
-            uploadBox.classList.add("border-blue-500", "bg-blue-50");
+            uploadBox.classList.add("is-over");
         });
 
         uploadBox.addEventListener("dragleave", () => {
-            uploadBox.classList.remove("border-blue-500", "bg-blue-50");
+            uploadBox.classList.remove("is-over");
         });
 
         uploadBox.addEventListener("drop", (e) => {
             e.preventDefault();
-            uploadBox.classList.remove("border-blue-500", "bg-blue-50");
+            uploadBox.classList.remove("is-over");
             const file = e.dataTransfer.files[0];
+            if (file && file.size > 5 * 1024 * 1024) {
+                showToast("İlan görseli en fazla 5 MB olabilir.", "danger");
+                imageInput.value = "";
+                return;
+            }
             if (file && file.type.startsWith('image/')) {
                 imageInput.files = e.dataTransfer.files;
                 const reader = new FileReader();
@@ -867,7 +1091,7 @@ function setupListingForm() {
 
         removeImgBtn.addEventListener("click", () => {
             imageInput.value = "";
-            previewImg.src = "";
+            previewImg.removeAttribute("src");
             previewBox.classList.add("hidden");
             uploadBox.classList.remove("hidden");
         });
@@ -984,7 +1208,7 @@ function setupListingForm() {
             const titleEl = document.getElementById("need-title");
             const category = (categoryEl && categoryEl.value.trim()) ? categoryEl.value.trim() : "Genel İhtiyaç";
             const description = document.getElementById("need-description").value;
-            const title = (titleEl && titleEl.value.trim()) ? titleEl.value.trim() : `${activeUser.name} kullanıcısının İhtiyacı`;
+            const title = (titleEl && titleEl.value.trim()) ? titleEl.value.trim() : `${category} İhtiyacı`;
 
             const formData = new FormData();
             formData.append("title", title);
@@ -1054,12 +1278,14 @@ function setupListingForm() {
             const claimerName = document.getElementById("claim-name").value;
             const claimerPhone = document.getElementById("claim-phone").value;
             const claimerAddress = document.getElementById("claim-address").value;
+            const deliveryMethod = claimForm.querySelector('input[name="claim-delivery"]:checked').value;
 
             closeClaimModalFunc();
             submitMatchRequest(listingId, {
                 claimer_name: claimerName,
                 claimer_phone: claimerPhone,
-                claimer_address: claimerAddress
+                claimer_address: claimerAddress,
+                delivery_method: deliveryMethod
             });
         });
     }
@@ -1071,14 +1297,14 @@ function populateReportListingSelect() {
     if (!select || !user) return;
 
     const currentValue = select.value;
-    select.innerHTML = '<option value="">Genel Üyelik Doğrulaması</option>';
+    select.innerHTML = '<option value="">Hayır, üyeliğim için</option>';
 
     allListings
         .filter(l => l.listing_type === "need" && l.created_by === user.id)
         .forEach(l => {
             const opt = document.createElement("option");
             opt.value = String(l.id);
-            opt.textContent = `#${l.id} - ${l.title} (${l.approval_status})`;
+            opt.textContent = l.title;
             select.appendChild(opt);
         });
 
@@ -1102,16 +1328,18 @@ async function loadMyReports() {
         }
         container.style.display = "block";
         const statusMap = {
-            pending: "İncelemede (Manuel Kontrol Bekliyor)",
+            pending: "İncelemede",
             verified: "Onaylandı",
             unverified: "Reddedildi",
             insufficient_document: "Yetersiz Belge"
         };
         listEl.innerHTML = reports.map(r => `
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.5rem; padding: 0.65rem 0.9rem; font-size: 0.85rem; color: #334155;">
-                <strong>Başvuru #${Number(r.id)}</strong>${r.listing_id ? ` (İlan #${Number(r.listing_id)})` : ''} —
-                <span>${escapeHtml(statusMap[r.status] || r.status)}</span>
-                <div style="color: #475569; margin-top: 0.25rem;">${escapeHtml(r.user_notice)}</div>
+            <div class="record">
+                <div class="record-head">
+                    <strong>Başvuru ${Number(r.id)}</strong>
+                    <span>${escapeHtml(statusMap[r.status] || r.status)}</span>
+                </div>
+                <div class="muted">${escapeHtml(r.user_notice)}</div>
             </div>
         `).join("");
     } catch (err) {
@@ -1119,98 +1347,395 @@ async function loadMyReports() {
     }
 }
 
-// --- KVKK UYUMLU ŞİFRELİ PDF RAPOR YÜKLEME KONTROLLERİ ---
+const DOC_CLASS_LABELS = {
+    TC_ID_FRONT: "T.C. Kimlik Kartı (Ön Yüz)",
+    TC_ID_BACK: "T.C. Kimlik Kartı (Arka Yüz)",
+    DISABILITY_REPORT: "Engelli Sağlık Kurulu Raporu",
+    PASSPORT: "Pasaport",
+    DRIVER_LICENSE: "Sürücü Belgesi",
+    OTHER_DOCUMENT: "Diğer Belge",
+    UNKNOWN: "Belirsiz Görsel",
+    UNREADABLE: "Okunamayan Belge"
+};
+
+const CONSISTENCY_LABELS = {
+    pending: "Bekliyor",
+    MATCH: "Bilgiler tutarlı",
+    MISMATCH: "Bilgiler uyuşmuyor",
+    INCOMPLETE: "Eksik bilgi var",
+    UNREADABLE: "Okunamadı",
+    MANUAL_REVIEW: "Yönetici bakmalı"
+};
+
+const OFFICIAL_VERIFICATION_LABELS = {
+    pending_manual_review: "Yönetici incelemesi bekliyor",
+    verified: "Onaylandı",
+    unverified: "Doğrulanamadı",
+    insufficient_document: "Belge yetersiz"
+};
+
+// "Rapor onayı" başlığındaki özet; yalnızca kullanıcının bir şey yapması gerektiğinde açık gelir
+function updateVerificationSummary(state) {
+    const banner = document.getElementById("verification-banner");
+    const tag = document.getElementById("verification-state");
+    const hint = document.getElementById("verification-hint");
+    if (!banner || !tag || !hint) return;
+    const [variant, label, text, open] = {
+        verified: ["tag--ok", "Onaylandı", "Bağış talep edebilirsiniz.", false],
+        pending_manual_review: ["tag--wait", "İncelemede", "Raporunuzu yönetici inceliyor. Karar verilince burada görürsünüz.", false],
+        unverified: ["tag--bad", "Doğrulanamadı", "Rapor bilgilerinizi kontrol edip yeniden başvurun.", true],
+        insufficient_document: ["tag--bad", "Belge yetersiz", "Barkodunuzu veya raporunuzu kontrol edip yeniden başvurun.", true]
+    }[state] || ["tag--wait", "Onay gerekiyor", "Bağış talep edebilmek için raporunuzu onaylatın.", true];
+    tag.className = `tag ${variant}`;
+    tag.textContent = label;
+    hint.textContent = text;
+    banner.open = open;
+}
+
+function updateDocStepUI(stepNumber, state) {
+    const item = document.querySelector(`#doc-processing-steps li[data-step="${stepNumber}"]`);
+    if (!item) return;
+    const icon = item.querySelector("i");
+    item.classList.remove("is-active", "is-done", "is-warning", "is-error");
+
+    const [stateClass, iconClass] = {
+        active: ["is-active", "fa-solid fa-spinner fa-spin"],
+        completed: ["is-done", "fa-solid fa-circle-check"],
+        warning: ["is-warning", "fa-solid fa-triangle-exclamation"],
+        error: ["is-error", "fa-solid fa-circle-xmark"]
+    }[state] || ["", "fa-regular fa-circle"];
+    if (stateClass) item.classList.add(stateClass);
+    if (icon) icon.className = iconClass;
+}
+
+function resetDocStepsUI() {
+    for (let i = 1; i <= 6; i++) updateDocStepUI(i, "idle");
+    const resultBanner = document.getElementById("doc-result-banner");
+    if (resultBanner) {
+        resultBanner.style.display = "none";
+        resultBanner.textContent = "";
+    }
+}
+
+function showDocResultBanner(message, level = "info") {
+    const banner = document.getElementById("doc-result-banner");
+    if (!banner) return;
+    const variants = { success: "note--ok", warning: "note--warn", danger: "note--danger" };
+    banner.className = `note ${variants[level] || ""}`;
+    banner.style.display = "block";
+    banner.textContent = message;
+}
+
+async function loadMyDocumentApplications() {
+    const container = document.getElementById("my-doc-applications-status");
+    const listEl = document.getElementById("my-doc-applications-list");
+    const user = getLoggedInUser();
+    if (!container || !listEl || !user || user.role !== "disabled") return;
+
+    try {
+        const res = await fetch("/api/documents/applications/my");
+        if (!res.ok) return;
+        const data = await res.json();
+        const apps = data.applications || [];
+        const latest = apps.reduce((newest, a) => (!newest || a.id > newest.id ? a : newest), null);
+        if (latest && !user.is_verified) updateVerificationSummary(latest.official_verification_status);
+        if (apps.length === 0) {
+            container.style.display = "none";
+            return;
+        }
+        container.style.display = "block";
+        listEl.innerHTML = apps.map(a => {
+            const docBadges = ["disability_report"].map(slot => {
+                const d = a.documents && a.documents[slot];
+                if (!d) return "";
+                const label = DOC_CLASS_LABELS[d.predicted_class] || d.predicted_class;
+                const pct = Math.round((d.classification_confidence || 0) * 100);
+                return `<li>${escapeHtml(label)} <span class="muted">(%${pct} eşleşme)</span></li>`;
+            }).join("");
+
+            return `
+            <div class="record">
+                <div class="record-head">
+                    <strong>Başvuru ${Number(a.id)}</strong>
+                    <span>${escapeHtml(OFFICIAL_VERIFICATION_LABELS[a.official_verification_status] || a.official_verification_status)}</span>
+                    <span class="muted">${a.verification_channel === "barcode"
+                        ? "Barkodla"
+                        : `Ön kontrol: ${escapeHtml(CONSISTENCY_LABELS[a.document_consistency_status] || a.document_consistency_status)}`}</span>
+                </div>
+                ${docBadges ? `<ul>${docBadges}</ul>` : ""}
+                ${a.user_message ? `<div class="muted">${escapeHtml(a.user_message)}</div>` : ""}
+            </div>`;
+        }).join("");
+    } catch (err) {
+        // Sessiz geç
+    }
+}
+
+// --- KVKK UYUMLU 3-BELGELİ OTOMATİK TANIMA & TUTARLILIK KONTROLÜ ---
 async function setupVerificationForm() {
     const banner = document.getElementById("verification-banner");
-    const form = document.getElementById("form-verify-report");
-    const fileInput = document.getElementById("report-file");
-    const fileNameSpan = document.getElementById("selected-file-name");
+    const form = document.getElementById("form-document-verification");
     const consentCheckbox = document.getElementById("report-consent-checkbox");
-    const consentTextEl = document.getElementById("kvkk-consent-text");
+    const noticeCheckbox = document.getElementById("report-notice-checkbox");
+    const limitsHintEl = document.getElementById("doc-limits-hint");
+    const processingPanel = document.getElementById("doc-processing-panel");
+
+    const barcodeInput = document.getElementById("report-barcode");
+    const tcInput = document.getElementById("report-tc");
+    const reportInput = document.getElementById("doc-disability-report");
 
     const user = getLoggedInUser();
-
     if (banner) {
-        banner.style.display = (user && user.role === "disabled") ? "flex" : "none";
+        banner.style.display = (user && user.role === "disabled") ? "block" : "none";
+        updateVerificationSummary(user && user.is_verified ? "verified" : "missing");
     }
-
     if (!user || user.role !== "disabled") return;
 
-    if (consentTextEl) {
-        try {
-            const consentRes = await fetch("/api/reports/consent-text");
-            if (consentRes.ok) {
-                const consentData = await consentRes.json();
-                consentTextEl.textContent = consentData.text || "";
+    let docLimits = {
+        max_image_bytes: 10 * 1024 * 1024,
+        max_pdf_bytes: 20 * 1024 * 1024,
+        max_pdf_pages: 10
+    };
+
+    try {
+        const cfgRes = await fetch("/api/documents/config");
+        if (cfgRes.ok) {
+            docLimits = await cfgRes.json();
+            if (limitsHintEl) {
+                const imgMb = Math.round(docLimits.max_image_bytes / (1024 * 1024));
+                const pdfMb = Math.round(docLimits.max_pdf_bytes / (1024 * 1024));
+                limitsHintEl.textContent =
+                    `JPEG, JPG, PNG (en fazla ${imgMb} MB) veya PDF (en fazla ${pdfMb} MB, ${docLimits.max_pdf_pages} sayfa).`;
             }
-        } catch (err) {
-            consentTextEl.textContent = "Raporunuz yalnızca yönetici incelemesi amacıyla şifreli olarak saklanır.";
         }
+    } catch (err) {
+        // Varsayılan sınırlar kullanılır; asıl denetim sunucudadır
     }
+
+    // Barkodu olan kullanıcıdan dosya istenmez
+    const channelInputs = document.querySelectorAll('input[name="report-channel"]');
+    const usesBarcode = () => document.querySelector('input[name="report-channel"]:checked').value === "barcode";
+    const syncChannel = () => {
+        const barcode = usesBarcode();
+        document.getElementById("report-barcode-fields").style.display = barcode ? "grid" : "none";
+        document.getElementById("report-upload-fields").style.display = barcode ? "none" : "block";
+        barcodeInput.required = tcInput.required = barcode;
+        reportInput.required = !barcode;
+    };
+    channelInputs.forEach(input => input.addEventListener("change", syncChannel));
+    syncChannel();
 
     populateReportListingSelect();
+    loadMyDocumentApplications();
     loadMyReports();
 
-    if (fileInput && fileNameSpan) {
-        fileInput.addEventListener("change", (e) => {
-            if (e.target.files.length > 0) {
-                fileNameSpan.textContent = e.target.files[0].name;
+    const bindFileLabel = (inputEl, statusId) => {
+        const statusEl = document.getElementById(statusId);
+        if (!inputEl || !statusEl) return;
+        inputEl.addEventListener("change", () => {
+            if (inputEl.files.length > 0) {
+                const f = inputEl.files[0];
+                const sizeMb = (f.size / (1024 * 1024)).toFixed(2);
+                statusEl.textContent = `${f.name} (${sizeMb} MB)`;
+                statusEl.className = "hint is-ok";
             } else {
-                fileNameSpan.textContent = "Dosya seçilmedi";
+                statusEl.textContent = "";
+                statusEl.className = "hint";
             }
         });
-    }
+    };
+
+    bindFileLabel(reportInput, "doc-disability-report-status");
 
     if (form) {
         form.addEventListener("submit", async (e) => {
             e.preventDefault();
-
             const activeUser = getLoggedInUser();
-            if (!activeUser) {
-                showToast("Lütfen önce giriş yapın.", "danger");
+            if (!activeUser || activeUser.role !== "disabled") {
+                showToast("Bu işlem için ihtiyaç sahibi girişi gereklidir.", "danger");
                 return;
             }
-
             if (!consentCheckbox || !consentCheckbox.checked) {
-                showToast("KVKK açık rıza onay kutusu işaretlenmeden rapor yüklenemez.", "danger");
+                showToast("Raporunuzu inceleyebilmemiz için açık rızanız gerekiyor.", "danger");
                 return;
             }
 
-            if (fileInput.files.length === 0) {
-                showToast("Lütfen doğrulanacak PDF raporunuzu seçin.", "danger");
+            const submitButton = document.getElementById("btn-submit-documents");
+            if (usesBarcode()) {
+                submitButton.disabled = true;
+                try {
+                    const response = await fetch("/api/documents/applications", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+                        body: JSON.stringify({
+                            notice_read: noticeCheckbox.checked,
+                            consent_accepted: true,
+                            listing_id: document.getElementById("report-listing-select").value || null,
+                            barcode: barcodeInput.value,
+                            tc_no: tcInput.value
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) {
+                        showToast(data.error || "Başvuru gönderilemedi.", "danger");
+                        return;
+                    }
+                    form.reset();
+                    syncChannel();
+                    showToast(data.message || "Başvurunuz yöneticiye iletildi.");
+                    loadMyDocumentApplications();
+                    loadListings();
+                } catch (err) {
+                    showToast("Sunucu ile bağlantı hatası.", "danger");
+                } finally {
+                    submitButton.disabled = false;
+                }
                 return;
             }
 
-            const selectedListingId = document.getElementById("report-listing-select")?.value || "";
-            const formData = new FormData();
-            formData.append("report", fileInput.files[0]);
-            formData.append("consent_accepted", "true");
-            if (selectedListingId) {
-                formData.append("listing_id", selectedListingId);
+            const slotFiles = [
+                { slot: "disability_report", input: reportInput, statusId: "doc-disability-report-status", label: "Sağlık raporu" }
+            ];
+
+            for (const item of slotFiles) {
+                if (!item.input || item.input.files.length === 0) {
+                    showToast(`Lütfen ${item.label} dosyasını seçin.`, "danger");
+                    return;
+                }
+                const f = item.input.files[0];
+                const isPdf = f.name.toLowerCase().endsWith(".pdf");
+                const maxBytes = isPdf ? docLimits.max_pdf_bytes : docLimits.max_image_bytes;
+                if (f.size > maxBytes) {
+                    const maxMb = Math.round(maxBytes / (1024 * 1024));
+                    showToast(`${item.label}: Dosya boyutu en fazla ${maxMb} MB olabilir.`, "danger");
+                    return;
+                }
             }
 
-            showToast("Rapor şifrelenerek inceleme kuyruğuna gönderiliyor...", "warning");
+            const submitBtn = document.getElementById("btn-submit-documents");
+            if (submitBtn) submitBtn.disabled = true;
+            if (processingPanel) processingPanel.style.display = "block";
+            resetDocStepsUI();
+            updateDocStepUI(1, "active");
 
             try {
-                const response = await fetch("/api/reports/upload", {
+                const selectedListingId = document.getElementById("report-listing-select")?.value || "";
+                const createRes = await fetch("/api/documents/applications", {
                     method: "POST",
-                    headers: { "X-CSRF-Token": getCsrfToken() },
-                    body: formData
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": getCsrfToken()
+                    },
+                    body: JSON.stringify({
+                        notice_read: noticeCheckbox.checked,
+                        consent_accepted: true,
+                        listing_id: selectedListingId || null
+                    })
                 });
-
-                const data = await response.json();
-
-                if (response.ok) {
-                    showToast(data.message || "Raporunuz incelemeye alındı.");
-                    form.reset();
-                    if (fileNameSpan) fileNameSpan.textContent = "Dosya seçilmedi";
-                    loadMyReports();
-                    loadListings();
-                } else {
-                    showToast(data.error || "Rapor yüklenemedi. Lütfen geçerli bir PDF yükleyin.", "danger");
+                const createData = await createRes.json();
+                if (!createRes.ok) {
+                    updateDocStepUI(1, "error");
+                    showDocResultBanner(createData.error || "Başvuru başlatılamadı.", "danger");
+                    showToast(createData.error || "Başvuru başlatılamadı.", "danger");
+                    return;
                 }
+
+                const applicationId = createData.application.id;
+                let anyUploadIssue = false;
+
+                for (const item of slotFiles) {
+                    updateDocStepUI(1, "active");
+                    updateDocStepUI(2, "active");
+                    updateDocStepUI(3, "active");
+                    updateDocStepUI(4, "active");
+
+                    const formData = new FormData();
+                    formData.append("slot", item.slot);
+                    formData.append("file", item.input.files[0]);
+
+                    const upRes = await fetch(`/api/documents/applications/${applicationId}/upload`, {
+                        method: "POST",
+                        headers: { "X-CSRF-Token": getCsrfToken() },
+                        body: formData
+                    });
+                    const upData = await upRes.json();
+                    const statusEl = document.getElementById(item.statusId);
+
+                    if (!upRes.ok) {
+                        anyUploadIssue = true;
+                        updateDocStepUI(1, "error");
+                        if (statusEl) {
+                            statusEl.textContent = upData.error || "Yükleme reddedildi";
+                            statusEl.className = "hint is-bad";
+                        }
+                        showDocResultBanner(upData.error || "Belge yüklenemedi.", "danger");
+                        showToast(upData.error || "Belge yüklenemedi.", "danger");
+                        return;
+                    }
+
+                    if (Array.isArray(upData.steps)) {
+                        upData.steps.forEach(s => {
+                            if (s.step >= 1 && s.step <= 4) {
+                                updateDocStepUI(s.step, s.status === "warning" ? "warning" : "completed");
+                            }
+                        });
+                    }
+
+                    const doc = upData.document;
+                    if (statusEl && doc) {
+                        const clsLabel = DOC_CLASS_LABELS[doc.predicted_class] || doc.predicted_class;
+                        const pct = Math.round((doc.classification_confidence || 0) * 100);
+                        statusEl.textContent = `${clsLabel} (%${pct}). ${upData.message || ""}`;
+                        if (doc.processing_status === "processed") {
+                            statusEl.className = "hint is-ok";
+                        } else {
+                            anyUploadIssue = true;
+                            statusEl.className = "hint is-warn";
+                        }
+                    }
+                }
+
+                // Adım 5 & 6: Belgeler arası tutarlılık kontrolü ve sonuç oluşturma
+                updateDocStepUI(5, "active");
+                updateDocStepUI(6, "active");
+
+                const evalRes = await fetch(`/api/documents/applications/${applicationId}/evaluate`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": getCsrfToken()
+                    },
+                    body: JSON.stringify({})
+                });
+                const evalData = await evalRes.json();
+
+                if (!evalRes.ok) {
+                    updateDocStepUI(5, "error");
+                    updateDocStepUI(6, "error");
+                    showDocResultBanner(evalData.error || "Belgeler karşılaştırılamadı.", "danger");
+                    showToast(evalData.error || "Belgeler karşılaştırılamadı.", "danger");
+                    return;
+                }
+
+                const cStatus = evalData.consistency && evalData.consistency.status;
+                updateDocStepUI(5, cStatus === "MATCH" ? "completed" : "warning");
+                updateDocStepUI(6, cStatus === "MATCH" ? "completed" : "warning");
+
+                const bannerLevel = cStatus === "MATCH" ? "success" : (cStatus === "UNREADABLE" ? "danger" : "warning");
+                showDocResultBanner(evalData.message || "Değerlendirme tamamlandı.", bannerLevel);
+                showToast(evalData.message || "Değerlendirme tamamlandı.", cStatus === "MATCH" ? "success" : "warning");
+
+                if (!anyUploadIssue && cStatus === "MATCH") {
+                    form.reset();
+                    syncChannel();
+                }
+                loadMyDocumentApplications();
+                loadListings();
             } catch (err) {
-                showToast("Rapor yükleme servisine bağlanılamadı.", "danger");
+                showDocResultBanner("Belge doğrulama servisine bağlanılamadı.", "danger");
+                showToast("Belge doğrulama servisine bağlanılamadı.", "danger");
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
         });
     }
@@ -1287,6 +1812,7 @@ function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
     let committedFinal = "";
     let latestInterim = "";
     let stoppedManually = false;
+    let cancelled = false;
     let silenceTimer = null;
     let initialTimer = null;
 
@@ -1311,6 +1837,7 @@ function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
     }, 8000);
 
     recognition.onresult = (event) => {
+        if (cancelled) return;
         let newFinal = "";
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -1334,11 +1861,13 @@ function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
 
     recognition.onerror = (event) => {
         clearTimers();
+        if (cancelled) return;
         if (onError) onError(event.error);
     };
 
     recognition.onend = () => {
         clearTimers();
+        if (cancelled) return;
         const combined = (committedFinal + (latestInterim ? " " + latestInterim : "")).trim();
         if (onComplete) onComplete(combined, stoppedManually);
     };
@@ -1347,6 +1876,7 @@ function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
         start: () => {
             if ("speechSynthesis" in window) window.speechSynthesis.cancel();
             setTimeout(() => {
+                if (cancelled) return;
                 try {
                     recognition.start();
                 } catch (err) {
@@ -1359,6 +1889,12 @@ function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
             stoppedManually = true;
             clearTimers();
             try { recognition.stop(); } catch (_) {}
+        },
+        // Pencere kapatıldığında yarım kalan konuşma işlenmez veya onay sayılmaz
+        cancel: () => {
+            cancelled = true;
+            clearTimers();
+            try { recognition.abort(); } catch (_) {}
         }
     };
 }
@@ -1383,6 +1919,7 @@ function setupVoiceRegistration() {
     const draftBox = document.getElementById("vreg-draft-box");
     const replayBtn = document.getElementById("btn-vreg-replay-tts");
     const submitBtn = document.getElementById("btn-vreg-submit");
+    const passwordInput = document.getElementById("vreg-password");
 
     if (!openBtn || !modal) return;
 
@@ -1404,6 +1941,7 @@ function setupVoiceRegistration() {
         lastSpeech = "";
         listeningMode = "command";
         if (transcriptInput) transcriptInput.value = "";
+        if (passwordInput) passwordInput.value = "";
         if (followupBox) followupBox.style.display = "none";
         if (draftBox) draftBox.style.display = "none";
         if (statusText) statusText.textContent = "Kayıt için mikrofona dokunun ve konuşun";
@@ -1417,7 +1955,7 @@ function setupVoiceRegistration() {
     }
 
     function closeModal() {
-        if (activeSession) activeSession.stop();
+        if (activeSession) activeSession.cancel();
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         stopUI();
         if (modalContent) modalContent.classList.add("scale-95", "opacity-0");
@@ -1459,6 +1997,7 @@ function setupVoiceRegistration() {
             document.getElementById("vreg-preview-email").textContent = regDraft.email || "Eksik";
             document.getElementById("vreg-preview-phone").textContent = regDraft.phone || "Eksik";
             document.getElementById("vreg-preview-address").textContent = regDraft.address || "Eksik";
+            document.getElementById("vreg-consent-box").style.display = regDraft.role === "disabled" ? "block" : "none";
 
             if (data.needs_follow_up && data.follow_up_question) {
                 listeningMode = "command";
@@ -1470,7 +2009,7 @@ function setupVoiceRegistration() {
             } else {
                 listeningMode = "confirm";
                 if (followupBox) followupBox.style.display = "none";
-                if (statusText) statusText.textContent = "Kayıt hazır! 'Evet, onayla' diyebilir veya düğmeye basabilirsiniz.";
+                if (statusText) statusText.textContent = "Kayıt hazır! Parolanızı girip Onayla düğmesine basın.";
                 speakTurkish(lastSpeech);
             }
         } catch (err) {
@@ -1485,6 +2024,29 @@ function setupVoiceRegistration() {
             showToast("Lütfen ad soyad, rol ve e-posta bilgilerini tamamlayın.", "warning");
             return;
         }
+        // Parola sesli söylenmez; klavyeyle girilir ve ses tanıma servisine gitmez
+        const password = passwordInput ? passwordInput.value : "";
+        if (password.length < 8) {
+            const passwordPrompt = "Kaydı tamamlamak için en az 8 karakterli parolanızı klavyeyle girin ve Onayla düğmesine basın.";
+            if (statusText) statusText.textContent = passwordPrompt;
+            showToast(passwordPrompt, "warning");
+            speakTurkish(passwordPrompt);
+            if (passwordInput) passwordInput.focus();
+            return;
+        }
+        // Onaylar da sesle verilmez; kişi kutuyu kendisi işaretler
+        const missingBox = [
+            document.getElementById("vreg-notice"),
+            regDraft.role === "disabled" ? document.getElementById("vreg-consent") : null
+        ].find(box => box && !box.checked);
+        if (missingBox) {
+            const boxPrompt = "Devam etmek için aşağıdaki aydınlatma ve açık rıza kutularını işaretleyin.";
+            if (statusText) statusText.textContent = boxPrompt;
+            showToast(boxPrompt, "warning");
+            speakTurkish(boxPrompt);
+            missingBox.focus();
+            return;
+        }
         if (submitBtn) submitBtn.disabled = true;
         try {
             const resp = await fetch("/api/auth/register", {
@@ -1497,9 +2059,11 @@ function setupVoiceRegistration() {
                     name: regDraft.name,
                     email: regDraft.email,
                     role: regDraft.role,
+                    password,
                     phone: regDraft.phone || "",
                     address: regDraft.address || "",
-                    disability_summary: regDraft.disability_summary || "",
+                    notice_read: document.getElementById("vreg-notice").checked,
+                    health_consent: document.getElementById("vreg-consent").checked,
                     auto_login: true
                 })
             });
@@ -1629,7 +2193,7 @@ function setupVoiceAssistant() {
     if (user && (user.role === "donor" || user.role === "disabled")) {
         openVoiceBtn.style.display = "inline-flex";
         if (openVoiceLabel) {
-            openVoiceLabel.textContent = user.role === "disabled" ? "Sesle Talep Aç" : "Sesle Bağış İlanı Aç";
+            openVoiceLabel.textContent = user.role === "disabled" ? "Sesle ihtiyaç ilanı aç" : "Sesle bağış ilanı aç";
         }
     } else {
         openVoiceBtn.style.display = "none";
@@ -1680,7 +2244,7 @@ function setupVoiceAssistant() {
         samples.forEach((s) => {
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.className = "px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold transition-colors";
+            btn.className = "btn btn--sm";
             btn.textContent = s.label;
             btn.addEventListener("click", () => {
                 transcriptInput.value = s.text;
@@ -1703,8 +2267,8 @@ function setupVoiceAssistant() {
         if (voiceNeedAddress) voiceNeedAddress.value = (activeUser && activeUser.address) ? activeUser.address : "";
         if (contactPrefillNote) {
             contactPrefillNote.innerHTML = (activeUser && activeUser.phone && activeUser.address)
-                ? "<strong>Kayıtlı İletişim Bilgileri Hazır:</strong> Kayıt sırasında verdiğiniz telefon ve adres otomatik dolduruldu; isterseniz değiştirebilirsiniz."
-                : "<strong>KVKK Güvencesi:</strong> Kayıtlı telefon ve adresiniz otomatik alınır; eksikse mikrofonla sesli söyleyebilirsiniz.";
+                ? "Kayıtlı telefon ve adresiniz dolduruldu, isterseniz değiştirebilirsiniz. Bunlar ilanda görünmez."
+                : "Telefon ve adresinizi yazın veya söyleyin. Bunlar ilanda görünmez.";
         }
         if (statusText) statusText.textContent = "Konuşmak için mikrofona dokunun";
         stopListeningUI();
@@ -1735,8 +2299,9 @@ function setupVoiceAssistant() {
     }
 
     function closeVoiceModal() {
-        if (activeVoiceSession && isListening) {
-            activeVoiceSession.stop();
+        if (activeVoiceSession) {
+            activeVoiceSession.cancel();
+            activeVoiceSession = null;
         }
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         stopListeningUI();
@@ -1788,7 +2353,7 @@ function setupVoiceAssistant() {
 
             if (draftBox) draftBox.style.display = "flex";
             if (engineBadge) {
-                engineBadge.textContent = data.engine === "evren" ? "EVREN AI (Yerli Bulut)" : "Akıllı Yerel Analiz";
+                engineBadge.textContent = data.engine === "evren" ? "EVREN AI ile hazırlandı" : "Yerel çözümleyiciyle hazırlandı";
             }
             if (previewTitle) previewTitle.textContent = data.draft.title || "";
             if (previewCategory) previewCategory.textContent = data.draft.category || "Diğer";
@@ -1812,9 +2377,9 @@ function setupVoiceAssistant() {
                 if (data.listing_type === "need" && data.draft.urgency_score >= 8) extras.push("Acil Öncelik");
 
                 if (extras.length > 0) {
-                    previewExtraWrap.style.display = "inline";
+                    previewExtraWrap.style.display = "block";
                     previewExtraLabel.textContent = "Detay:";
-                    previewExtra.textContent = extras.join(" • ");
+                    previewExtra.textContent = extras.join(", ");
                 } else {
                     previewExtraWrap.style.display = "none";
                 }
@@ -2122,24 +2687,33 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnContrast = document.getElementById("a11y-contrast");
     const btnTts = document.getElementById("a11y-tts");
 
-    let currentFontSize = 100;
+    // Yazı boyutu, kontrast gibi sayfalar arasında korunur
+    let currentFontSize = Number(localStorage.getItem("fontSize")) || 100;
+    if (currentFontSize !== 100) document.documentElement.style.fontSize = currentFontSize + "%";
     let isTtsActive = false;
     let ttsHandler = null;
 
     if (!a11yToggle) return;
 
+    document.querySelectorAll("[data-a11y-action]").forEach(button => {
+        button.addEventListener("click", () => document.getElementById(button.dataset.a11yAction).click());
+    });
+
     a11yToggle.addEventListener("click", () => {
-        a11yMenu.classList.toggle("active");
+        a11yToggle.setAttribute("aria-expanded", String(a11yMenu.classList.toggle("active")));
     });
 
     a11yClose.addEventListener("click", () => {
         a11yMenu.classList.remove("active");
+        a11yToggle.setAttribute("aria-expanded", "false");
+        a11yToggle.focus();
     });
 
     btnIncrease.addEventListener("click", () => {
         if (currentFontSize < 150) {
             currentFontSize += 10;
             document.documentElement.style.fontSize = currentFontSize + "%";
+            localStorage.setItem("fontSize", currentFontSize);
         }
     });
 
@@ -2147,6 +2721,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (currentFontSize > 80) {
             currentFontSize -= 10;
             document.documentElement.style.fontSize = currentFontSize + "%";
+            localStorage.setItem("fontSize", currentFontSize);
         }
     });
 
@@ -2163,13 +2738,13 @@ document.addEventListener("DOMContentLoaded", () => {
     btnTts.addEventListener("click", () => {
         isTtsActive = !isTtsActive;
         btnTts.innerHTML = isTtsActive ?
-            '<i class="fa-solid fa-volume-high"></i> Sesli Okuma (Açık)' :
-            '<i class="fa-solid fa-volume-xmark"></i> Sesli Okuma (Kapalı)';
+            '<i class="fa-solid fa-volume-high" aria-hidden="true"></i> Sesli okuma (açık)' :
+            '<i class="fa-solid fa-volume-high" aria-hidden="true"></i> Sesli okuma (kapalı)';
 
         if (isTtsActive) {
             btnTts.style.backgroundColor = "var(--primary)";
             btnTts.style.color = "white";
-            showToast("Sesli asistan aktif. Okunmasını istediğiniz metnin üzerine gelin.", "success");
+            showToast("Sesli okuma açık. Okunmasını istediğiniz metnin üzerine gelin.", "success");
 
             ttsHandler = (e) => {
                 const tagsToRead = ['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SPAN', 'A', 'BUTTON', 'LI', 'TD'];
@@ -2194,7 +2769,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 document.removeEventListener('mouseover', ttsHandler);
                 document.removeEventListener('focusin', ttsHandler);
             }
-            showToast("Sesli asistan kapatıldı.");
+            showToast("Sesli okuma kapatıldı.");
         }
     });
 });

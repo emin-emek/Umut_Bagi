@@ -6,7 +6,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from app import db
 from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
-from app.security import admin_required, login_required
+from app.security import admin_required, clean_text, get_json_dict, login_required
 from app.services.report_service import (
     KVKK_CONSENT_TEXT,
     KVKK_CONSENT_VERSION,
@@ -14,10 +14,10 @@ from app.services.report_service import (
     VALID_RESULTS,
     delete_stored_file,
     get_consent_text_hash,
-    get_latest_verified_record_for_user,
     read_decrypted_report,
     record_audit_log,
     save_encrypted_report,
+    user_has_active_verification,
     utc_now,
     validate_pdf_upload,
 )
@@ -127,7 +127,8 @@ def upload_report():
         db.session.add(report)
         db.session.flush()
 
-        if listing:
+        # Üstlenilmiş/tamamlanmış ilanın onayı geri alınmaz; eşleşen bağışçı ilana erişimini kaybetmemelidir
+        if listing and listing.status == "open":
             listing.approval_status = "pending_verification"
             listing.rejection_reason = None
 
@@ -267,11 +268,11 @@ def admin_record_verification(report_id):
     if not report:
         return jsonify({"error": "Rapor kaydı bulunamadı."}), 404
 
-    data = request.get_json(silent=True) or {}
-    result = (data.get("result") or "").strip()
-    verification_method = (data.get("verification_method") or "").strip()
-    reference_note = (data.get("reference_note") or "").strip() or None
-    public_reason = (data.get("public_reason") or "").strip()
+    data = get_json_dict()
+    result = clean_text(data.get("result"))
+    verification_method = clean_text(data.get("verification_method"))
+    reference_note = clean_text(data.get("reference_note")) or None
+    public_reason = clean_text(data.get("public_reason"))
 
     if result not in VALID_RESULTS:
         return (
@@ -316,6 +317,8 @@ def admin_record_verification(report_id):
         if result == "verified":
             report.user_notice = "Sağlık raporunuz manuel inceleme sonucunda onaylandı."
             report.user.is_verified = True
+            report.user.report_expiry_date = None
+            report.user.donation_eligibility_status = "eligible"
             if report.listing:
                 report.listing.approval_status = "approved"
                 report.listing.rejection_reason = None
@@ -326,8 +329,9 @@ def admin_record_verification(report_id):
                 report.listing.approval_status = "rejected"
                 report.listing.rejection_reason = report.user_notice
             db.session.flush()
-            if get_latest_verified_record_for_user(report.user_id) is None:
+            if not user_has_active_verification(report.user_id):
                 report.user.is_verified = False
+                report.user.donation_eligibility_status = "rejected"
         else:
             report.user_notice = (
                 "Yüklenen belge yetersiz bulundu; lütfen orijinal veya onaylı örnek belge yükleyin."
@@ -336,8 +340,9 @@ def admin_record_verification(report_id):
                 report.listing.approval_status = "insufficient_document"
                 report.listing.rejection_reason = report.user_notice
             db.session.flush()
-            if get_latest_verified_record_for_user(report.user_id) is None:
+            if not user_has_active_verification(report.user_id):
                 report.user.is_verified = False
+                report.user.donation_eligibility_status = "insufficient_document"
 
         record_audit_log(
             actor_user_id=g.current_user.id,

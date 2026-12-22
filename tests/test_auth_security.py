@@ -15,6 +15,7 @@ def auth_app_ctx(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-key-auth-security-12345",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "SQLALCHEMY_TRACK_MODIFICATIONS": False,
@@ -130,6 +131,7 @@ def test_ensure_schema_columns_adds_password_hash_column(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-key-schema",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "SQLALCHEMY_TRACK_MODIFICATIONS": False,
@@ -161,6 +163,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
             "name": "Ali Veli",
             "email": "ali@example.com",
             "role": "donor",
+            "notice_read": True,
             "password": "1234567",
         },
         headers={"X-CSRF-Token": csrf},
@@ -174,6 +177,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
             "name": "Ali Veli",
             "email": "gecersiz-eposta",
             "role": "donor",
+            "notice_read": True,
             "password": "GucluParola123!",
         },
         headers={"X-CSRF-Token": csrf},
@@ -186,6 +190,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
             "name": "Ali Veli",
             "email": "ali@invalid",
             "role": "donor",
+            "notice_read": True,
             "password": "GucluParola123!",
         },
         headers={"X-CSRF-Token": csrf},
@@ -199,6 +204,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
             "name": "Ali Veli",
             "email": "ali.veli@example.com",
             "role": "donor",
+            "notice_read": True,
             "password": "GucluParola123!",
         },
         headers={"X-CSRF-Token": csrf},
@@ -338,6 +344,7 @@ def test_voice_register_parse_requires_valid_server_session(tmp_path):
     app_csrf = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-voice-session",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "CSRF_ENABLED": True,
@@ -354,6 +361,7 @@ def test_voice_register_parse_requires_valid_server_session(tmp_path):
     app_no_csrf = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-voice-session-2",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "CSRF_ENABLED": False,
@@ -382,6 +390,7 @@ def test_voice_register_parse_rate_limiting_and_reset(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-voice-ratelimit",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "CSRF_ENABLED": True,

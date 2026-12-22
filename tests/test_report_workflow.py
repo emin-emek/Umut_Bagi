@@ -21,6 +21,7 @@ def app_ctx(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-key-for-pytest",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "SQLALCHEMY_TRACK_MODIFICATIONS": False,

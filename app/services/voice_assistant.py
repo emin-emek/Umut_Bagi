@@ -1,3 +1,4 @@
+import http.client
 import json
 import re
 import ssl
@@ -190,7 +191,42 @@ _NON_DISTRICT_TOKENS = {
     "bölgesi",
     "bolgesi",
     "merkez",
+    "tekerlekli",
+    "akülü",
+    "akulu",
+    "manuel",
+    "katlanabilir",
+    "elektrikli",
+    "sandalye",
+    "işitme",
+    "isitme",
+    "braille",
+    "beyaz",
+    "baston",
+    "tablet",
+    "bilgisayar",
+    "hasta",
+    "oksijen",
+    "kullanılmış",
+    "kullanilmis",
+    "sıfır",
+    "sifir",
+    "temiz",
+    "bir",
 }
+
+_DRAFT_TEXT_FIELDS = (
+    "title",
+    "category",
+    "device_name",
+    "sub_type",
+    "city",
+    "district",
+    "condition",
+    "physical_notes",
+    "description",
+    "raw_notes",
+)
 
 _EVREN_RESPONSE_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
@@ -278,6 +314,40 @@ def redact_pii(text: str) -> Tuple[str, bool]:
         redacted = True
 
     return cleaned, redacted
+
+
+def _redact_draft(value: Any) -> Any:
+    """İstemciden gelen önceki taslaktaki metinleri de harici servise göndermeden önce maskeler."""
+    if isinstance(value, str):
+        return redact_pii(value)[0]
+    if isinstance(value, dict):
+        return {key: _redact_draft(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_draft(item) for item in value]
+    return value
+
+
+def _sanitize_draft(draft: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """İstemcinin gönderdiği taslaktaki hatalı türleri ayıklar."""
+    cleaned = dict(draft or {})
+    if not isinstance(cleaned.get("specs"), dict):
+        cleaned["specs"] = {}
+    try:
+        cleaned["urgency_score"] = max(1, min(10, int(cleaned.get("urgency_score") or 5)))
+    except (TypeError, ValueError, OverflowError):
+        cleaned["urgency_score"] = 5
+    for key in _DRAFT_TEXT_FIELDS:
+        if cleaned.get(key) is not None and not isinstance(cleaned[key], str):
+            cleaned[key] = None
+    return cleaned
+
+
+def _locative(place: str) -> str:
+    """Yer adına ünlü/ünsüz uyumuna göre bulunma eki ekler (İzmir'de, Ankara'da, Gaziantep'te)."""
+    low = tr_lower(place)
+    last_vowel = next((ch for ch in reversed(low) if ch in "aeıioöuü"), "a")
+    consonant = "t" if low[-1:] in tuple("fstkçşhp") else "d"
+    return f"{place}'{consonant}{'e' if last_vowel in 'eiöü' else 'a'}"
 
 
 def normalize_category(raw_category: Optional[str]) -> str:
@@ -522,9 +592,9 @@ def _parse_with_fallback(
     # Başlık oluşturma
     loc_prefix = ""
     if city and district:
-        loc_prefix = f"{city} {district}'da "
+        loc_prefix = f"{city} {_locative(district)} "
     elif city:
-        loc_prefix = f"{city}'da "
+        loc_prefix = f"{_locative(city)} "
 
     device_label = device_name or "Destek Ekipmanı"
     if specs.get("pil_numarasi") and "Pil" in device_label:
@@ -766,6 +836,8 @@ def analyze_voice_transcript(
     OpenAI uyumlu yerli bulut API'sini, değilse veya hata oluşursa yerel Türkçe ayrıştırıcıyı kullanır.
     """
     cleaned_transcript, pii_redacted = redact_pii(transcript.strip())
+    if current_draft is not None:
+        current_draft = _redact_draft(_sanitize_draft(current_draft))
 
     result: Optional[Dict[str, Any]] = None
     fallback_used_on_error = False
@@ -780,7 +852,7 @@ def analyze_voice_transcript(
                 base_url=base_url or "https://evren-llmapi.ssyz.org.tr/v1",
                 current_draft=current_draft,
             )
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, KeyError, IndexError, json.JSONDecodeError):
+        except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError, KeyError, IndexError):
             fallback_used_on_error = True
 
     if result is None:
@@ -914,7 +986,8 @@ def normalize_spoken_email(text: str) -> Optional[str]:
 
     direct = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", raw)
     if direct:
-        return tr_lower(direct.group(0))
+        # E-posta ASCII'dir; tr_lower "GMAIL" -> "gmaıl" dönüşümüyle adresi bozar
+        return direct.group(0).lower()
 
     low = tr_lower(raw)
     # Türkçe karakterleri e-posta adayı için sadeleştir
@@ -982,7 +1055,9 @@ def analyze_voice_registration(
     E-posta, Telefon, Adres ve Engel Özeti çıkarır; eksik alan varsa TTS sorusu üretir.
     """
     raw = (transcript or "").strip()
-    draft = dict(current_draft or {})
+    draft = {
+        key: value for key, value in (current_draft or {}).items() if value is None or isinstance(value, str)
+    }
     low = tr_lower(raw)
 
     # Ad Soyad
@@ -1005,14 +1080,6 @@ def analyze_voice_registration(
     address = _extract_address_from_text(raw) or draft.get("address")
     if not address and draft.get("awaiting_field") == "adres" and len(raw) >= 8:
         address = raw.strip(" ,.")
-
-    # Engel özeti (disabled rolü için)
-    disability_summary = draft.get("disability_summary")
-    if role == "disabled":
-        if any(k in low for k in ("görme", "ortopedik", "işitme", "engelli", "kronik", "felç", "yürüme")):
-            disability_summary = disability_summary or raw[:200]
-        if not disability_summary:
-            disability_summary = "Sesli kayıt ile oluşturulan ihtiyaç sahibi profili"
 
     # KVKK gereği sesli kayıt ayrıştırmasında ham kişisel veriler (ad, telefon, adres,
     # e-posta, engel özeti) harici yapay zekâ API'sine gönderilmez; tamamen yerel çalışır.
@@ -1057,7 +1124,6 @@ def analyze_voice_registration(
             "email": email,
             "phone": phone,
             "address": address,
-            "disability_summary": disability_summary if role == "disabled" else None,
             "awaiting_field": awaiting_field,
         },
         "missing_fields": missing_fields,

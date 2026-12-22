@@ -1,5 +1,7 @@
 from collections import deque
 import functools
+import hashlib
+import ipaddress
 import secrets
 import threading
 import time
@@ -12,6 +14,9 @@ from app.models.user import User
 
 _RATE_LIMIT_LOCK = threading.Lock()
 _TRACKED_APPS = weakref.WeakSet()
+# Bu sayıdan fazla anahtar birikince süresi dolanlar temizlenir (en sık dakikada bir)
+_PRUNE_KEY_THRESHOLD = 5000
+_PRUNE_INTERVAL_SECONDS = 60
 
 
 def _get_rate_limit_store(app):
@@ -46,15 +51,29 @@ def reset_rate_limits(app=None, bucket=None):
                 store.pop(bucket, None)
 
 
-def _check_and_record_rate_limit(app, bucket, keys, limit, window_seconds):
+def _prune_expired_keys(app, bucket, bucket_store, now, cutoff):
+    """Süresi dolmuş anahtarları silerek belleğin sınırsız büyümesini önler."""
+    if len(bucket_store) < _PRUNE_KEY_THRESHOLD:
+        return
+    pruned_at = app.extensions.setdefault("rate_limit_pruned_at", {})
+    if now - pruned_at.get(bucket, float("-inf")) < _PRUNE_INTERVAL_SECONDS:
+        return
+    pruned_at[bucket] = now
+    for key in [k for k, stamps in bucket_store.items() if not stamps or stamps[-1] <= cutoff]:
+        del bucket_store[key]
+
+
+def _check_and_record_rate_limit(app, bucket, limits, window_seconds):
+    """`limits` ({anahtar: üst sınır}) içindeki tüm anahtarları tek kilit altında denetler ve kaydeder."""
     now = time.monotonic()
     cutoff = now - window_seconds
 
     with _RATE_LIMIT_LOCK:
         store = _get_rate_limit_store(app)
         bucket_store = store.setdefault(bucket, {})
+        _prune_expired_keys(app, bucket, bucket_store, now, cutoff)
 
-        for key in keys:
+        for key, limit in limits.items():
             timestamps = bucket_store.setdefault(key, deque())
             while timestamps and timestamps[0] <= cutoff:
                 timestamps.popleft()
@@ -62,10 +81,119 @@ def _check_and_record_rate_limit(app, bucket, keys, limit, window_seconds):
                 retry_after = max(1, int(window_seconds - (now - timestamps[0])) + 1)
                 return False, retry_after
 
-        for key in keys:
+        for key in limits:
             bucket_store[key].append(now)
 
     return True, 0
+
+
+def _too_many_requests(message, retry_after):
+    return make_response(jsonify({"error": message}), 429, {"Retry-After": str(retry_after)})
+
+
+def _client_network():
+    """Hız sınırı için istemci adresi; IPv6'da tek abone tüm /64 ağı kullanabildiğinden ağ adresi esas alınır."""
+    try:
+        ip = ipaddress.ip_address(request.remote_addr or "")
+    except ValueError:
+        return request.remote_addr or "unknown"
+    return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
+
+
+def _reserve(bucket, limits, window_seconds, message):
+    """Denemeyi kaydeder; sınır aşıldıysa '{minutes}' alanı doldurulmuş 429 yanıtı, aksi halde None döndürür."""
+    allowed, retry_after = _check_and_record_rate_limit(
+        current_app._get_current_object(), bucket, limits, window_seconds
+    )
+    if allowed:
+        return None
+    return _too_many_requests(message.format(minutes=-(-retry_after // 60)), retry_after)
+
+
+def _login_limits(email):
+    limit = max(1, int(current_app.config.get("LOGIN_RATE_LIMIT", 10)))
+    ip = _client_network()
+    account = hashlib.sha256(email.encode("utf-8", "surrogatepass")).hexdigest()
+    return {
+        f"ip-account:{ip}:{account}": limit,
+        # Tek IP'den çok hesap ve çok IP'den tek hesap denemelerine karşı daha geniş sınırlar
+        f"ip:{ip}": limit * 5,
+        f"account:{account}": limit * 5,
+    }
+
+
+def reserve_login_attempt(email):
+    """
+    Parola denetiminden önce bir giriş denemesi kaydeder; sınır aşıldıysa 429 yanıtı, aksi halde None döndürür.
+    Deneme önceden kaydedildiği için eşzamanlı istekler sınırı aşamaz.
+    """
+    window_seconds = max(1, int(current_app.config.get("LOGIN_RATE_WINDOW_SECONDS", 900)))
+    return _reserve(
+        "login",
+        _login_limits(email),
+        window_seconds,
+        "Çok fazla hatalı giriş denemesi yapıldı. Lütfen yaklaşık {minutes} dakika sonra tekrar deneyin.",
+    )
+
+
+def release_login_attempt(email):
+    """Başarılı girişten sonra denemeyi geri alır; yalnızca hatalı denemeler sınıra sayılır."""
+    with _RATE_LIMIT_LOCK:
+        bucket_store = _get_rate_limit_store(current_app._get_current_object()).get("login", {})
+        for key in _login_limits(email):
+            if key.startswith("ip-account:"):
+                bucket_store.pop(key, None)
+            elif bucket_store.get(key):
+                bucket_store[key].pop()
+
+
+def reserve_registration(new_account=False):
+    """
+    Kayıt sınırını aynı ağ (IP) için uygular; sınır aşıldıysa 429 yanıtı, aksi halde None döndürür.
+    `new_account=True` açılacak hesabı, aksi halde yalnızca denemeyi (5 kat geniş sınır) sayar; ikincisi
+    kayıtlı e-postaların toplu taranmasını da yavaşlatır.
+    """
+    limit = max(1, int(current_app.config.get("REGISTER_RATE_LIMIT", 10)))
+    window_seconds = max(1, int(current_app.config.get("REGISTER_RATE_WINDOW_SECONDS", 3600)))
+    return _reserve(
+        "register_account" if new_account else "register_attempt",
+        {f"ip:{_client_network()}": limit if new_account else limit * 5},
+        window_seconds,
+        "Bu ağdan çok fazla kayıt işlemi yapıldı. Lütfen yaklaşık {minutes} dakika sonra tekrar deneyin.",
+    )
+
+
+def begin_two_factor(user):
+    """Parolası doğrulanmış yöneticiyi, kod girilene kadar oturum açmadan bekletir."""
+    session.clear()
+    session["pending_2fa"] = {"user_id": user.id, "at": int(time.time())}
+    session["csrf_token"] = secrets.token_urlsafe(32)
+
+
+def pending_two_factor_user():
+    """Kod bekleyen yöneticiyi döndürür; bekleme 10 dakika sonra geçersizleşir."""
+    pending = session.get("pending_2fa")
+    if not isinstance(pending, dict) or time.time() - pending.get("at", 0) > 600:
+        session.pop("pending_2fa", None)
+        return None
+    user = db.session.get(User, pending.get("user_id"))
+    return user if user is not None and user.role == "admin" else None
+
+
+def reserve_two_factor_attempt(user_id):
+    """Kod tahminini sınırlar: hesap başına 15 dakikada 5 deneme."""
+    return _reserve(
+        "two_factor",
+        {f"user:{user_id}": 5},
+        900,
+        "Çok fazla hatalı kod girildi. Lütfen yaklaşık {minutes} dakika sonra tekrar deneyin.",
+    )
+
+
+def reset_rate_limits_for_two_factor(user_id):
+    with _RATE_LIMIT_LOCK:
+        store = _get_rate_limit_store(current_app._get_current_object())
+        store.get("two_factor", {}).pop(f"user:{user_id}", None)
 
 
 def session_required(fn):
@@ -87,7 +215,10 @@ def rate_limit(bucket, limit_config_key, window_config_key, default_limit=20, de
             limit = max(1, int(current_app.config.get(limit_config_key, default_limit)))
             window_seconds = max(1, int(current_app.config.get(window_config_key, default_window)))
 
-            keys = [f"ip:{request.remote_addr or 'unknown'}"]
+            keys = [f"ip:{_client_network()}"]
+            user_id = session.get("user_id")
+            if user_id:
+                keys.append(f"user:{user_id}")
             sess_token = session.get("csrf_token")
             if sess_token:
                 keys.append(f"session:{sess_token}")
@@ -95,25 +226,31 @@ def rate_limit(bucket, limit_config_key, window_config_key, default_limit=20, de
             allowed, retry_after = _check_and_record_rate_limit(
                 current_app._get_current_object(),
                 bucket=bucket,
-                keys=keys,
-                limit=limit,
+                limits=dict.fromkeys(keys, limit),
                 window_seconds=window_seconds,
             )
             if not allowed:
-                return make_response(
-                    jsonify(
-                        {
-                            "error": "Çok fazla istek gönderdiniz. Lütfen biraz bekleyip tekrar deneyin."
-                        }
-                    ),
-                    429,
-                    {"Retry-After": str(retry_after)},
+                return _too_many_requests(
+                    "Çok fazla istek gönderdiniz. Lütfen biraz bekleyip tekrar deneyin.", retry_after
                 )
             return fn(*args, **kwargs)
 
         return wrapper
 
     return decorator
+
+
+def get_json_dict():
+    """İstek gövdesindeki JSON nesnesini döndürür; nesne olmayan (liste, sayı vb.) gövdeleri boş sayar."""
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else {}
+
+
+def clean_text(value):
+    """İstemciden gelen metin/sayı değerini kırpılmış metne çevirir; diğer türleri boş metin sayar."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return ""
+    return str(value).strip()
 
 
 def get_current_user():

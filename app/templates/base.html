@@ -4,106 +4,95 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <title>{% block title %}Umut Bağı - Engelsiz Dayanışma Platformu{% endblock %}</title>
-    <!-- Google Fonts (Inter & Outfit) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- Font Awesome Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Custom Style Sheet -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3.0">
-    <!-- Tailwind CSS (CDN for Hackathon) -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="theme-color" content="#0e5257">
+    <title>{% block title %}Umut Bağı{% endblock %}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/mark.svg') }}" type="image/svg+xml">
+    <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=2.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5.2">
 </head>
 <body>
-    <!-- Premium Glassmorphic Navbar -->
-    <header class="navbar-container">
-        <nav class="navbar">
-            <a href="{{ url_for('pages.index') }}" class="logo" style="display: flex; align-items: center;">
-                <img src="{{ url_for('static', filename='img/logo.jpeg') }}" alt="Umut Bağı Logo" style="height: 45px; margin-right: 12px; border-radius: 8px;">
-                <span class="logo-text">Umut <span class="accent-text">Bağı</span></span>
+    <header class="site-header">
+        <nav class="wrap" aria-label="Ana menü">
+            <a href="{{ url_for('pages.index') }}" class="logo">
+                <!-- Kılavuz yol taşı: çizgiler (devam et) noktalara (karar ver) bağlanır -->
+                <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="5" fill="#f7c325"/><g fill="#14282b"><rect x="4" y="6" width="15" height="5" rx="2.5"/><rect x="4" y="14.5" width="15" height="5" rx="2.5"/><rect x="4" y="23" width="15" height="5" rx="2.5"/><circle cx="26.5" cy="8.5" r="3"/><circle cx="26.5" cy="17" r="3"/><circle cx="26.5" cy="25.5" r="3"/></g></svg>
+                Umut Bağı
             </a>
-            
-            <button class="menu-toggle" id="menu-toggle" aria-label="Menüyü Aç/Kapat">
-                <i class="fa-solid fa-bars"></i>
+
+            <button type="button" class="menu-toggle icon-btn" id="menu-toggle" aria-label="Menü" aria-expanded="false" aria-controls="nav-links">
+                <i class="fa-solid fa-bars" aria-hidden="true"></i>
             </button>
-            
+
             <ul class="nav-links" id="nav-links">
-                <li><a href="{{ url_for('pages.index') }}" class="nav-link"><i class="fa-solid fa-house"></i> Ana Sayfa</a></li>
-                <li><a href="{{ url_for('pages.listings_view') }}" class="nav-link"><i class="fa-solid fa-list-check"></i> İlanlar</a></li>
-                <li id="admin-nav-item" style="display: none;"><a href="{{ url_for('pages.admin_view') }}" class="nav-link"><i class="fa-solid fa-shield-halved"></i> Vakıf Yönetimi</a></li>
+                <li><a href="{{ url_for('pages.index') }}" class="nav-link"{% if request.endpoint == 'pages.index' %} aria-current="page"{% endif %}>Ana sayfa</a></li>
+                <li><a href="{{ url_for('pages.listings_view') }}" class="nav-link"{% if request.endpoint == 'pages.listings_view' %} aria-current="page"{% endif %}>İlanlar</a></li>
+                <li id="admin-nav-item" style="display: none;"><a href="{{ url_for('pages.admin_view') }}" class="nav-link"{% if request.endpoint == 'pages.admin_view' %} aria-current="page"{% endif %}>Yönetim</a></li>
                 <li id="auth-nav-item">
-                    <a href="{{ url_for('pages.auth_view') }}" class="btn btn-primary nav-btn"><i class="fa-solid fa-right-to-bracket"></i> Giriş Yap</a>
+                    <a href="{{ url_for('pages.auth_view') }}" class="btn btn--sm btn--block">Giriş yap veya kaydol</a>
                 </li>
                 <li id="user-nav-item" class="user-profile-menu" style="display: none;">
                     <div class="user-info">
-                        <i class="fa-solid fa-circle-user profile-icon"></i>
                         <span id="nav-username">Kullanıcı</span>
                         <span id="nav-role-badge" class="badge">Rol</span>
                     </div>
-                    <button onclick="logout()" class="btn btn-outline btn-sm"><i class="fa-solid fa-right-from-bracket"></i> Çıkış</button>
+                    <button type="button" onclick="logout()" class="btn btn--sm">Çıkış yap</button>
                 </li>
             </ul>
         </nav>
     </header>
 
-    <!-- Main Content Area -->
-    <main class="main-content">
-        <div class="toast-container" id="toast-container"></div>
+    <main class="main-content" id="main-content" tabindex="-1">
+        <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
         {% block content %}{% endblock %}
     </main>
 
-    <!-- Premium Footer -->
-    <footer class="footer">
-        <div class="footer-content">
-            <div class="footer-section brand">
-                <h3>Umut Bağı</h3>
-                <p>Engelsiz dayanışma ağı ile ihtiyaç sahiplerini ve destekçileri bir araya getiren köprü.</p>
-                <div class="social-icons">
-                    <a href="#" aria-label="Twitter"><i class="fa-brands fa-x-twitter"></i></a>
-                    <a href="#" aria-label="Instagram"><i class="fa-brands fa-instagram"></i></a>
-                    <a href="#" aria-label="LinkedIn"><i class="fa-brands fa-linkedin-in"></i></a>
-                </div>
+    <footer class="site-footer">
+        <div class="wrap">
+            <div>
+                <h2>Umut Bağı</h2>
+                <p>Engelli bireylerin ihtiyaçlarını, karşılayabilecek kişilerle buluşturan dayanışma platformu.</p>
             </div>
-            <div class="footer-section links">
-                <h4>Hızlı Bağlantılar</h4>
+            <div>
+                <h2>Sayfalar</h2>
                 <ul>
-                    <li><a href="{{ url_for('pages.index') }}">Ana Sayfa</a></li>
+                    <li><a href="{{ url_for('pages.index') }}">Ana sayfa</a></li>
                     <li><a href="{{ url_for('pages.listings_view') }}">İlanlar</a></li>
-                    <li><a href="{{ url_for('pages.auth_view') }}">Katıl / Giriş Yap</a></li>
+                    <li><a href="{{ url_for('pages.auth_view') }}">Giriş ve kayıt</a></li>
+                    <li><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metni</a></li>
                 </ul>
             </div>
-            <div class="footer-section contact">
-                <h4>İletişim</h4>
-                <p><i class="fa-solid fa-envelope"></i> info@umutbagi.org</p>
-                <p><i class="fa-solid fa-location-dot"></i> Türkiye, Hekaton 2026</p>
+            <div>
+                <h2>İletişim</h2>
+                <ul>
+                    <li><a href="mailto:info@umutbagi.org">info@umutbagi.org</a></li>
+                    <li>Türkiye, Hekaton 2026</li>
+                </ul>
             </div>
-        </div>
-        <div class="footer-bottom">
-            <p>&copy; 2026 Umut Bağı Platformu. Tüm Hakları Saklıdır. | Engelsiz Dayanışma</p>
         </div>
     </footer>
 
-    <!-- Erişilebilirlik (A11y) Menüsü -->
+    <!-- Erişilebilirlik menüsü: pencereler açıkken de kullanılabilmesi için gövdenin doğrudan çocuğudur -->
     <div class="a11y-widget" id="a11y-widget">
-        <button class="a11y-toggle" id="a11y-toggle" aria-label="Erişilebilirlik Menüsünü Aç">
-            <i class="fa-solid fa-universal-access"></i>
+        <button type="button" class="a11y-toggle" id="a11y-toggle" aria-expanded="false" aria-controls="a11y-menu">
+            <i class="fa-solid fa-universal-access" aria-hidden="true"></i>
+            <span>Erişilebilirlik</span>
         </button>
         <div class="a11y-menu" id="a11y-menu">
             <div class="a11y-header">
                 Erişilebilirlik
-                <button id="a11y-close"><i class="fa-solid fa-xmark"></i></button>
+                <button type="button" id="a11y-close" class="icon-btn" aria-label="Erişilebilirlik menüsünü kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
             <div class="a11y-body">
-                <button class="a11y-btn" id="a11y-text-increase"><i class="fa-solid fa-magnifying-glass-plus"></i> Metni Büyüt</button>
-                <button class="a11y-btn" id="a11y-text-decrease"><i class="fa-solid fa-magnifying-glass-minus"></i> Metni Küçült</button>
-                <button class="a11y-btn" id="a11y-contrast"><i class="fa-solid fa-circle-half-stroke"></i> Yüksek Kontrast</button>
-                <button class="a11y-btn" id="a11y-tts"><i class="fa-solid fa-volume-high"></i> Sesli Okuma (Kapalı)</button>
+                <button type="button" class="a11y-btn" id="a11y-text-increase"><i class="fa-solid fa-plus" aria-hidden="true"></i> Yazıyı büyüt</button>
+                <button type="button" class="a11y-btn" id="a11y-text-decrease"><i class="fa-solid fa-minus" aria-hidden="true"></i> Yazıyı küçült</button>
+                <button type="button" class="a11y-btn" id="a11y-contrast"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> Yüksek kontrast</button>
+                <button type="button" class="a11y-btn" id="a11y-tts"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Sesli okuma (kapalı)</button>
             </div>
         </div>
     </div>
-    <!-- Custom Client Logic -->
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=14.0"></script>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=21.0"></script>
 </body>
 </html>

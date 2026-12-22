@@ -1,7 +1,7 @@
 import hashlib
 import os
 import secrets
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -18,6 +18,7 @@ KVKK_CONSENT_TEXT = (
     "(varsayılan 30 gün) dolduğunda sistemden kalıcı olarak silinir."
 )
 
+DELIVERY_CONTACT_RETENTION_DAYS = 30
 MAX_REPORT_SIZE_BYTES = 5 * 1024 * 1024
 VALID_RESULTS = ("verified", "unverified", "insufficient_document")
 RESULT_LABELS_TR = {
@@ -162,16 +163,73 @@ def get_latest_verification_record(report_id):
     )
 
 
+def has_verified_application_for_user(user_id):
+    """Kullanıcının yönetici tarafından 'verified' kararı verilmiş bir belge başvurusu olup olmadığını döndürür."""
+    from app.models.document_verification import VerificationApplication
+
+    return (
+        VerificationApplication.query.filter_by(
+            user_id=user_id, official_verification_status="verified"
+        ).first()
+        is not None
+    )
+
+
+def user_has_active_verification(user_id):
+    """Tekil rapor veya belge başvurusu akışlarından herhangi birinde geçerli bir manuel onay arar."""
+    from app.models.user import User
+
+    user = db.session.get(User, user_id)
+    if user and user.report_expiry_date and user.report_expiry_date < date.today():
+        return False
+    return (
+        get_latest_verified_record_for_user(user_id) is not None
+        or has_verified_application_for_user(user_id)
+    )
+
+
+def detach_listing_references(listing_ids):
+    """
+    Silinecek ilanlara bağlı rapor, başvuru ve denetim kayıtlarının ilan bağlantısını kaldırır.
+    SQLite yabancı anahtarları denetlemediği ve silinen kimlikleri yeniden kullanabildiği için gereklidir.
+    """
+    from app.models.document_verification import VerificationApplication
+
+    if not listing_ids:
+        return
+    for model in (HealthReport, VerificationApplication, AuditLog):
+        model.query.filter(model.listing_id.in_(listing_ids)).update(
+            {model.listing_id: None}, synchronize_session=False
+        )
+
+
 def has_verified_record_for_listing(listing_id):
     """
-    İlan için en güncel raporun durumunun 'verified' ve bu raporun en güncel
-    manuel doğrulama kaydının sonucunun 'verified' olup olmadığını denetler.
+    İlana bağlı en güncel başvurunun (tekil rapor veya belge başvurusu) manuel kararının
+    'verified' olup olmadığını denetler. Belge yüklenmemiş boş başvurular dikkate alınmaz.
     """
+    from app.models.document_verification import VerificationApplication
+
     latest_report = (
         HealthReport.query.filter_by(listing_id=listing_id)
         .order_by(HealthReport.uploaded_at.desc(), HealthReport.id.desc())
         .first()
     )
+    applications = (
+        VerificationApplication.query.filter_by(listing_id=listing_id)
+        .order_by(
+            VerificationApplication.verification_submitted_at.desc(),
+            VerificationApplication.id.desc(),
+        )
+        .all()
+    )
+    latest_application = next((a for a in applications if a.has_evidence), None)
+    if latest_application and (
+        not latest_report
+        or latest_application.verification_submitted_at >= latest_report.uploaded_at
+    ):
+        return latest_application.official_verification_status == "verified"
+
     if not latest_report or latest_report.status != "verified":
         return False
 
@@ -196,13 +254,86 @@ def get_latest_verified_record_for_user(user_id):
     return None
 
 
+def discard_application_evidence(application, now=None):
+    """
+    Kararı verilmiş başvurunun barkodunu, T.C. kimlik numarasını, dosya kayıtlarını ve okunan bilgilerini siler.
+    Diskten silinecek dosya adlarını döndürür; dosyalar commit başarılı olduktan sonra silinmelidir.
+    """
+    filenames = []
+    application.report_reference_encrypted = None
+    for doc in application.documents:
+        if doc.storage_filename:
+            filenames.append(doc.storage_filename)
+        doc.storage_filename = None
+        doc.extracted_fields_encrypted = None
+        doc.file_deleted_at = doc.file_deleted_at or now or utc_now()
+    return filenames
+
+
+def _erase_finished_delivery_contacts(now):
+    """
+    Teslimatı biten ilanlardan telefon ve adresi siler. Alıcı onay vermese bile, kargo kodu girildikten
+    DELIVERY_CONTACT_RETENTION_DAYS gün sonra bilgiler silinir (kargo firmasında zaten kayıtlıdır).
+    """
+    from app.models.listing import Listing
+
+    limit = now - timedelta(days=DELIVERY_CONTACT_RETENTION_DAYS)
+    listings = Listing.query.filter(
+        db.or_(Listing.status == "closed", db.and_(Listing.status == "matched", Listing.cargo_code_at <= limit)),
+        db.or_(Listing.contact_address.isnot(None), Listing.contact_phone.isnot(None),
+               Listing.claimer_name.isnot(None), Listing.claimer_phone.isnot(None),
+               Listing.claimer_address.isnot(None)),
+    ).all()
+    for listing in listings:
+        listing.erase_contact()
+    return len(listings)
+
+
+def _expire_outdated_verifications(today):
+    """Süreli raporunun geçerlilik tarihi geçen kullanıcıların onayını kaldırır."""
+    from app.models.user import User
+
+    users = User.query.filter(User.is_verified.is_(True), User.report_expiry_date < today).all()
+    for user in users:
+        user.is_verified = False
+        user.donation_eligibility_status = "not_eligible"
+        record_audit_log(
+            actor_user_id=None,
+            actor_role="system",
+            action="verification_expired",
+            details=f"Kullanıcı #{user.id} için raporun geçerlilik süresi doldu.",
+        )
+    return len(users)
+
+
 def purge_expired_reports(now=None):
-    """Saklama süresi dolan şifreli rapor dosyalarını siler ve audit log'a yazar."""
+    """Saklama süresi dolan şifreli rapor ve belge dosyalarını siler, şifreli OCR verisini imha eder ve audit log'a yazar."""
+    from app.models.document_verification import UploadedDocument, VerificationApplication
+
     current_time = now or utc_now()
+    changes = _expire_outdated_verifications(current_time.date())
+    changes += _erase_finished_delivery_contacts(current_time)
+
+    # Karar verilmeden saklama süresi dolan barkod ve T.C. kimlik numaraları
+    retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))
+    changes += VerificationApplication.query.filter(
+        VerificationApplication.report_reference_encrypted.isnot(None),
+        VerificationApplication.verification_submitted_at <= current_time - timedelta(days=retention_days),
+    ).update({"report_reference_encrypted": None}, synchronize_session=False)
+
     expired_reports = HealthReport.query.filter(
         HealthReport.retention_expires_at.isnot(None),
         HealthReport.retention_expires_at <= current_time,
         HealthReport.file_deleted_at.is_(None),
+    ).all()
+
+    # Eski sürümde alınmış kimlik görüntüleri süreleri beklenmeden imha edilir
+    expired_docs = UploadedDocument.query.filter(
+        UploadedDocument.file_deleted_at.is_(None),
+        db.or_(
+            UploadedDocument.retention_expires_at <= current_time,
+            UploadedDocument.slot.in_(("id_front", "id_back")),
+        ),
     ).all()
 
     purged_ids = []
@@ -222,7 +353,23 @@ def purge_expired_reports(now=None):
         )
         purged_ids.append(report.id)
 
-    if purged_ids:
+    purged_doc_count = 0
+    for doc in expired_docs:
+        if doc.storage_filename:
+            files_to_delete.append(doc.storage_filename)
+        doc.file_deleted_at = current_time
+        doc.storage_filename = None
+        doc.extracted_fields_encrypted = None
+        record_audit_log(
+            actor_user_id=None,
+            actor_role="system",
+            action="document_file_purged",
+            listing_id=doc.application.listing_id if doc.application else None,
+            details=f"Saklama süresi dolan şifreli belge (#{doc.id}, slot={doc.slot}) ve OCR verisi imha edildi.",
+        )
+        purged_doc_count += 1
+
+    if purged_ids or purged_doc_count or changes:
         try:
             db.session.commit()
         except Exception:

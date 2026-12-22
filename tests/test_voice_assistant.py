@@ -18,6 +18,7 @@ def voice_app_ctx(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-secret-key-voice",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "SQLALCHEMY_TRACK_MODIFICATIONS": False,
@@ -415,7 +416,8 @@ def test_voice_registration_spoken_phone_email_and_listing_autofill(voice_app_ct
             "password": "VoiceRegister123!",
             "phone": d2["draft"]["phone"],
             "address": d2["draft"]["address"],
-            "disability_summary": d2["draft"]["disability_summary"],
+            "notice_read": True,
+            "health_consent": True,
             "auto_login": True,
         },
         headers={"X-CSRF-Token": csrf},

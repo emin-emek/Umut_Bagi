@@ -1,10 +1,12 @@
+from datetime import date
+
 from werkzeug.security import check_password_hash, generate_password_hash
 from app import db
 
 class User(db.Model):
     """
     Umut Bağı platformundaki kullanıcıları temsil eden model.
-    Roller: 'disabled' (Engelli birey) veya 'donor' (Destekçi/Bağışçı).
+    Roller: 'disabled' (Engelli birey), 'donor' (Destekçi/Bağışçı) veya 'admin' (Vakıf yöneticisi).
     """
     __tablename__ = 'users'
 
@@ -21,6 +23,21 @@ class User(db.Model):
     report_expiry_date = db.Column(db.Date, nullable=True)
     phone = db.Column(db.String(20), nullable=True)
     address = db.Column(db.Text, nullable=True)
+
+    # Yönetici hesapları için iki adımlı giriş (TOTP)
+    totp_secret_encrypted = db.Column(db.Text, nullable=True)
+    totp_confirmed_at = db.Column(db.DateTime, nullable=True)
+    totp_last_step = db.Column(db.Integer, nullable=True)
+
+    # Belge tanıma, tutarlılık kontrolü ve resmî inceleme durumları (birbirinden bağımsız)
+    identity_document_status = db.Column(db.String(32), default='not_submitted', nullable=False)
+    disability_report_status = db.Column(db.String(32), default='not_submitted', nullable=False)
+    document_classification_status = db.Column(db.String(32), default='pending', nullable=False)
+    document_consistency_status = db.Column(db.String(32), default='pending', nullable=False)
+    verification_submitted_at = db.Column(db.DateTime, nullable=True)
+    verification_reviewed_at = db.Column(db.DateTime, nullable=True)
+    verification_reviewer_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    donation_eligibility_status = db.Column(db.String(32), default='not_eligible', nullable=False)
 
     # Rollerin geçerliliğini veri tabanı düzeyinde denetlemek için Check Constraint ekliyoruz
     __table_args__ = (
@@ -45,6 +62,13 @@ class User(db.Model):
         lazy=True
     )
 
+    @property
+    def has_current_verification(self):
+        """Yönetici onayı var ve süreli raporun geçerlilik tarihi geçmemiş."""
+        return bool(self.is_verified) and (
+            self.report_expiry_date is None or self.report_expiry_date >= date.today()
+        )
+
     def set_password(self, password):
         """Parolayı güvenli bir biçimde hash'leyerek saklar."""
         if not isinstance(password, str) or not password:
@@ -63,10 +87,17 @@ class User(db.Model):
             return 0
         from app.models.listing import Listing
         
-        # 1. Kendi açtığı bağış ilanının eşleşmiş olması
-        donations_matched = Listing.query.filter_by(created_by=self.id, listing_type='donation', status='matched').count()
-        # 2. Başkasının açtığı ihtiyaç ilanını üstlenmiş olması
-        needs_fulfilled = Listing.query.filter_by(matched_donor_id=self.id, listing_type='need', status='matched').count()
+        # Teslimatı tamamlanan ('closed') ilanlar da puan kazandırmaya devam eder
+        rewarded = Listing.status.in_(('matched', 'closed'))
+        # 1. Kendi açtığı bağış ilanının eşleşmiş veya teslim edilmiş olması
+        donations_matched = Listing.query.filter_by(created_by=self.id, listing_type='donation').filter(rewarded).count()
+        # 2. Başkasının açtığı ihtiyaç ilanını üstlenmiş veya teslim etmiş olması
+        # (ihtiyaç sahibinin henüz kabul etmediği teklifler puan kazandırmaz)
+        needs_fulfilled = (
+            Listing.query.filter_by(matched_donor_id=self.id, listing_type='need')
+            .filter(rewarded, Listing.match_confirmed_at.isnot(None))
+            .count()
+        )
         
         return (donations_matched + needs_fulfilled) * 50
 
@@ -77,12 +108,24 @@ class User(db.Model):
             "name": self.name,
             "email": self.email,
             "role": self.role,
-            "is_verified": self.is_verified,
+            "is_verified": self.has_current_verification,
             "disability_summary": self.disability_summary,
             "disability_percentage": self.disability_percentage,
             "disability_group": self.disability_group,
             "report_expiry_date": self.report_expiry_date.isoformat() if self.report_expiry_date else None,
-            "goodness_points": self.get_goodness_points()
+            "goodness_points": self.get_goodness_points(),
+            "identity_document_status": self.identity_document_status,
+            "disability_report_status": self.disability_report_status,
+            "document_classification_status": self.document_classification_status,
+            "document_consistency_status": self.document_consistency_status,
+            "verification_submitted_at": (
+                self.verification_submitted_at.isoformat() if self.verification_submitted_at else None
+            ),
+            "verification_reviewed_at": (
+                self.verification_reviewed_at.isoformat() if self.verification_reviewed_at else None
+            ),
+            "verification_reviewer_id": self.verification_reviewer_id,
+            "donation_eligibility_status": self.donation_eligibility_status,
         }
         if include_private:
             data["phone"] = self.phone

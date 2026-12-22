@@ -1,4 +1,5 @@
 from flask import Blueprint, render_template
+from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, login_required
 
 pages_bp = Blueprint('pages', __name__)
@@ -13,13 +14,19 @@ def index():
 @pages_bp.route('/listings-view')
 def listings_view():
     """İlan listeleme ve ilan açma arayüzünü döndürür."""
-    return render_template('listings.html')
+    return render_template('listings.html', report_consent_text=REPORT_CONSENT_TEXT)
 
 
 @pages_bp.route('/auth/view')
 def auth_view():
     """Giriş Yap / Kayıt Ol arayüzünü (auth.html) döndürür."""
-    return render_template('auth.html')
+    return render_template('auth.html', account_consent_text=ACCOUNT_CONSENT_TEXT)
+
+
+@pages_bp.route('/aydinlatma')
+def privacy_notice_view():
+    """Kişisel verilere ilişkin aydınlatma metnini döndürür."""
+    return render_template('privacy.html', sections=notice_sections())
 
 
 @pages_bp.route('/admin')

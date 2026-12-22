@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+
+{% block title %}Aydınlatma metni - Umut Bağı{% endblock %}
+
+{% block content %}
+<div class="wrap page prose">
+    <h1>Kişisel verileriniz hakkında aydınlatma metni</h1>
+    <p>6698 sayılı Kişisel Verilerin Korunması Kanunu'nun (KVKK) 10. maddesi gereği, hangi verilerinizi neden işlediğimizi burada açıklıyoruz. Bu metin bilgilendirme içindir, sizden onay istemez.</p>
+    {% for title, paragraphs in sections %}
+    <h2>{{ title }}</h2>
+    <ul>{% for paragraph in paragraphs %}<li>{{ paragraph }}</li>{% endfor %}</ul>
+    {% endfor %}
+</div>
+{% endblock %}

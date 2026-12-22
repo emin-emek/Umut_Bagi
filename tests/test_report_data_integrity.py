@@ -36,6 +36,7 @@ def integrity_env(tmp_path):
     app = create_app(
         {
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "test-integrity-secret-key",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}",
             "SQLALCHEMY_TRACK_MODIFICATIONS": False,
@@ -431,6 +432,7 @@ def test_purge_expired_reports_script_returns_exit_code(client, integrity_env):
     exit_code = purge_script.main(
         config_override={
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SECRET_KEY": "cron-test-key",
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{integrity_env['db_file']}",
             "REPORT_ENCRYPTION_KEY": integrity_env["fernet_key"],
@@ -444,6 +446,7 @@ def test_purge_expired_reports_script_returns_exit_code(client, integrity_env):
     err_code = purge_script.main(
         config_override={
             "TESTING": True,
+            "ADMIN_2FA_REQUIRED": False,
             "SQLALCHEMY_DATABASE_URI": "sqlite:////nonexistent_dir_xyz/bad.db",
         }
     )

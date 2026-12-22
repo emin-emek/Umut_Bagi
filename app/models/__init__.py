@@ -6,6 +6,10 @@ from app.models.report import (
     HealthReport,
     ManualVerificationRecord,
 )
+from app.models.document_verification import (
+    UploadedDocument,
+    VerificationApplication,
+)
 
 __all__ = [
     'User',
@@ -14,4 +18,6 @@ __all__ = [
     'HealthReport',
     'ManualVerificationRecord',
     'AuditLog',
+    'VerificationApplication',
+    'UploadedDocument',
 ]
