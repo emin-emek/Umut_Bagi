@@ -6,7 +6,14 @@ Emin olunamayan durumda öneri yapılmaz; ilanda yazmayan bilgi uyarı olarak g�
 """
 import re
 from dataclasses import dataclass, field
+from datetime import timedelta
 
+from flask import current_app
+from sqlalchemy.orm import joinedload
+
+from app import db
+from app.models.listing import Listing
+from app.models.report import utc_now
 from app.services.voice_assistant import tr_lower
 
 _ASCII = str.maketrans("çğıöşüâîû", "cgiosuaiu")
@@ -161,7 +168,69 @@ def check_suitability(need, donation):
     return result
 
 
-def find_suggestions(needs, donations):
+def open_needs(user_id=None):
+    """Önerilere açık ihtiyaç ilanları, en uzun süredir bekleyen önce."""
+    query = Listing.query.options(joinedload(Listing.creator)).filter_by(
+        listing_type="need", status="open", approval_status="approved", fulfilled_by_id=None
+    )
+    if user_id is not None:
+        query = query.filter_by(created_by=user_id)
+    return [n for n in query.order_by(Listing.id) if n.creator and n.creator.has_current_verification]
+
+
+def open_donations():
+    return (
+        Listing.query.options(joinedload(Listing.creator))
+        .filter_by(listing_type="donation", status="open", approval_status="approved")
+        .order_by(Listing.id)
+        .all()
+    )
+
+
+def holding_need(donation, now=None):
+    """Bağış şu an sırayla birine ayrılmışsa onun ihtiyaç ilanını, herkese açıksa None döndürür."""
+    if donation.listing_type != "donation" or donation.status != "open" or not donation.offered_at:
+        return None
+    if (now or utc_now()) >= hold_ends_at(donation):
+        return None
+    need = db.session.get(Listing, donation.offer_history[-1]) if donation.offer_history else None
+    if (
+        need is None or need.status != "open" or need.approval_status != "approved"
+        or need.fulfilled_by_id is not None or need.has_dismissed(donation.id)
+        or not need.creator.has_current_verification
+    ):
+        return None
+    return need
+
+
+def hold_ends_at(donation):
+    return donation.offered_at + timedelta(hours=current_app.config["SUGGESTION_HOLD_HOURS"])
+
+
+def refresh_offers(now=None):
+    """
+    Boştaki bağışları en uzun süredir bekleyenden başlayarak sırayla ayırır (commit çağıran işleme aittir).
+    SUGGESTION_MAX_HOLDS kişi cevap vermezse bağış kimseye ayrılmaz, herkese açık kalır.
+    """
+    now = now or utc_now()
+    asked_needs, free_donations = set(), []
+    for donation in open_donations():
+        need = holding_need(donation, now)
+        if need is not None:
+            asked_needs.add(need.id)
+        elif len(donation.offer_history) < current_app.config["SUGGESTION_MAX_HOLDS"]:
+            free_donations.append(donation)
+    if not free_donations:
+        return 0
+    waiting = [need for need in open_needs() if need.id not in asked_needs]
+    offers = find_suggestions(waiting, free_donations, skip_already_offered=True)
+    for need, donation, _ in offers:
+        donation.offered_need_ids = ",".join(map(str, [*donation.offer_history, need.id]))
+        donation.offered_at = now
+    return len(offers)
+
+
+def find_suggestions(needs, donations, skip_already_offered=False):
     """Her ihtiyaç için en uygun tek bağışı seçer; aynı bağış iki ihtiyaca birden önerilmez."""
     used = set()
     suggestions = []
@@ -169,6 +238,8 @@ def find_suggestions(needs, donations):
         best = None
         for donation in donations:
             if donation.id in used or need.has_dismissed(donation.id):
+                continue
+            if skip_already_offered and need.id in donation.offer_history:
                 continue
             result = check_suitability(need, donation)
             # Eşit puanda daha uzun süredir bekleyen bağış önce gelir

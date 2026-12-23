@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS listings (
     declined_donor_ids TEXT,
     fulfilled_by_id INTEGER REFERENCES listings (id) ON DELETE SET NULL,
     dismissed_donation_ids TEXT,
+    offered_need_ids TEXT,
+    offered_at DATETIME,
     max_weight_kg INTEGER,
     delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),
     cargo_company VARCHAR(60),

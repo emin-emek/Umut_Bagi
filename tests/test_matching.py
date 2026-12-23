@@ -1,4 +1,5 @@
 """Otomatik öneri: hangi bağışın kime, hangi gerekçeyle önerildiği ve Evet/Hayır cevabının etkisi."""
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from app import db
 from app.models import Listing, User
 from app.services.matching import check_suitability, detect_device
+from app.services.report_service import purge_expired_reports
 from tests.test_security_hardening import _get, _listing, env  # noqa: F401
 
 
@@ -160,14 +162,80 @@ def test_self_found_donation_also_pauses_the_need(match_env):
     assert _suggested(ayse) == []
 
 
-def test_only_one_person_gets_the_donation(match_env):
-    fatma_need = _need(match_env, "fatma")
+def _wait(env, hours):  # noqa: F811
+    """Bağışın son sorulma zamanını geriye alarak süre geçmiş gibi yapar."""
+    row = _get(Listing, env["donation"])
+    row.offered_at -= timedelta(hours=hours)
+    db.session.commit()
+
+
+def test_longest_waiting_person_is_asked_first(match_env):
+    fatma_need, donation = _need(match_env, "fatma"), match_env["donation"]
     ayse, fatma = match_env["login"]("ayse"), match_env["login"]("fatma")
-    assert _suggested(fatma) == [(fatma_need, match_env["donation"])]
-    assert _answer(ayse, match_env["need"], match_env["donation"], True).status_code == 200
-    assert _answer(fatma, fatma_need, match_env["donation"], True).status_code == 409
-    row = _get(Listing, fatma_need)
-    assert row.fulfilled_by_id is None and row.status == "open"
+    # Fatma siteye önce girse de sıra Ayşe'de; Fatma arama yoluyla da öne geçemez
+    assert _suggested(fatma) == []
+    assert _answer(fatma, fatma_need, donation, True).status_code == 409
+    claim = {"claimer_name": "A", "claimer_phone": "1", "claimer_address": "B"}
+    assert fatma.post(f"/api/listings/{donation}/match", json=claim).status_code == 409
+    held = {item["id"]: item["is_held"] for item in fatma.get("/api/listings").get_json()}
+    assert held[donation] is True
+    assert ayse.get("/api/listings/suggestions").get_json()[0]["held_until"]
+    # Hayır deyince sıra beklemeden geçer
+    assert _answer(ayse, match_env["need"], donation, False).status_code == 200
+    assert _suggested(fatma) == [(fatma_need, donation)]
+    assert _answer(fatma, fatma_need, donation, True).status_code == 200
+    assert _get(Listing, donation).matched_donor_id == match_env["ids"]["fatma"]
+
+
+def test_turn_passes_when_there_is_no_answer(match_env):
+    fatma_need, donation = _need(match_env, "fatma"), match_env["donation"]
+    ayse, fatma = match_env["login"]("ayse"), match_env["login"]("fatma")
+    _suggested(ayse)
+    _wait(match_env, 23)
+    assert _suggested(fatma) == []
+    _wait(match_env, 1)
+    assert purge_expired_reports() is not None  # saatlik görev sırayı kendiliğinden ilerletir
+    assert _suggested(fatma) == [(fatma_need, donation)]
+    assert _suggested(ayse) == []
+    # İkisi de cevap vermezse bağış herkese açılır ve soru ikisine de görünür
+    _wait(match_env, 24)
+    assert _suggested(ayse) == [(match_env["need"], donation)]
+    assert _suggested(fatma) == [(fatma_need, donation)]
+
+
+def test_donation_is_not_held_forever(match_env):
+    match_env["app"].config["SUGGESTION_MAX_HOLDS"] = 1
+    _need(match_env, "fatma")
+    ayse, fatma = match_env["login"]("ayse"), match_env["login"]("fatma")
+    _suggested(ayse)
+    _wait(match_env, 24)
+    claim = {"claimer_name": "A", "claimer_phone": "1", "claimer_address": "B"}
+    assert fatma.post(f"/api/listings/{match_env['donation']}/match", json=claim).status_code == 200
+
+
+def test_one_person_is_asked_about_one_donation_at_a_time(match_env):
+    second, fatma_need = _donation(match_env), _need(match_env, "fatma")
+    ayse, fatma = match_env["login"]("ayse"), match_env["login"]("fatma")
+    assert _suggested(ayse) == [(match_env["need"], match_env["donation"])]
+    assert _suggested(fatma) == [(fatma_need, second)]
+
+
+def test_cancelled_donation_goes_to_the_next_person(match_env):
+    fatma_need, donation = _need(match_env, "fatma"), match_env["donation"]
+    ayse, fatma = match_env["login"]("ayse"), match_env["login"]("fatma")
+    _suggested(ayse)
+    _answer(ayse, match_env["need"], donation, True)
+    assert ayse.post(f"/api/listings/{donation}/cancel", json={}).status_code == 200
+    assert _suggested(ayse) == []
+    assert _suggested(fatma) == [(fatma_need, donation)]
+
+
+def test_hold_ends_when_the_asked_person_removes_the_need(match_env):
+    fatma_need, donation = _need(match_env, "fatma"), match_env["donation"]
+    ayse, fatma = match_env["login"]("ayse"), match_env["login"]("fatma")
+    _suggested(ayse)
+    ayse.delete(f"/api/listings/{match_env['need']}")
+    assert _suggested(fatma) == [(fatma_need, donation)]
 
 
 def test_answer_is_limited_to_the_owner_and_real_matches(match_env):

@@ -537,6 +537,7 @@ function suggestionMarkup(s) {
             ${list(s.reasons, "fa-check", "suggestion-reasons")}
             ${list(s.warnings, "fa-circle-info", "suggestion-warnings")}
             <p>Kargoyla adresinize gelir${s.delivery_address ? `: <strong>${escapeHtml(s.delivery_address)}</strong>` : ""}. Bağışçı adınızı, telefonunuzu ve adresinizi görmez.</p>
+            ${s.held_until ? `<p>Bu bağışı <strong>${escapeHtml(suggestionDeadline(s))}</strong> saatine kadar sizin için ayırdık.</p>` : ""}
             <p class="suggestion-question">İster misiniz?</p>
             <div class="suggestion-actions">
                 <button type="button" class="btn btn--donate btn--lg" onclick="answerSuggestion(true)">Evet, istiyorum</button>
@@ -546,11 +547,16 @@ function suggestionMarkup(s) {
         </div>`;
 }
 
+function suggestionDeadline(s) {
+    return new Date(s.held_until).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
+
 function speakSuggestion() {
     if (!currentSuggestion) return;
     const s = currentSuggestion;
     const sentences = [`Size uygun olabilecek bir ${s.device} bulundu`, s.donation.title, s.donation.description,
-        ...s.reasons, ...s.warnings, "Kargoyla adresinize gelir. İster misiniz?"];
+        ...s.reasons, ...s.warnings, "Kargoyla adresinize gelir",
+        ...(s.held_until ? [`Bu bağışı ${suggestionDeadline(s)} saatine kadar sizin için ayırdık`] : []), "İster misiniz?"];
     speakTurkish(sentences.map(text => text.trim().replace(/[.!?]*$/, m => m || ".")).join(" "));
 }
 
@@ -700,13 +706,16 @@ function listingActionsMarkup(l, user) {
     if (isOwner) {
         const waiting = isNeed && l.approval_status !== "approved"
             ? "Raporunuz onaylanınca ilanınız yayınlanır."
-            : (isNeed ? "İlanınız yayında. Bir bağışçı bekleniyor." : "İlanınız yayında. Bir talep bekleniyor.");
+            : (isNeed ? "İlanınız yayında. Bir bağışçı bekleniyor." : (l.is_held ? "İlanınız yayında. Uygun birine soruldu, cevabı bekleniyor." : "İlanınız yayında. Bir talep bekleniyor."));
         const reason = l.rejection_reason ? `<p class="note note--warn">${escapeHtml(l.rejection_reason)}</p>` : "";
         return `${reason}<p>${waiting}</p>${button(`deleteListing(${id})`, "İlanı kaldır", "btn--danger btn--sm")}`;
     }
 
     if (!user) {
         return `<a href="/auth/view" class="btn">${isNeed ? "Destek olmak için giriş yapın" : "Talep etmek için giriş yapın"}</a>`;
+    }
+    if (!isNeed && l.is_held) {
+        return "<p>Şu an daha uzun süredir bekleyen birine soruluyor. Cevap gelmezse sıra ilerler.</p>";
     }
     if (!isNeed && user.role === "disabled") {
         return user.is_verified

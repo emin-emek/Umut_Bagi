@@ -18,7 +18,15 @@ from app.security import (
 )
 from app.services.listing_images import random_filename, sanitize_image
 from app.services.masking import mask_name
-from app.services.matching import check_suitability, find_suggestions
+from app.services.matching import (
+    check_suitability,
+    find_suggestions,
+    hold_ends_at,
+    holding_need,
+    open_donations,
+    open_needs,
+    refresh_offers,
+)
 from app.services.report_service import (
     delete_stored_file,
     detach_listing_references,
@@ -169,6 +177,9 @@ def _serialize_listing(listing, current_user):
         include_claimer=is_matched or shares_contact,
         include_moderation=can_view_health_detail,
     )
+    # Kime sorulduğu söylenmez; sırası gelen kişi için ilan zaten açıktır
+    held_for = holding_need(listing)
+    ldict["is_held"] = held_for is not None and not (current_user and held_for.created_by == current_user.id)
     if is_owner or is_admin:
         ldict["fulfilled_by_id"] = listing.fulfilled_by_id
     if is_party or is_admin:
@@ -356,17 +367,20 @@ def create_listing():
 
         # Bağışçıya kimlerin ihtiyacı olduğu değil, yalnızca kaç ihtiyaca uyduğu söylenir
         matching_needs = (
-            sum(1 for need in _open_needs() if check_suitability(need, new_listing))
+            sum(1 for need in open_needs() if check_suitability(need, new_listing))
             if listing_type == 'donation'
             else 0
         )
+        if matching_needs:
+            refresh_offers()
+            db.session.commit()
         return (
             jsonify(
                 {
                     "matching_need_count": matching_needs,
                     "message": (
                         (
-                            f"İlanınız yayında. {matching_needs} kişinin ihtiyacına uyuyor, onlara soracağız."
+                            f"İlanınız yayında. {matching_needs} kişinin ihtiyacına uyuyor, en uzun süredir bekleyenden başlayarak soracağız."
                             if matching_needs
                             else "İlan başarıyla oluşturuldu."
                         )
@@ -734,6 +748,9 @@ def match_listing(listing_id):
                 ),
                 400,
             )
+        held_for = holding_need(listing)
+        if held_for is not None and held_for.created_by != actor.id:
+            return jsonify({"error": HELD_MESSAGE}), 409
         delivery_method = _parse_delivery_method(data)
         if delivery_method is None:
             return jsonify({"error": "Geçersiz teslim şekli."}), 400
@@ -771,7 +788,8 @@ def match_listing(listing_id):
                 }
             )
 
-        update_query = Listing.query.filter_by(id=listing_id, status='open')
+        # Bu sırada başka birine ayrıldıysa offered_at değişmiştir ve talep geçmez
+        update_query = Listing.query.filter_by(id=listing_id, status='open', offered_at=listing.offered_at)
         if listing.listing_type == 'need':
             update_query = update_query.filter_by(approval_status='approved', fulfilled_by_id=None)
 
@@ -782,7 +800,7 @@ def match_listing(listing_id):
 
         if listing.listing_type == 'donation':
             # Kişi bağışı kendi arayıp bulduysa aynı ihtiyacı için ikinci bir ürün önerilmez
-            own_need = next((n for n in _open_needs(actor.id) if check_suitability(n, listing)), None)
+            own_need = next((n for n in open_needs(actor.id) if check_suitability(n, listing)), None)
             if own_need:
                 _reserve_need(own_need.id, listing.id)
 
@@ -812,14 +830,7 @@ def match_listing(listing_id):
         return jsonify({"error": "Eşleşme sırasında bir sunucu hatası oluştu."}), 500
 
 
-def _open_needs(user_id=None):
-    """Önerilere açık ihtiyaç ilanları, en uzun süredir bekleyen önce."""
-    query = Listing.query.options(joinedload(Listing.creator)).filter_by(
-        listing_type='need', status='open', approval_status='approved', fulfilled_by_id=None
-    )
-    if user_id is not None:
-        query = query.filter_by(created_by=user_id)
-    return [n for n in query.order_by(Listing.id) if n.creator and n.creator.has_current_verification]
+HELD_MESSAGE = "Bu bağış önce daha uzun süredir bekleyen birine soruldu. Cevap gelmezse sıra ilerler."
 
 
 def _reserve_need(need_id, donation_id):
@@ -834,15 +845,20 @@ def _reserve_need(need_id, donation_id):
 def get_suggestions():
     """Onaylı ihtiyaç sahibinin açık ilanlarına uyan bağışları gerekçesiyle döndürür."""
     user = g.current_user
-    needs = _open_needs(user.id) if user.role == 'disabled' else []
+    needs = open_needs(user.id) if user.role == 'disabled' else []
     if not needs:
         return jsonify([]), 200
-    donations = (
-        Listing.query.options(joinedload(Listing.creator))
-        .filter(Listing.listing_type == 'donation', Listing.status == 'open', Listing.approval_status == 'approved',
-                Listing.created_by != user.id)
-        .all()
-    )
+    if refresh_offers():
+        db.session.commit()
+    held_until = {}
+    available = []
+    for donation in open_donations():
+        held_for = holding_need(donation)
+        if held_for is None:
+            available.append(donation)
+        elif held_for.created_by == user.id:
+            available.append(donation)
+            held_until[donation.id] = hold_ends_at(donation).isoformat() + "Z"
     return jsonify([
         {
             "need_id": need.id,
@@ -852,8 +868,9 @@ def get_suggestions():
             "warnings": result.warnings,
             "donation": _serialize_listing(donation, user),
             "delivery_address": need.contact_address or user.address,
+            "held_until": held_until.get(donation.id),
         }
-        for need, donation, result in find_suggestions(needs, donations)
+        for need, donation, result in find_suggestions(needs, available)
     ]), 200
 
 
@@ -880,9 +897,15 @@ def answer_suggestion(need_id):
 
     try:
         if not accept:
-            if not need.has_dismissed(donation_id):
-                need.dismissed_donation_ids = ','.join(filter(None, [need.dismissed_donation_ids, str(donation_id)]))
-                db.session.commit()
+            need.dismiss_donation(donation_id)
+            if need_id in donation.offer_history:
+                # "Hayır" bekleme hakkından düşmez; sıra hemen sonraki kişiye geçer
+                remaining = [item for item in donation.offer_history if item != need_id]
+                donation.offered_need_ids = ','.join(map(str, remaining)) or None
+                donation.offered_at = None
+            db.session.flush()
+            refresh_offers()
+            db.session.commit()
             return jsonify({"message": "Tamam, bunu bir daha sormayacağız. İlanınız yayında kalıyor."}), 200
 
         if not user.has_current_verification or need.approval_status != 'approved':
@@ -891,13 +914,16 @@ def answer_suggestion(need_id):
         address = need.contact_address or user.address
         if not phone or not address:
             return jsonify({"error": "Teslimat için telefon ve adresiniz eksik. Bağışı ilanlardan talep edin."}), 400
+        held_for = holding_need(donation)
+        if held_for is not None and held_for.created_by != user.id:
+            return jsonify({"error": HELD_MESSAGE}), 409
         limit_error = _match_limit_error(user, 'donation')
         if limit_error:
             db.session.rollback()
             return jsonify({"error": limit_error}), 409
 
         # İki ilan birlikte değişir; biri bu sırada başkasıyla eşleştiyse hiçbiri değişmez
-        claimed = Listing.query.filter_by(id=donation_id, status='open').update(
+        claimed = Listing.query.filter_by(id=donation_id, status='open', offered_at=donation.offered_at).update(
             {
                 'matched_donor_id': user.id,
                 'status': 'matched',
@@ -1046,7 +1072,12 @@ def cancel_match(listing_id):
         return jsonify({"error": "Sadece eşleşen kişi iptal edebilir."}), 403
 
     try:
+        # Vazgeçtiği bağış aynı kişiye yeniden sorulmaz, sıradakine geçer
+        for need in listing.linked_needs():
+            need.dismiss_donation(listing.id)
         listing.clear_match()
+        db.session.flush()
+        refresh_offers()
         db.session.commit()
         return jsonify({"message": "İptal işlemi başarıyla gerçekleştirildi, ilan tekrar açıldı."}), 200
     except Exception:

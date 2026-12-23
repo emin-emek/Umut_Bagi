@@ -127,6 +127,8 @@ def ensure_schema_columns(app):
                 ("fulfilled_by_id", "INTEGER REFERENCES listings (id) ON DELETE SET NULL"),
                 ("dismissed_donation_ids", "TEXT"),
                 ("max_weight_kg", "INTEGER"),
+                ("offered_need_ids", "TEXT"),
+                ("offered_at", datetime_type),
             ):
                 if column not in existing_columns:
                     db.session.execute(text(f"ALTER TABLE listings ADD COLUMN {column} {sql_type}"))
@@ -208,6 +210,8 @@ def create_app(test_config=None):
         MAX_PENDING_OFFERS=int(os.environ.get("MAX_PENDING_OFFERS", "3")),
         MAX_ACTIVE_CLAIMS=int(os.environ.get("MAX_ACTIVE_CLAIMS", "3")),
         MATCH_OFFER_EXPIRE_HOURS=int(os.environ.get("MATCH_OFFER_EXPIRE_HOURS", "72")),
+        SUGGESTION_HOLD_HOURS=int(os.environ.get("SUGGESTION_HOLD_HOURS", "24")),
+        SUGGESTION_MAX_HOLDS=int(os.environ.get("SUGGESTION_MAX_HOLDS", "3")),
         REGISTER_RATE_LIMIT=int(os.environ.get("REGISTER_RATE_LIMIT", "10")),
         REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("REGISTER_RATE_WINDOW_SECONDS", "3600")),
         # Yalnızca yerel geliştirmede kapatılabilir; üretimde her zaman açıktır (aşağıda zorlanır)
