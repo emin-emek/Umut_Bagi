@@ -124,6 +124,9 @@ def ensure_schema_columns(app):
                 ("cargo_company", "VARCHAR(60)"),
                 ("cargo_code", "VARCHAR(64)"),
                 ("cargo_code_at", datetime_type),
+                ("fulfilled_by_id", "INTEGER REFERENCES listings (id) ON DELETE SET NULL"),
+                ("dismissed_donation_ids", "TEXT"),
+                ("max_weight_kg", "INTEGER"),
             ):
                 if column not in existing_columns:
                     db.session.execute(text(f"ALTER TABLE listings ADD COLUMN {column} {sql_type}"))

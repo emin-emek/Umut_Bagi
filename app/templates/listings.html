@@ -127,6 +127,9 @@
         </div>
     </details>
 
+    <!-- Otomatik öneri: onaylı ihtiyaç sahibine tek soru sorar (main.js) -->
+    <section id="suggestion-box" class="suggestion" aria-labelledby="suggestion-title" aria-live="polite" style="display: none;"></section>
+
     <div class="filters">
         <div class="segments" id="main-filter-buttons" role="group" aria-label="İlan türü">
             <button type="button" class="segment main-filter-btn" data-filter="all" aria-pressed="true" onclick="setMainFilter('all')">Tümü</button>
@@ -176,6 +179,11 @@
             <div class="field">
                 <label for="listing-category">Kategori</label>
                 <select id="listing-category" required><option value="" disabled selected>Seçin</option>{{ categories() }}</select>
+            </div>
+            <div class="field">
+                <label for="listing-max-weight">En fazla kaç kilo taşıyor? <span class="optional">(isteğe bağlı)</span></label>
+                <input type="text" id="listing-max-weight" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" aria-describedby="listing-max-weight-hint">
+                <span id="listing-max-weight-hint" class="hint">Tekerlekli sandalye, yürüteç ve yatak gibi ürünlerin etiketinde yazar. Bilmiyorsanız boş bırakın.</span>
             </div>
             <div class="field-row">
                 <div class="field">

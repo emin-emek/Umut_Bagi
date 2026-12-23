@@ -15,6 +15,7 @@ Umut Bağı, engelli bireyler ile destek olmak isteyen bağışçıları güvenl
 | **Rapor Ön Kontrolü** | ✅ Tamamlandı | Yüklenen rapor için yerel Tesseract OCR, belge türü tanıma ve hesaptaki adla karşılaştırma (`services/documents/`). Kimlik belgesi tanınırsa dosya kaydedilmez. Resmî doğrulama değildir; karar yöneticinindir. |
 | **Erişilebilir Sesli AI Asistanı** | ✅ Tamamlandı | Sesli ihtiyaç/bağış ilanı oluşturma ve kayıt akışı (`voice.py`, `voice_assistant.py`), çok turlu takip soruları, KVKK PII maskeleme, SSB EVREN AI (yerli bulut) + yerel kural tabanlı fallback. |
 | **Erişilebilir Web Arayüzü (Frontend)** | ✅ Tamamlandı | Mobil uyumlu, yüksek kontrast modlu, klavye, ekran okuyucu ve sesli etkileşim dostu akışlar. |
+| **Otomatik Öneri (Evet / Hayır)** | ✅ Tamamlandı | İhtiyaç ilanına uyan bağış bulununca kişiye gerekçesiyle tek soru sorulur (`services/matching.py`). Form doldurulmaz, ölçü veya kilo istenmez; ilanda yazmayan bilgi uyarı olarak gösterilir. Kişi isterse ilanları kendisi de arar. Bildirim şimdilik yalnızca site içindedir. |
 | **Otomatik Test Paketi** | ✅ Tamamlandı | `pytest -v` ile entegrasyon/birim testleri (`tests/`) ve `verify_app.py` duman testi. |
 | **Docker & Render Dağıtım Desteği** | ✅ Tamamlandı | Python 3.11 tabanlı `Dockerfile` ve Persistent Disk destekli `render.yaml`. |
 

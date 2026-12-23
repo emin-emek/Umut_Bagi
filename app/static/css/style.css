@@ -326,6 +326,18 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .cargo { padding: 0.8rem 0.9rem; border-radius: var(--radius); background: var(--petrol-pale); }
 .cargo code { display: block; margin-block: 0.15rem 0.35rem; font-size: 1.35rem; font-weight: 750; letter-spacing: 0.03em; overflow-wrap: anywhere; }
 
+/* Otomatik öneri */
+.suggestion { grid-template-columns: auto minmax(0, 1fr); gap: 1.35rem; margin-bottom: 1.75rem; padding: 1.25rem; border: 3px solid var(--petrol); border-radius: 10px; }
+.suggestion > div { display: grid; gap: 0.55rem; min-width: 0; }
+.suggestion > div:only-child { grid-column: 1 / -1; }
+.suggestion h2 { font-size: 1.4rem; }
+.suggestion p { max-width: 62ch; overflow-wrap: anywhere; }
+.suggestion ul { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+.suggestion-reasons i { color: var(--petrol); }
+.suggestion-warnings { color: var(--muted); }
+.suggestion-question { font-size: 1.25rem; font-weight: 700; }
+.suggestion-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
+
 /* Rapor doğrulama */
 .verify { margin-bottom: 1.75rem; border: 1.5px solid var(--line-strong); border-radius: 10px; }
 .verify > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; padding: 0.9rem 1.25rem; border-radius: 10px; cursor: pointer; list-style: none; }
@@ -414,6 +426,8 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 }
 
 @media (max-width: 34rem) {
+    .suggestion { grid-template-columns: minmax(0, 1fr); }
+    .suggestion-actions .btn { width: 100%; }
     .segment { padding-inline: 0.8rem; }
     :root { --tile: 2.25rem; }
     .hero-actions .btn, .page-actions .btn, .modal-actions .btn { flex: 1 1 100%; }

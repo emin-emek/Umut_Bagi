@@ -487,10 +487,91 @@ async function loadListings(silent = false) {
         } else {
             displayListings(allListings);
         }
+        loadSuggestion();
     } catch (err) {
         if (!silent) {
             grid.innerHTML = '<div class="empty"><p>İlanlar yüklenemedi.</p><button type="button" class="btn" onclick="loadListings()">Tekrar dene</button></div>';
         }
+    }
+}
+
+// --- OTOMATİK ÖNERİ: "Size uygun bir ... bulundu. İster misiniz?" ---
+let currentSuggestion = null;
+
+async function loadSuggestion() {
+    const box = document.getElementById("suggestion-box");
+    const user = getLoggedInUser();
+    if (!box) return;
+
+    let next = null;
+    if (user && user.role === "disabled" && user.is_verified) {
+        try {
+            const response = await fetch("/api/listings/suggestions");
+            if (!response.ok) return;
+            next = (await response.json())[0] || null;
+        } catch (err) {
+            return; // Bağlantı koptuysa ekrandaki soru yerinde kalır
+        }
+    }
+    // Aynı soru yeniden çizilmez; ekran okuyucu tekrar okumaz ve klavye odağı kaybolmaz
+    if (JSON.stringify(next) === JSON.stringify(currentSuggestion)) return;
+    currentSuggestion = next;
+    box.innerHTML = next ? suggestionMarkup(next) : "";
+    box.style.display = next ? "grid" : "none";
+}
+
+function suggestionMarkup(s) {
+    const d = s.donation;
+    const list = (items, icon, className) => items.length
+        ? `<ul class="${className}">${items.map(item => `<li><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(item)}</li>`).join("")}</ul>`
+        : "";
+    const photo = d.image_url
+        ? `<img class="listing-photo" alt="Bağışın fotoğrafı: ${escapeHtml(d.title)}" src="${escapeHtml(d.image_url.startsWith("http") ? d.image_url : `/static/${d.image_url}`)}">`
+        : "";
+    return `
+        ${photo}
+        <div>
+            <h2 id="suggestion-title">Size uygun olabilecek bir ${escapeHtml(s.device)} bulundu</h2>
+            <p><strong>${escapeHtml(d.title)}</strong></p>
+            <p>${escapeHtml(d.description)}</p>
+            ${list(s.reasons, "fa-check", "suggestion-reasons")}
+            ${list(s.warnings, "fa-circle-info", "suggestion-warnings")}
+            <p>Kargoyla adresinize gelir${s.delivery_address ? `: <strong>${escapeHtml(s.delivery_address)}</strong>` : ""}. Bağışçı adınızı, telefonunuzu ve adresinizi görmez.</p>
+            <p class="suggestion-question">İster misiniz?</p>
+            <div class="suggestion-actions">
+                <button type="button" class="btn btn--donate btn--lg" onclick="answerSuggestion(true)">Evet, istiyorum</button>
+                <button type="button" class="btn btn--lg" onclick="answerSuggestion(false)">Hayır</button>
+                <button type="button" class="btn btn--lg" onclick="speakSuggestion()"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Dinle</button>
+            </div>
+        </div>`;
+}
+
+function speakSuggestion() {
+    if (!currentSuggestion) return;
+    const s = currentSuggestion;
+    const sentences = [`Size uygun olabilecek bir ${s.device} bulundu`, s.donation.title, s.donation.description,
+        ...s.reasons, ...s.warnings, "Kargoyla adresinize gelir. İster misiniz?"];
+    speakTurkish(sentences.map(text => text.trim().replace(/[.!?]*$/, m => m || ".")).join(" "));
+}
+
+async function answerSuggestion(accept) {
+    if (!currentSuggestion) return;
+    const box = document.getElementById("suggestion-box");
+    const buttons = box.querySelectorAll("button");
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+        const response = await fetch(`/api/listings/${currentSuggestion.need_id}/suggestion`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+            body: JSON.stringify({ donation_id: currentSuggestion.donation.id, accept })
+        });
+        const data = await response.json();
+        showToast(data.message || data.error || "Cevabınız kaydedilemedi.", response.ok ? "success" : "danger");
+        await loadListings();
+    } catch (err) {
+        showToast("Sunucu ile bağlantı hatası.", "danger");
+    } finally {
+        buttons.forEach(b => { b.disabled = false; });
     }
 }
 
@@ -612,6 +693,10 @@ function listingActionsMarkup(l, user) {
         return "<p>Eşleşti, teslimat bekleniyor.</p>";
     }
 
+    if (isOwner && l.fulfilled_by_id) {
+        return "<p>Bu ihtiyacınız için bir bağış ayrıldı. Vazgeçerseniz ilanınız yeniden yayınlanır.</p>";
+    }
+
     if (isOwner) {
         const waiting = isNeed && l.approval_status !== "approved"
             ? "Raporunuz onaylanınca ilanınız yayınlanır."
@@ -658,6 +743,7 @@ function listingMarkup(l, user, index) {
                 <p class="listing-text">${escapeHtml(l.description)}</p>
                 <div class="listing-meta">
                     ${place ? `<span>${escapeHtml(place)}</span>` : ""}
+                    ${l.max_weight_kg ? `<span>En fazla ${Number(l.max_weight_kg)} kg taşır</span>` : ""}
                     <span>${escapeHtml(l.creator_name)}</span>
                     ${l.creator_is_verified && l.listing_type === "need" ? `<span class="verified"><i class="fa-solid fa-check" aria-hidden="true"></i> ${report}</span>` : ""}
                 </div>
@@ -1117,6 +1203,8 @@ function setupListingForm() {
             formData.append("category", category);
             formData.append("description", description);
             formData.append("listing_type", "donation");
+            const maxWeight = document.getElementById("listing-max-weight").value.trim();
+            if (maxWeight) formData.append("max_weight_kg", maxWeight);
             if (cityEl && cityEl.value.trim()) formData.append("city", cityEl.value.trim());
             if (districtEl && districtEl.value.trim()) formData.append("district", districtEl.value.trim());
 
@@ -1136,7 +1224,7 @@ function setupListingForm() {
                 const data = await response.json();
 
                 if (response.ok) {
-                    showToast("Bağış ilanınız başarıyla oluşturuldu.");
+                    showToast(data.message || "Bağış ilanınız başarıyla oluşturuldu.");
                     closeModal();
                     loadListings();
                 } else {

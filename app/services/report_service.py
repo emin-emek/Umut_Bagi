@@ -152,9 +152,13 @@ def detach_listing_references(listing_ids):
     SQLite yabancı anahtarları denetlemediği ve silinen kimlikleri yeniden kullanabildiği için gereklidir.
     """
     from app.models.document_verification import VerificationApplication
+    from app.models.listing import Listing
 
     if not listing_ids:
         return
+    Listing.query.filter(Listing.fulfilled_by_id.in_(listing_ids)).update(
+        {"fulfilled_by_id": None}, synchronize_session=False
+    )
     for model in (HealthReport, VerificationApplication, AuditLog):
         model.query.filter(model.listing_id.in_(listing_ids)).update(
             {model.listing_id: None}, synchronize_session=False
@@ -244,6 +248,8 @@ def _erase_finished_delivery_contacts(now):
     ).all()
     for listing in listings:
         listing.erase_contact()
+        for need in listing.linked_needs():
+            need.erase_contact()
     return len(listings)
 
 
