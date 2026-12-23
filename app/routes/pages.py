@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template
+from flask import Blueprint, current_app, render_template
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, login_required
 
@@ -14,7 +14,11 @@ def index():
 @pages_bp.route('/listings-view')
 def listings_view():
     """İlan listeleme ve ilan açma arayüzünü döndürür."""
-    return render_template('listings.html', report_consent_text=REPORT_CONSENT_TEXT)
+    return render_template(
+        'listings.html',
+        report_consent_text=REPORT_CONSENT_TEXT,
+        photo_draft_enabled=bool(current_app.config.get('EVREN_API_KEY')),
+    )
 
 
 @pages_bp.route('/auth/view')

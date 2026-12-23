@@ -15,6 +15,7 @@ from app.security import (
     get_current_user,
     get_json_dict,
     login_required,
+    rate_limit,
 )
 from app.services.listing_images import random_filename, sanitize_image
 from app.services.masking import mask_name
@@ -27,6 +28,7 @@ from app.services.matching import (
     open_needs,
     refresh_offers,
 )
+from app.services.photo_assistant import PhotoServiceError, draft_from_photo
 from app.services.report_service import (
     delete_stored_file,
     detach_listing_references,
@@ -49,19 +51,6 @@ def _get_listing_upload_dir():
     if configured:
         return os.path.abspath(configured)
     return os.path.abspath(os.path.join(current_app.root_path, 'static', 'uploads', 'listings'))
-
-
-def _validate_image_magic_bytes(raw_bytes, ext):
-    """Yüklenen görselin boş olmadığını ve uzantıyla uyumlu magic-bytes başlığına sahip olduğunu doğrular."""
-    if not raw_bytes:
-        return False
-    if ext == '.png':
-        return raw_bytes.startswith(b'\x89PNG\r\n\x1a\n')
-    if ext in ('.jpg', '.jpeg'):
-        return raw_bytes.startswith(b'\xff\xd8\xff')
-    if ext == '.webp':
-        return len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
-    return False
 
 
 def _delete_uploaded_listing_image(image_url):
@@ -93,6 +82,31 @@ def _delete_uploaded_listing_image(image_url):
     return False
 
 
+def _read_clean_image(file):
+    """Yüklenen görseli denetleyip arındırır; (baytlar, uzantı, hata yanıtı) döndürür."""
+    _, ext = os.path.splitext(file.filename.lower())
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        return None, ext, (jsonify({"error": "Yalnızca PNG, JPG, JPEG veya WEBP görselleri kabul edilir."}), 400)
+    file.stream.seek(0)
+    raw_image_bytes = file.stream.read(MAX_LISTING_IMAGE_BYTES + 1)
+    if len(raw_image_bytes) > MAX_LISTING_IMAGE_BYTES:
+        return None, ext, (jsonify({"error": "İlan görseli en fazla 5 MB olabilir."}), 413)
+    try:
+        return *sanitize_image(raw_image_bytes), None
+    except ValueError:
+        return None, ext, (
+            jsonify(
+                {
+                    "error": (
+                        "Geçersiz veya bozuk görsel dosyası. "
+                        "Yalnızca geçerli PNG, JPG, JPEG veya WEBP görselleri kabul edilir."
+                    )
+                }
+            ),
+            400,
+        )
+
+
 def clean_existing_listing_images():
     """
     Eski sürümde olduğu gibi kaydedilmiş görselleri temizleyip rastgele adla yeniden yazar.
@@ -106,13 +120,10 @@ def clean_existing_listing_images():
         old_path = os.path.join(folder, old_name)
         if os.path.basename(old_name) != old_name or not os.path.isfile(old_path):
             continue
-        ext = os.path.splitext(old_name.lower())[1]
         new_path = None
         try:
-            if ext not in ALLOWED_IMAGE_EXTENSIONS:
-                raise ValueError("Desteklenmeyen uzantı.")
             with open(old_path, 'rb') as handle:
-                clean_bytes = sanitize_image(handle.read(), ext)
+                clean_bytes, ext = sanitize_image(handle.read())
         except ValueError:
             listing.image_url = None
             removed += 1
@@ -312,30 +323,9 @@ def create_listing():
     if 'image' in request.files:
         file = request.files['image']
         if file and file.filename != '':
-            _, ext = os.path.splitext(file.filename.lower())
-            if ext not in ALLOWED_IMAGE_EXTENSIONS:
-                return jsonify({"error": "Yalnızca PNG, JPG, JPEG veya WEBP görselleri kabul edilir."}), 400
-
-            file.stream.seek(0)
-            raw_image_bytes = file.stream.read(MAX_LISTING_IMAGE_BYTES + 1)
-            if len(raw_image_bytes) > MAX_LISTING_IMAGE_BYTES:
-                return jsonify({"error": "İlan görseli en fazla 5 MB olabilir."}), 413
-            try:
-                if not _validate_image_magic_bytes(raw_image_bytes, ext):
-                    raise ValueError("Dosya imzası uzantıyla uyuşmuyor.")
-                clean_image_bytes = sanitize_image(raw_image_bytes, ext)
-            except ValueError:
-                return (
-                    jsonify(
-                        {
-                            "error": (
-                                "Geçersiz veya bozuk görsel dosyası. "
-                                "Yalnızca geçerli PNG, JPG, JPEG veya WEBP görselleri kabul edilir."
-                            )
-                        }
-                    ),
-                    400,
-                )
+            clean_image_bytes, ext, image_error = _read_clean_image(file)
+            if image_error:
+                return image_error
 
             unique_filename = random_filename(ext)
             upload_folder = _get_listing_upload_dir()
@@ -397,6 +387,41 @@ def create_listing():
         if image_url:
             _delete_uploaded_listing_image(image_url)
         return jsonify({"error": "İlan oluşturulurken bir sunucu hatası oluştu."}), 500
+
+
+@listings_bp.route('/photo-draft', methods=['POST'])
+@login_required
+@rate_limit(
+    bucket="photo_draft",
+    limit_config_key="PHOTO_DRAFT_RATE_LIMIT",
+    window_config_key="PHOTO_DRAFT_RATE_WINDOW_SECONDS",
+    default_limit=15,
+    default_window=3600,
+)
+def draft_listing_from_photo():
+    """Bağışçının seçtiği fotoğraftan ilan taslağı hazırlar. Fotoğraf ve taslak kaydedilmez."""
+    if g.current_user.role != 'donor':
+        return jsonify({"error": "Fotoğraftan ilan hazırlama yalnızca bağışçılar içindir."}), 403
+    api_key = (current_app.config.get('EVREN_API_KEY') or '').strip()
+    if not api_key:
+        return jsonify({"error": "Fotoğraftan doldurma şu an kapalı. Bilgileri kendiniz yazabilirsiniz."}), 503
+    file = request.files.get('image')
+    if not file or not file.filename:
+        return jsonify({"error": "Önce bir fotoğraf seçin."}), 400
+    image_bytes, _, image_error = _read_clean_image(file)
+    if image_error:
+        return image_error
+
+    # Model cevap verene kadar veritabanı bağlantısı boşuna tutulmaz
+    db.session.commit()
+    try:
+        draft = draft_from_photo(
+            image_bytes, api_key, current_app.config['EVREN_VISION_MODEL'], current_app.config['EVREN_API_BASE_URL']
+        )
+    except PhotoServiceError as exc:
+        current_app.logger.warning("Fotoğraf taslağı hazırlanamadı: %s", exc)
+        return jsonify({"error": "Fotoğraf şu an okunamadı. Bilgileri kendiniz yazabilirsiniz."}), 502
+    return jsonify(draft), 200
 
 
 @listings_bp.route('/admin/data', methods=['GET'])

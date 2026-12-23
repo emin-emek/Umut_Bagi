@@ -1072,6 +1072,67 @@ async function deleteListing(listingId) {
     }
 }
 
+// --- FOTOĞRAFTAN İLAN: bağışçı düğmeye basınca taslak hazırlanır, yazdıklarının üzerine yazılmaz ---
+function showPhotoDraftStatus(message, level = "") {
+    const box = document.getElementById("photo-draft-status");
+    if (!box) return;
+    box.hidden = !message;
+    box.className = `note ${level}`;
+    box.textContent = message;
+}
+
+function setupPhotoDraft(imageInput) {
+    const button = document.getElementById("btn-photo-draft");
+    if (!button) return;
+    button.addEventListener("click", async () => {
+        const file = imageInput.files[0];
+        if (!file) return;
+        button.disabled = true;
+        showPhotoDraftStatus("Fotoğrafa bakılıyor, birkaç saniye sürebilir.");
+        const formData = new FormData();
+        formData.append("image", file);
+        try {
+            const response = await fetch("/api/listings/photo-draft", {
+                method: "POST",
+                headers: { "X-CSRF-Token": getCsrfToken() },
+                body: formData
+            });
+            const draft = await response.json();
+            if (imageInput.files[0] !== file) return; // Beklerken fotoğraf değişti
+            if (!response.ok) {
+                showPhotoDraftStatus(draft.error || "Fotoğraf okunamadı. Bilgileri kendiniz yazabilirsiniz.", "note--warn");
+                return;
+            }
+            applyPhotoDraft(draft);
+        } catch (err) {
+            showPhotoDraftStatus("Bağlantı kurulamadı. Bilgileri kendiniz yazabilirsiniz.", "note--warn");
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
+function applyPhotoDraft(draft) {
+    const messages = [];
+    if (draft.recognized) {
+        const values = { "listing-title": draft.title, "listing-description": draft.description, "listing-category": draft.category };
+        Object.entries(values).forEach(([id, value]) => {
+            const field = document.getElementById(id);
+            if (field && value && !field.value.trim()) field.value = value;
+        });
+        messages.push(draft.certain
+            ? `Fotoğrafta gördüğümüz: ${draft.title}. Doğru mu, kontrol edin.`
+            : `Emin değiliz ama ${draft.title} olabilir. Lütfen kontrol edin.`);
+        messages.push(`Şunları açıklamaya siz ekleyin: ${draft.questions.join(" ")}`);
+    } else {
+        messages.push("Ürünü fotoğraftan tanıyamadık. Bilgileri kendiniz yazabilirsiniz.");
+    }
+    if (draft.person_visible) {
+        messages.push("Fotoğrafta bir kişi görünüyor. İlan herkese açık olduğu için yalnızca ürünün göründüğü bir fotoğraf seçin.");
+    }
+    showPhotoDraftStatus(messages.join(" "), draft.recognized && !draft.person_visible ? "note--ok" : "note--warn");
+}
+
 function setupListingForm() {
     const openModalBtn = document.getElementById("btn-new-listing");
     const closeModalBtn = document.getElementById("btn-close-modal");
@@ -1184,7 +1245,9 @@ function setupListingForm() {
             }
         });
 
+        setupPhotoDraft(imageInput);
         removeImgBtn.addEventListener("click", () => {
+            showPhotoDraftStatus("");
             imageInput.value = "";
             previewImg.removeAttribute("src");
             previewBox.classList.add("hidden");

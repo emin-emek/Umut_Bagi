@@ -43,6 +43,7 @@ services:
       DATA_CONTROLLER_NAME: ${DATA_CONTROLLER_NAME:?.env dosyasinda veri sorumlusunu yazin}
       DATA_CONTROLLER_CONTACT: ${DATA_CONTROLLER_CONTACT:?.env dosyasinda basvuru adresini yazin}
       EVREN_API_KEY: ${EVREN_API_KEY:-}
+      EVREN_VISION_MODEL: ${EVREN_VISION_MODEL:-qwen3-vl-30b}
     volumes:
       - reports:/var/data
       - listing_images:/app/app/static/uploads/listings

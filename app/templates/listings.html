@@ -155,10 +155,6 @@
         </div>
         <form id="form-new-listing" class="modal-body form">
             <div class="field">
-                <label for="listing-title">Ne bağışlıyorsunuz?</label>
-                <input type="text" id="listing-title" placeholder="Örn: Katlanır tekerlekli sandalye" required>
-            </div>
-            <div class="field">
                 <label for="listing-image">Fotoğraf <span class="optional">(isteğe bağlı)</span></label>
                 <div id="image-upload-box" class="dropzone">
                     <div>
@@ -169,8 +165,21 @@
                 </div>
                 <div id="image-preview-box" class="preview hidden">
                     <img id="image-preview-img" alt="Seçtiğiniz fotoğraf">
-                    <button type="button" id="btn-remove-image" class="btn btn--sm btn--danger">Fotoğrafı kaldır</button>
+                    <div class="page-actions">
+                        {% if photo_draft_enabled %}
+                        <button type="button" id="btn-photo-draft" class="btn btn--sm btn--donate" aria-describedby="photo-draft-hint"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Fotoğraftan doldur</button>
+                        {% endif %}
+                        <button type="button" id="btn-remove-image" class="btn btn--sm btn--danger">Fotoğrafı kaldır</button>
+                    </div>
+                    {% if photo_draft_enabled %}
+                    <p id="photo-draft-hint" class="hint">Fotoğraf, Türkiye'deki EVREN yapay zekâ hizmetine gönderilir. İçinde kişi veya belge olmasın.</p>
+                    {% endif %}
                 </div>
+            </div>
+            <div id="photo-draft-status" class="note" aria-live="polite" hidden></div>
+            <div class="field">
+                <label for="listing-title">Ne bağışlıyorsunuz?</label>
+                <input type="text" id="listing-title" placeholder="Örn: Katlanır tekerlekli sandalye" required>
             </div>
             <div class="field">
                 <label for="listing-description">Durumu nasıl?</label>
