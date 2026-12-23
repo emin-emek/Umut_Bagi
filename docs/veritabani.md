@@ -41,6 +41,7 @@ Veritabanının portu dışarıya açılmaz. Elle bakmak için: `docker compose 
 - Yedekte veritabanı ve ilan görselleri vardır. Karar bekleyen rapor dosyaları kısa ömürlü ve hassas olduğu için
   yedeklenmez; sunucu kaybolursa bu kişilerin raporu yeniden yüklemesi gerekir.
 - `backups/` aynı sunucudadır. Sunucu kaybına karşı klasörü Türkiye'deki ikinci bir yere düzenli kopyalayın.
+  Aydınlatma metni 14 gün sınırı verdiği için o kopyaları da 14 günde silin.
 - Durum: `docker compose ps` çıktısında `backup` için `healthy` yazmalı. Hemen yedek almak için:
   `docker compose exec backup backup.sh`
 

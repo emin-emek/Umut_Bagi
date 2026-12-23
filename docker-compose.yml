@@ -90,7 +90,13 @@ services:
       PGPASSWORD: ${APP_DB_PASSWORD:?}
     volumes:
       - ./backups:/backups:ro
-      - ./yedek-anahtari.txt:/key.txt:ro
+      # Dosya yoksa Docker aynı adla klasör oluşturmasın, açık bir hatayla dursun
+      - type: bind
+        source: ./yedek-anahtari.txt
+        target: /key.txt
+        read_only: true
+        bind:
+          create_host_path: false
       - listing_images:/images
     networks: [internal]
     entrypoint: ["restore.sh"]
