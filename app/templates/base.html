@@ -10,13 +10,19 @@
     <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=2.0">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5.2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6.0">
 </head>
 <body>
+    <div class="settings" role="group" aria-label="Görünüm ayarları">
+        <div class="wrap">
+            <button type="button" data-a11y-action="a11y-text-increase">Yazıyı büyüt</button>
+            <button type="button" data-a11y-action="a11y-contrast">Yüksek kontrast</button>
+            <button type="button" data-a11y-action="a11y-tts">Sesli okuma</button>
+        </div>
+    </div>
     <header class="site-header">
         <nav class="wrap" aria-label="Ana menü">
             <a href="{{ url_for('pages.index') }}" class="logo">
-                <!-- Kılavuz yol taşı: çizgiler (devam et) noktalara (karar ver) bağlanır -->
                 <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="5" fill="#f7c325"/><g fill="#14282b"><rect x="4" y="6" width="15" height="5" rx="2.5"/><rect x="4" y="14.5" width="15" height="5" rx="2.5"/><rect x="4" y="23" width="15" height="5" rx="2.5"/><circle cx="26.5" cy="8.5" r="3"/><circle cx="26.5" cy="17" r="3"/><circle cx="26.5" cy="25.5" r="3"/></g></svg>
                 Umut Bağı
             </a>
@@ -50,26 +56,12 @@
 
     <footer class="site-footer">
         <div class="wrap">
-            <div>
-                <h2>Umut Bağı</h2>
-                <p>Engelli bireylerin ihtiyaçlarını, karşılayabilecek kişilerle buluşturan dayanışma platformu.</p>
-            </div>
-            <div>
-                <h2>Sayfalar</h2>
-                <ul>
-                    <li><a href="{{ url_for('pages.index') }}">Ana sayfa</a></li>
-                    <li><a href="{{ url_for('pages.listings_view') }}">İlanlar</a></li>
-                    <li><a href="{{ url_for('pages.auth_view') }}">Giriş ve kayıt</a></li>
-                    <li><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metni</a></li>
-                </ul>
-            </div>
-            <div>
-                <h2>İletişim</h2>
-                <ul>
-                    <li><a href="mailto:info@umutbagi.org">info@umutbagi.org</a></li>
-                    <li>Türkiye, Hekaton 2026</li>
-                </ul>
-            </div>
+            <p>Umut Bağı, engelli bireylerle bağışçıları buluşturan dayanışma sitesi.</p>
+            <ul>
+                <li><a href="{{ url_for('pages.listings_view') }}">İlanlar</a></li>
+                <li><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metni</a></li>
+                <li><a href="mailto:info@umutbagi.org">info@umutbagi.org</a></li>
+            </ul>
         </div>
     </footer>
 
@@ -93,6 +85,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=21.0"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=22.0"></script>
 </body>
 </html>

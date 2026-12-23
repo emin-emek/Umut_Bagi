@@ -39,7 +39,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 - **Veritabanı:** SQLite (lokal geliştirme/test) / PostgreSQL (`psycopg2-binary==2.9.9`, üretim)
 - **Şifreleme & Güvenlik:** `cryptography==51.0.1` (Fernet simetrik şifreleme), oturum tabanlı CSRF koruması, `HttpOnly` / `SameSite=Lax` / `Secure` çerez politikaları
 - **Sesli AI Entegrasyonu:** SSB EVREN AI (`evren-llmapi.ssyz.org.tr/v1`, opsiyonel, veriler yurt dışına çıkmaz) + yerel Türkçe kural tabanlı fallback motoru
-- **Frontend:** HTML5, CSS3 (`app/static/css/style.css`; derleme adımı yoktur), Vanilla JavaScript, Web Speech API (sürekli STT/TTS). İkonlar (Font Awesome Free 6.4.0) ve az gören okurlar için tasarlanmış Atkinson Hyperlegible Next yazı tipi `app/static/vendor/` altından sunulur; harici CDN kullanılmaz. Görsel dil kaldırımlardaki kılavuz yoldan gelir: sarı ihtiyacı, petrol yeşili bağışı gösterir.
+- **Frontend:** HTML5, CSS3 (`app/static/css/style.css`; derleme adımı yoktur), Vanilla JavaScript, Web Speech API (sürekli STT/TTS). İkonlar (Font Awesome Free 6.4.0) ve az gören okurlar için tasarlanmış Atkinson Hyperlegible Next yazı tipi `app/static/vendor/` altından sunulur; harici CDN kullanılmaz. Arayüz bilerek sadedir: beyaz zemin, tek ana renk, süs yok.
 - **Test:** `pytest>=8.0.0`
 - **Konteynerizasyon & Dağıtım:** Docker (`python:3.11-slim`), Render Blueprint (`render.yaml`)
 

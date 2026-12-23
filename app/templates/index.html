@@ -3,79 +3,67 @@
 {% block title %}Umut Bağı: engelli bireyler için ihtiyaç ve bağış ilanları{% endblock %}
 
 {% block content %}
-<section class="hero">
-    <div class="wrap">
-        <div>
-            <h1>İhtiyacı olanla, elinde olanı buluşturuyoruz</h1>
-            <p class="hero-lead">Tekerlekli sandalye, işitme cihazı pili, Braille kitap, ekran okuyucu. Engelli bireyler neye ihtiyacı olduğunu yazar, bağışçılar elindekini paylaşır ya da ihtiyacı üstlenir.</p>
-            <div class="hero-actions" id="home-actions">
-                <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg">Bir ihtiyacım var</a>
-                <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--donate btn--lg">Bağış yapmak istiyorum</a>
-            </div>
+<div class="wrap page home">
+    <section class="intro">
+        <h1>İhtiyacı olanla, elinde olanı buluşturuyoruz</h1>
+        <p>Engelli bireyler neye ihtiyacı olduğunu yazar. Bağışçılar tekerlekli sandalye, işitme cihazı pili, Braille kitap gibi ellerindeki ürünleri ücretsiz verir.</p>
+        <div class="intro-actions" id="home-actions">
+            <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg">Bir ihtiyacım var</a>
+            <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--lg">Bağış yapmak istiyorum</a>
         </div>
+    </section>
 
-        <section class="board" aria-labelledby="board-title">
-            <div class="board-head">
-                <h2 id="board-title">Şu an açık ilanlar</h2>
-                <a href="{{ url_for('pages.listings_view') }}">Tümünü gör</a>
-            </div>
-            <ul id="home-listings"><li class="board-empty">İlanlar yükleniyor.</li></ul>
-        </section>
-    </div>
-</section>
-
-<!-- Kılavuz yol: çizgiler ilerlemeyi, noktalar durup karar verilen adımları gösterir -->
-<section class="route" aria-labelledby="route-title">
-    <div class="wrap">
-        <div class="route-top" aria-hidden="true">
-            <div class="route-corner paving paving--dots"></div>
-            <div class="route-run paving paving--bars"></div>
+    <section aria-labelledby="home-listings-title">
+        <div class="section-line">
+            <h2 id="home-listings-title">Şu an açık ilanlar</h2>
+            <a href="{{ url_for('pages.listings_view') }}">Tümünü gör</a>
         </div>
-        <div class="route-lead"><h2 class="route-title" id="route-title">Kayıttan teslimata</h2></div>
-        <ol class="route-steps">
-            <li class="route-step">
-                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div><div class="paving paving--down"></div></div>
-                <div>
-                    <h3>Kaydolun</h3>
-                    <p>İhtiyaç sahibi veya bağışçı olarak hesap açın. İsterseniz bilgilerinizi yazmak yerine söyleyebilirsiniz; yalnızca parolanızı klavyeyle girersiniz.</p>
-                </div>
+        <ul class="home-list" id="home-listings"><li class="home-empty">İlanlar yükleniyor.</li></ul>
+    </section>
+
+    <section aria-labelledby="how-title">
+        <h2 id="how-title">Nasıl işliyor?</h2>
+        <ol class="how">
+            <li>
+                <h3>Kaydolun</h3>
+                <p>İhtiyaç sahibi veya bağışçı olarak hesap açın. Bilgilerinizi yazmak yerine söyleyebilirsiniz.</p>
             </li>
-            <li class="route-step">
-                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div><div class="paving paving--down"></div></div>
-                <div>
-                    <h3>İhtiyaç sahibiyseniz raporunuzu onaylatın</h3>
-                    <p>Engelli sağlık kurulu raporunuzun e-Devlet barkodunu girin, dosya yüklemeniz gerekmez. Kararı bir vakıf yöneticisi verir, ardından barkodunuz silinir. Kimlik görüntüsü istemiyoruz.</p>
-                </div>
+            <li>
+                <h3>İhtiyaç sahibiyseniz raporunuzu onaylatın</h3>
+                <p>Engelli sağlık kurulu raporunuzun e-Devlet barkodunu girin. Yetkili bir yönetici kontrol eder.</p>
             </li>
-            <li class="route-step">
-                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div><div class="paving paving--down"></div></div>
-                <div>
-                    <h3>İlan açın veya bir ilana karşılık verin</h3>
-                    <p>İhtiyacınızı ya da bağışlamak istediğiniz eşyayı yazın. Açık ilanlardan birini üstlenebilir veya talep edebilirsiniz.</p>
-                </div>
+            <li>
+                <h3>İlan açın</h3>
+                <p>İhtiyacınızı ya da bağışınızı yazın. Uygun bir bağış çıkınca ihtiyaç sahibine sorarız. İsterseniz ilanlara kendiniz de bakabilirsiniz.</p>
             </li>
-            <li class="route-step">
-                <div class="route-track" aria-hidden="true"><div class="paving paving--dots"></div></div>
-                <div>
-                    <h3>Kargo koduyla teslim edin</h3>
-                    <p>Bağışçı paketi bir kargo koduyla gönderir, alıcının adresini görmez. Elden teslimi yalnızca alıcı seçebilir. Eşya gelince alıcı onaylar, adresi ilandan silinir.</p>
-                </div>
+            <li>
+                <h3>Kargoyla teslim edin</h3>
+                <p>Bağışçı paketi kargo koduyla gönderir. Eşya gelince alıcı onaylar ve ilan kapanır.</p>
             </li>
         </ol>
-    </div>
-</section>
+    </section>
 
-<section class="comfort" aria-labelledby="comfort-title">
-    <div class="wrap">
-        <div>
-            <h2 id="comfort-title">Siteyi kendinize göre ayarlayın</h2>
-            <p>Bu ayarlar her sayfada, ekranın sol altındaki erişilebilirlik düğmesinde de bulunur.</p>
-        </div>
-        <div class="comfort-actions">
-            <button type="button" class="btn" data-a11y-action="a11y-text-increase">Yazıyı büyüt</button>
-            <button type="button" class="btn" data-a11y-action="a11y-contrast">Yüksek kontrast</button>
-            <button type="button" class="btn" data-a11y-action="a11y-tts">Sesli okuma</button>
-        </div>
-    </div>
-</section>
+    <section aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Bilgileriniz nasıl korunuyor?</h2>
+        <dl class="facts-list">
+            <div>
+                <dt>Kargoda adresiniz bağışçıya gösterilmez</dt>
+                <dd>Bağışçı yalnızca kargo kodunu görür. Elden teslimi siz seçerseniz adınız, telefonunuz ve adresiniz ona açılır.</dd>
+            </div>
+            <div>
+                <dt>Kimlik görüntüsü istemiyoruz</dt>
+                <dd>Raporunuzun barkodu yeterli. Yönetici karar verince barkod ve yüklediğiniz dosya silinir.</dd>
+            </div>
+            <div>
+                <dt>Adresiniz ilanda kalmaz</dt>
+                <dd>Eşyayı teslim aldığınızı onayladığınızda telefonunuz ve adresiniz ilandan silinir.</dd>
+            </div>
+            <div>
+                <dt>Sitede para alınmaz</dt>
+                <dd>İlanlar ve talepler ücretsizdir. Biri sizden para isterse ödemeyin, <a href="mailto:info@umutbagi.org">bize yazın</a>.</dd>
+            </div>
+        </dl>
+        <p class="home-note"><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metninin tamamını okuyun</a></p>
+    </section>
+</div>
 {% endblock %}
