@@ -261,3 +261,12 @@ def test_donor_learns_only_how_many_people_need_it(match_env):
     assert body["listing"]["max_weight_kg"] == 120
     for bad in ("0", "-5", "çok", "1000", "12.5"):
         assert donor.post("/api/listings", json={**ad, "max_weight_kg": bad}).status_code == 400
+
+
+@pytest.mark.parametrize("text,folds", [
+    ("Katlanır", True), ("Katlanıyor", True), ("Katlanabiliyor", True),
+    ("Katlanmıyor", False), ("Katlanır değil", False),
+])
+def test_folding_answer_is_understood(text, folds):
+    result = check_suitability(_ad("Katlanır tekerlekli sandalye"), _ad("Tekerlekli sandalye", text))
+    assert ("Katlanabiliyor" in result.reasons) is folds

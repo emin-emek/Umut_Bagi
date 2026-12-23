@@ -313,20 +313,16 @@ def create_app(test_config=None):
     @click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
     def test_photo_command(paths):
         """EVREN anahtarını ve fotoğraf tanımayı bilgisayardaki fotoğraflarla dener; hiçbir şey kaydetmez."""
-        from app.services.listing_images import FORMATS_BY_EXT, sanitize_image
+        from app.services.listing_images import sanitize_image
         from app.services.photo_assistant import PhotoServiceError, draft_from_photo
 
         if not app.config["EVREN_API_KEY"]:
             raise click.ClickException(".env dosyasında EVREN_API_KEY boş.")
         for path in paths:
             click.echo(f"\n{os.path.basename(path)}")
-            ext = os.path.splitext(path.lower())[1]
-            if ext not in FORMATS_BY_EXT:
-                click.echo("  Atlandı: yalnızca JPG, PNG ve WEBP okunur.")
-                continue
             try:
                 with open(path, "rb") as handle:
-                    image_bytes = sanitize_image(handle.read(), ext)
+                    image_bytes, _ = sanitize_image(handle.read())
                 draft = draft_from_photo(image_bytes, app.config["EVREN_API_KEY"], app.config["EVREN_VISION_MODEL"],
                                          app.config["EVREN_API_BASE_URL"])
             except (PhotoServiceError, ValueError) as exc:
@@ -334,6 +330,7 @@ def create_app(test_config=None):
                 continue
             click.echo(f"  Ürün: {draft['title'] or 'tanınmadı'} (emin: {'evet' if draft['certain'] else 'hayır'})")
             click.echo(f"  Durum: {draft['description'] or '-'}")
+            click.echo(f"  Bağışçıya sorulacak: {' '.join(draft['questions']) or '-'}")
             click.echo(f"  Kişi görünüyor: {'evet' if draft['person_visible'] else 'hayır'}")
 
     @app.cli.command("create-admin")

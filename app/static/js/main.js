@@ -1123,7 +1123,7 @@ function applyPhotoDraft(draft) {
         messages.push(draft.certain
             ? `Fotoğrafta gördüğümüz: ${draft.title}. Doğru mu, kontrol edin.`
             : `Emin değiliz ama ${draft.title} olabilir. Lütfen kontrol edin.`);
-        messages.push("Çalışıp çalışmadığını ve ne kadar kullanıldığını siz ekleyin.");
+        messages.push(`Şunları açıklamaya siz ekleyin: ${draft.questions.join(" ")}`);
     } else {
         messages.push("Ürünü fotoğraftan tanıyamadık. Bilgileri kendiniz yazabilirsiniz.");
     }

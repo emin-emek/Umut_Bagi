@@ -64,7 +64,7 @@ _NOT_A_DEVICE = re.compile(
 )
 _POWERED = re.compile(r"\b(akulu|elektrikli|motorlu)\b(?!\s+(degil|olmayan|olmasin))")
 _MANUAL = re.compile(r"\bmanuel\b|\belle\s+itilen|\b(akulu|elektrikli|motorlu)\s+(degil|olmayan|olmasin)")
-_FOLDING = re.compile(r"\bkatlan(ir|abil)")
+_FOLDING = re.compile(r"\bkatlan(ir|iyor|abilir|abiliyor)\b(?!\s+(degil|olmayan))")
 _CHILD = re.compile(r"\bcocuk\s+(boy|tipi|icin|tekerlekli|sandalye)|\bcocugum|\bpediatrik")
 _BATTERY_SIZE = re.compile(r"\b(10|13|312|675)\b")
 

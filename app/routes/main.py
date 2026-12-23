@@ -53,19 +53,6 @@ def _get_listing_upload_dir():
     return os.path.abspath(os.path.join(current_app.root_path, 'static', 'uploads', 'listings'))
 
 
-def _validate_image_magic_bytes(raw_bytes, ext):
-    """Yüklenen görselin boş olmadığını ve uzantıyla uyumlu magic-bytes başlığına sahip olduğunu doğrular."""
-    if not raw_bytes:
-        return False
-    if ext == '.png':
-        return raw_bytes.startswith(b'\x89PNG\r\n\x1a\n')
-    if ext in ('.jpg', '.jpeg'):
-        return raw_bytes.startswith(b'\xff\xd8\xff')
-    if ext == '.webp':
-        return len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
-    return False
-
-
 def _delete_uploaded_listing_image(image_url):
     """Yalnızca uploads/listings/ altındaki kullanıcı yüklemesi görselleri güvenli şekilde diskten siler."""
     if not image_url or not isinstance(image_url, str):
@@ -105,9 +92,7 @@ def _read_clean_image(file):
     if len(raw_image_bytes) > MAX_LISTING_IMAGE_BYTES:
         return None, ext, (jsonify({"error": "İlan görseli en fazla 5 MB olabilir."}), 413)
     try:
-        if not _validate_image_magic_bytes(raw_image_bytes, ext):
-            raise ValueError("Dosya imzası uzantıyla uyuşmuyor.")
-        return sanitize_image(raw_image_bytes, ext), ext, None
+        return *sanitize_image(raw_image_bytes), None
     except ValueError:
         return None, ext, (
             jsonify(
@@ -135,13 +120,10 @@ def clean_existing_listing_images():
         old_path = os.path.join(folder, old_name)
         if os.path.basename(old_name) != old_name or not os.path.isfile(old_path):
             continue
-        ext = os.path.splitext(old_name.lower())[1]
         new_path = None
         try:
-            if ext not in ALLOWED_IMAGE_EXTENSIONS:
-                raise ValueError("Desteklenmeyen uzantı.")
             with open(old_path, 'rb') as handle:
-                clean_bytes = sanitize_image(handle.read(), ext)
+                clean_bytes, ext = sanitize_image(handle.read())
         except ValueError:
             listing.image_url = None
             removed += 1

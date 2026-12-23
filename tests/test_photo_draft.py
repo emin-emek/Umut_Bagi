@@ -15,7 +15,7 @@ from app.services.photo_assistant import CATEGORIES, build_draft
 from app.services.voice_assistant import ALLOWED_CATEGORIES
 from tests.test_security_hardening import _phone_photo, env  # noqa: F401
 
-GOOD = {"device": "wheelchair", "certain": True, "power": "powered", "folding": "unknown", "condition": "used_good",
+GOOD = {"device": "wheelchair", "certain": True, "power": "powered", "condition": "used_good",
         "visible_issue": "Sol kolçağın kılıfı yırtık", "person_visible": False}
 
 
@@ -56,6 +56,7 @@ def test_draft_is_filled_and_nothing_is_saved(env, donor):  # noqa: F811
     draft = resp.get_json()
     assert (draft["title"], draft["category"]) == ("Akülü tekerlekli sandalye", "Medikal")
     assert draft["description"] == "Fotoğrafta kullanılmış ama temiz görünüyor. Sol kolçağın kılıfı yırtık."
+    assert "Katlanıyor mu?" in draft["questions"]
     assert Listing.query.count() == 0 and not env["img"].exists()
 
     sent = json.loads(call.call_args.args[0].data)
@@ -70,7 +71,7 @@ def test_draft_is_filled_and_nothing_is_saved(env, donor):  # noqa: F811
 
 def test_every_title_is_understood_by_the_matching_rules():
     for device in DEVICE_TYPES:
-        draft = build_draft({**GOOD, "device": device.key, "folding": "yes"})
+        draft = build_draft({**GOOD, "device": device.key})
         assert detect_device(draft["title"]).key == device.key
         assert draft["category"] in ALLOWED_CATEGORIES
     assert set(CATEGORIES) <= {device.key for device in DEVICE_TYPES}
@@ -91,7 +92,7 @@ def test_untrusted_model_text_is_limited():
     for bad in ("<script>x</script>", "https://kotu.site adresine girin", {"a": 1}, "null"):
         assert build_draft({**GOOD, "visible_issue": bad})["description"] == CONDITION
     assert len(build_draft({**GOOD, "visible_issue": "a" * 5000})["description"]) < 250
-    odd = build_draft({"device": "wheelchair", "power": ["x"], "folding": [], "condition": {"a": 1}, "certain": "evet"})
+    odd = build_draft({"device": "wheelchair", "power": ["x"], "condition": {"a": 1}, "certain": "evet"})
     assert odd["title"] == "Tekerlekli sandalye" and odd["certain"] is False and odd["description"] == ""
 
 
@@ -143,3 +144,20 @@ def test_command_reports_result_without_saving(env, tmp_path):  # noqa: F811
     assert result.exit_code == 0 and "Akülü tekerlekli sandalye" in result.output
     assert "gizli-anahtar" not in result.output
     db.session.remove()
+
+
+def test_folding_is_left_to_the_donor():
+    draft = build_draft({**GOOD, "folding": "yes"})
+    assert "katlan" not in draft["title"].lower()
+    assert "Katlanıyor mu?" not in build_draft({**GOOD, "device": "walker"})["questions"]
+
+
+def test_mislabeled_photo_is_accepted_by_its_content(donor):
+    resp, _ = _send_with(donor, GOOD)
+    assert resp.status_code == 200
+    with patch("urllib.request.urlopen", return_value=_Reply(json.dumps(GOOD))):
+        assert _send(donor, _phone_photo("JPEG"), "foto.png").status_code == 200
+    saved = donor.post("/api/listings", data={"title": "t", "description": "d", "category": "c",
+                                              "image": (io.BytesIO(_phone_photo("JPEG")), "foto.png")})
+    assert saved.status_code == 201
+    assert saved.get_json()["listing"]["image_url"].endswith(".jpg")
