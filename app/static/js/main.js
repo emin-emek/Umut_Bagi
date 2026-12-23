@@ -214,22 +214,11 @@ function updateAuthUI() {
                     userInfoContainer.appendChild(verifiedBadge);
                 }
 
-                if (user.role === 'donor') {
-                    const pts = user.goodness_points || 0;
-                    let badgeClass = "badge-start";
-                    let badgeName = "İyilik Başlangıcı";
-
-                    if (pts >= 150) {
-                        badgeClass = "badge-gold";
-                        badgeName = "İyilik Meleği";
-                    } else if (pts >= 50) {
-                        badgeClass = "badge-bronze";
-                        badgeName = "Umut Elçisi";
-                    }
-
+                const points = Number(user.goodness_points || 0);
+                if (user.role === "donor" && points > 0) {
                     const pointsBadge = document.createElement("span");
-                    pointsBadge.className = `badge-points ${badgeClass}`;
-                    pointsBadge.textContent = `${Number(pts)} puan, ${badgeName}`;
+                    pointsBadge.className = "badge-points";
+                    pointsBadge.textContent = `${points} puan`;
                     userInfoContainer.appendChild(pointsBadge);
                 }
             }
@@ -587,13 +576,6 @@ const LISTING_STATUS_TAGS = {
     pending_verification: ["tag--wait", "Yönetici onayı bekliyor"]
 };
 
-const CATEGORY_ICONS = {
-    "Medikal": "fa-heart-pulse",
-    "Erişilebilirlik": "fa-universal-access",
-    "Eğitim": "fa-book-open",
-    "Teknoloji": "fa-laptop"
-};
-
 function listingTypeTag(l) {
     return l.listing_type === "need"
         ? '<span class="tag tag--need">İhtiyaç</span>'
@@ -733,7 +715,7 @@ function listingMarkup(l, user, index) {
     const statusTag = l.listing_type === "need" && l.status === "open" ? LISTING_STATUS_TAGS[l.approval_status] : null;
     const photo = l.image_url
         ? `<img class="listing-photo" loading="${index < 4 ? "eager" : "lazy"}" alt="İlan fotoğrafı: ${escapeHtml(l.title)}" src="${escapeHtml(l.image_url.startsWith("http") ? l.image_url : `/static/${l.image_url}`)}">`
-        : `<div class="listing-photo listing-photo--none" aria-hidden="true"><i class="fa-solid ${CATEGORY_ICONS[l.category] || "fa-box-open"}"></i></div>`;
+        : '<div class="listing-photo listing-photo--none"></div>';
     const place = listingPlace(l);
     const report = l.creator_percentage && l.creator_group
         ? `Raporu onaylı (%${escapeHtml(l.creator_percentage)} ${escapeHtml(l.creator_group)})`
@@ -741,7 +723,6 @@ function listingMarkup(l, user, index) {
 
     return `
         <article class="listing">
-            ${photo}
             <div>
                 <div class="listing-tags">
                     ${listingTypeTag(l)}
@@ -757,6 +738,7 @@ function listingMarkup(l, user, index) {
                     ${l.creator_is_verified && l.listing_type === "need" ? `<span class="verified"><i class="fa-solid fa-check" aria-hidden="true"></i> ${report}</span>` : ""}
                 </div>
             </div>
+            ${photo}
             <div class="listing-actions">${listingActionsMarkup(l, user)}</div>
         </article>`;
 }
@@ -788,8 +770,8 @@ function displayListings(listings) {
 
 // Ana sayfadaki "Şu an açık ilanlar" listesi
 async function loadHomeListings() {
-    const list = document.getElementById("home-listings");
-    if (!list) return;
+    const lists = { need: document.getElementById("home-needs"), donation: document.getElementById("home-donations") };
+    if (!lists.need || !lists.donation) return;
 
     const user = getLoggedInUser();
     const actions = document.getElementById("home-actions");
@@ -807,17 +789,32 @@ async function loadHomeListings() {
         if (!response.ok) throw new Error();
         const open = (await response.json())
             .filter(l => l.status === "open" && (l.listing_type === "donation" || l.approval_status === "approved"))
-            .slice(0, 5);
-        list.innerHTML = open.length
-            ? open.map(l => `
-                <li class="board-item">
-                    ${listingTypeTag(l)}
-                    <strong>${escapeHtml(l.title)}</strong>
-                    <span>${escapeHtml(listingPlace(l) || l.category)}</span>
-                </li>`).join("")
-            : '<li class="board-empty">Şu an açık ilan yok. İlk ilanı siz açabilirsiniz.</li>';
+            .reverse(); // En yeni ilan önce
+        const photoUrl = l => l.image_url.startsWith("http") ? l.image_url : `/static/${l.image_url}`;
+        const emptyText = { need: "Şu an açık ihtiyaç ilanı yok.", donation: "Şu an açık bağış ilanı yok." };
+        for (const [type, list] of Object.entries(lists)) {
+            const items = open.filter(l => l.listing_type === type).slice(0, 4);
+            list.innerHTML = items.length
+                ? items.map(l => `
+                    <li class="home-item">
+                        ${l.image_url ? `<img loading="lazy" alt="" src="${escapeHtml(photoUrl(l))}">` : ""}
+                        <div><strong>${escapeHtml(l.title)}</strong><span>${escapeHtml(listingPlace(l) || l.category)}</span></div>
+                    </li>`).join("")
+                : `<li class="home-empty">${emptyText[type]}</li>`;
+        }
+        const newest = open.find(l => l.listing_type === "donation" && l.image_url);
+        const feature = document.getElementById("home-feature");
+        if (newest && feature) {
+            const place = listingPlace(newest);
+            feature.innerHTML = `
+                <img alt="${escapeHtml(newest.title)}" src="${escapeHtml(photoUrl(newest))}">
+                <figcaption><strong>Yeni bağış:</strong> ${escapeHtml(newest.title)}${place ? `, ${escapeHtml(place)}` : ""}</figcaption>`;
+            feature.hidden = false;
+        }
     } catch (err) {
-        list.innerHTML = '<li class="board-empty">İlanlar yüklenemedi. Sayfayı yenileyip tekrar deneyin.</li>';
+        Object.values(lists).forEach(list => {
+            list.innerHTML = '<li class="home-empty">İlanlar yüklenemedi. Sayfayı yenileyip tekrar deneyin.</li>';
+        });
     }
 }
 
