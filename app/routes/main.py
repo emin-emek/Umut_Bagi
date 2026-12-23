@@ -1,15 +1,14 @@
 import os
 import re
-import uuid
 from datetime import date
 from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy.orm import joinedload
-from werkzeug.utils import secure_filename
 
 from app import db
 from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
 from app.models.user import User
+from app.models.user_session import UserSession
 from app.security import (
     admin_required,
     clean_text,
@@ -17,6 +16,7 @@ from app.security import (
     get_json_dict,
     login_required,
 )
+from app.services.listing_images import random_filename, sanitize_image
 from app.services.masking import mask_name
 from app.services.report_service import (
     delete_stored_file,
@@ -82,6 +82,71 @@ def _delete_uploaded_listing_image(image_url):
         except OSError:
             return False
     return False
+
+
+def clean_existing_listing_images():
+    """
+    Eski sürümde olduğu gibi kaydedilmiş görselleri temizleyip rastgele adla yeniden yazar.
+    Okunamayan dosyalar kaldırılır. (temizlenen, kaldırılan) sayılarını döndürür.
+    """
+    folder = _get_listing_upload_dir()
+    cleaned = removed = 0
+    for listing in Listing.query.filter(Listing.image_url.like('uploads/listings/%')).all():
+        old_url = listing.image_url
+        old_name = old_url[len('uploads/listings/'):]
+        old_path = os.path.join(folder, old_name)
+        if os.path.basename(old_name) != old_name or not os.path.isfile(old_path):
+            continue
+        ext = os.path.splitext(old_name.lower())[1]
+        new_path = None
+        try:
+            if ext not in ALLOWED_IMAGE_EXTENSIONS:
+                raise ValueError("Desteklenmeyen uzantı.")
+            with open(old_path, 'rb') as handle:
+                clean_bytes = sanitize_image(handle.read(), ext)
+        except ValueError:
+            listing.image_url = None
+            removed += 1
+        else:
+            new_name = random_filename(ext)
+            new_path = os.path.join(folder, new_name)
+            with open(new_path, 'wb') as handle:
+                handle.write(clean_bytes)
+            listing.image_url = f'uploads/listings/{new_name}'
+            cleaned += 1
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            if new_path:
+                os.remove(new_path)
+            raise
+        _delete_uploaded_listing_image(old_url)
+    return cleaned, removed
+
+
+def _match_limit_error(actor, listing_type):
+    """
+    Tek hesabın ilanları topluca kilitlemesini önler; sınır aşıldıysa hata metni döndürür.
+    Kullanıcı satırı kilitlendiği için PostgreSQL'de eşzamanlı istekler sınırı aşamaz.
+    """
+    db.session.query(User.id).filter_by(id=actor.id).with_for_update().one()
+    active = Listing.query.filter_by(matched_donor_id=actor.id, listing_type=listing_type, status='matched')
+    if listing_type == 'need':
+        limit = current_app.config['MAX_PENDING_OFFERS']
+        if active.filter(Listing.match_confirmed_at.is_(None)).count() >= limit:
+            return (
+                f"Aynı anda en fazla {limit} cevap bekleyen teklifiniz olabilir. "
+                "Yeni teklif için birinin cevaplanmasını bekleyin veya birini geri çekin."
+            )
+        return None
+    limit = current_app.config['MAX_ACTIVE_CLAIMS']
+    if active.count() >= limit:
+        return (
+            f"Aynı anda en fazla {limit} bağış talebiniz olabilir. "
+            "Teslim aldıklarınızı onaylayın veya bir talebinizi geri çekin."
+        )
+    return None
 
 
 def _serialize_listing(listing, current_user):
@@ -224,8 +289,7 @@ def create_listing():
     if 'image' in request.files:
         file = request.files['image']
         if file and file.filename != '':
-            filename = secure_filename(file.filename)
-            _, ext = os.path.splitext(filename.lower())
+            _, ext = os.path.splitext(file.filename.lower())
             if ext not in ALLOWED_IMAGE_EXTENSIONS:
                 return jsonify({"error": "Yalnızca PNG, JPG, JPEG veya WEBP görselleri kabul edilir."}), 400
 
@@ -233,7 +297,11 @@ def create_listing():
             raw_image_bytes = file.stream.read(MAX_LISTING_IMAGE_BYTES + 1)
             if len(raw_image_bytes) > MAX_LISTING_IMAGE_BYTES:
                 return jsonify({"error": "İlan görseli en fazla 5 MB olabilir."}), 413
-            if not _validate_image_magic_bytes(raw_image_bytes, ext):
+            try:
+                if not _validate_image_magic_bytes(raw_image_bytes, ext):
+                    raise ValueError("Dosya imzası uzantıyla uyuşmuyor.")
+                clean_image_bytes = sanitize_image(raw_image_bytes, ext)
+            except ValueError:
                 return (
                     jsonify(
                         {
@@ -246,15 +314,13 @@ def create_listing():
                     400,
                 )
 
-            # image_url sütunu ve dosya sistemi sınırları için uzun adları kısalt
-            safe_stem = os.path.splitext(filename)[0][:80]
-            unique_filename = f"{uuid.uuid4().hex}_{safe_stem}{ext}"
+            unique_filename = random_filename(ext)
             upload_folder = _get_listing_upload_dir()
             os.makedirs(upload_folder, exist_ok=True)
 
             file_path = os.path.join(upload_folder, unique_filename)
             with open(file_path, 'wb') as img_handle:
-                img_handle.write(raw_image_bytes)
+                img_handle.write(clean_image_bytes)
             image_url = f"uploads/listings/{unique_filename}"
 
     try:
@@ -388,6 +454,7 @@ def admin_delete_user(user_id):
             db.session.delete(consent)
         db.session.flush()
 
+        UserSession.query.filter_by(user_id=deleted_user_id).delete(synchronize_session=False)
         db.session.delete(user)
         db.session.flush()
 
@@ -657,10 +724,16 @@ def match_listing(listing_id):
             return jsonify({"error": "İhtiyaç sahibi bu ilan için teklifinizi daha önce kabul etmedi."}), 403
 
     try:
+        limit_error = _match_limit_error(actor, listing.listing_type)
+        if limit_error:
+            db.session.rollback()
+            return jsonify({"error": limit_error}), 409
+
         update_values = {
             'matched_donor_id': actor.id,
             'status': 'matched',
             'match_confirmed_at': None,
+            'match_requested_at': utc_now(),
         }
         if listing.listing_type == 'donation':
             update_values.update(
@@ -759,7 +832,12 @@ def _decide_match(listing_id, accept):
         else:
             declined = ','.join(filter(None, [listing.declined_donor_ids, str(donor_id)]))
             updated = pending.update(
-                {'status': 'open', 'matched_donor_id': None, 'declined_donor_ids': declined},
+                {
+                    'status': 'open',
+                    'matched_donor_id': None,
+                    'match_requested_at': None,
+                    'declined_donor_ids': declined,
+                },
                 synchronize_session=False,
             )
         if not updated:

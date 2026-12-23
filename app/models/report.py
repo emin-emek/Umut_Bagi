@@ -13,7 +13,7 @@ class ConsentRecord(db.Model):
     __tablename__ = "consent_records"
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     consent_version = db.Column(db.String(50), nullable=False)
     consent_text_hash = db.Column(db.String(64), nullable=False)
     accepted_at = db.Column(db.DateTime, default=utc_now, nullable=False)
@@ -33,10 +33,10 @@ class HealthReport(db.Model):
     __tablename__ = "health_reports"
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    listing_id = db.Column(db.Integer, db.ForeignKey("listings.id", ondelete="SET NULL"), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listings.id", ondelete="SET NULL"), nullable=True, index=True)
     consent_record_id = db.Column(
-        db.Integer, db.ForeignKey("consent_records.id", ondelete="RESTRICT"), nullable=False
+        db.Integer, db.ForeignKey("consent_records.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     storage_filename = db.Column(db.String(128), nullable=True)
     file_size_bytes = db.Column(db.Integer, nullable=False)
@@ -106,8 +106,8 @@ class ManualVerificationRecord(db.Model):
     __tablename__ = "manual_verification_records"
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    report_id = db.Column(db.Integer, db.ForeignKey("health_reports.id", ondelete="CASCADE"), nullable=False)
-    admin_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    report_id = db.Column(db.Integer, db.ForeignKey("health_reports.id", ondelete="CASCADE"), nullable=False, index=True)
+    admin_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     result = db.Column(db.String(32), nullable=False)
     verification_method = db.Column(db.String(100), nullable=False)
     reference_note = db.Column(db.String(500), nullable=True)
@@ -144,13 +144,13 @@ class AuditLog(db.Model):
     __tablename__ = "audit_logs"
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    actor_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     actor_role = db.Column(db.String(50), nullable=False)
     action = db.Column(db.String(64), nullable=False)
-    report_id = db.Column(db.Integer, db.ForeignKey("health_reports.id", ondelete="SET NULL"), nullable=True)
-    listing_id = db.Column(db.Integer, db.ForeignKey("listings.id", ondelete="SET NULL"), nullable=True)
+    report_id = db.Column(db.Integer, db.ForeignKey("health_reports.id", ondelete="SET NULL"), nullable=True, index=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey("listings.id", ondelete="SET NULL"), nullable=True, index=True)
     details = db.Column(db.String(500), nullable=True)
-    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
 
     def to_dict(self):
         return {

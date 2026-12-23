@@ -32,10 +32,10 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 
 ## 💻 Teknoloji Yığını (Tech Stack)
 
-- **Dil & Çalışma Zamanı:** Python **3.11+** (`cryptography==48.0.0` ve `render.yaml` ile uyumlu)
-- **Backend:** Flask 3.0.2 (Application Factory Pattern), Flask-SQLAlchemy 3.1.1, Flask-Cors 4.0.0, Gunicorn 21.2.0
+- **Dil & Çalışma Zamanı:** Python **3.11+** (`cryptography==51.0.1` ve `render.yaml` ile uyumlu)
+- **Backend:** Flask 3.1.3 (Application Factory Pattern), Flask-SQLAlchemy 3.1.1, Flask-Cors 6.0.5, Gunicorn 27.0.1
 - **Veritabanı:** SQLite (lokal geliştirme/test) / PostgreSQL (`psycopg2-binary==2.9.9`, üretim)
-- **Şifreleme & Güvenlik:** `cryptography==48.0.0` (Fernet simetrik şifreleme), oturum tabanlı CSRF koruması, `HttpOnly` / `SameSite=Lax` / `Secure` çerez politikaları
+- **Şifreleme & Güvenlik:** `cryptography==51.0.1` (Fernet simetrik şifreleme), oturum tabanlı CSRF koruması, `HttpOnly` / `SameSite=Lax` / `Secure` çerez politikaları
 - **Sesli AI Entegrasyonu:** SSB EVREN AI (`evren-llmapi.ssyz.org.tr/v1`, opsiyonel, veriler yurt dışına çıkmaz) + yerel Türkçe kural tabanlı fallback motoru
 - **Frontend:** HTML5, CSS3 (`app/static/css/style.css`; derleme adımı yoktur), Vanilla JavaScript, Web Speech API (sürekli STT/TTS). İkonlar (Font Awesome Free 6.4.0) ve az gören okurlar için tasarlanmış Atkinson Hyperlegible Next yazı tipi `app/static/vendor/` altından sunulur; harici CDN kullanılmaz. Görsel dil kaldırımlardaki kılavuz yoldan gelir: sarı ihtiyacı, petrol yeşili bağışı gösterir.
 - **Test:** `pytest>=8.0.0`
@@ -51,6 +51,10 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 - **Adresin Silinmesi:** Alıcı "Teslim aldım" deyince ilandaki telefon ve adres silinir; onay verilmezse kod girildikten 30 gün sonra temizlik görevi siler.
 - **Yöneticiye İki Adımlı Giriş:** Yönetici ilk girişinde telefonundaki doğrulama uygulamasını karekodla bağlar, sonraki girişlerde 6 haneli kod girer. Telefonunu kaybeden yönetici için: `flask reset-admin-2fa --email ornek@vakif.org`.
 - **Denetim Kaydı:** Barkod, rapor ve alıcı adresi görüntüleme, karar, eşleşme onayı ve temizleme işlemleri `audit_logs` tablosuna kaydedilir.
+- **Tek Kimlik, Tek Onaylı Hesap:** Onayda T.C. kimlik numarasının anahtarlı özeti (HMAC) `users.tc_hash` sütununa yazılır; aynı numarayla ikinci hesap onaylanamaz. Özetin anahtarı `REPORT_ENCRYPTION_KEY` değerinden türetilir; bu anahtar değişirse eski özetler eşleşmez.
+- **İptal Edilebilen Oturum:** Oturumlar `user_sessions` tablosundadır; çıkışta silinir ve çerezin kopyası çalışmaz. Yönetici oturumu 8 saatte veya 30 dakika hareketsizlikte kapanır.
+- **Temizlenen İlan Görselleri:** Görseller EXIF/GPS bilgisi olmadan ve rastgele adla kaydedilir. Önceki sürümden kalan görseller için bir kez `flask clean-listing-images` çalıştırın.
+- **Eşleşme Sınırı:** Bir bağışçının en çok 3 cevap bekleyen teklifi, bir ihtiyaç sahibinin en çok 3 açık talebi olabilir. Cevaplanmayan teklif 72 saat sonra düşer.
 - **Süreli Saklama ve İmha:** Karar verilmeyen başvuruların verileri en geç `REPORT_RETENTION_DAYS` (varsayılan 30) gün sonunda silinir. Docker kapsayıcısı temizliği (`purge_expired_reports.py`) saatte bir kendisi çalıştırır; Docker dışında bu betiği zamanlayıcıyla çalıştırın.
 - **PII Maskeleme & CSRF:** Sesli asistan girişlerindeki 11 haneli T.C. kimlik numarası gibi hassas veriler işlenmeden önce maskelenir; tüm yazma (POST/PUT/PATCH/DELETE) istekleri CSRF belirteci ile korunur.
 
@@ -138,6 +142,10 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `ALLOWED_ORIGINS` | *(boş)* | `/api/*` için izinli ek kökenler (virgülle ayrılır). Boşsa yalnızca aynı alan adı; `*` üretimde yok sayılır. |
 | `LOGIN_RATE_LIMIT` / `LOGIN_RATE_WINDOW_SECONDS` | `10` / `900` | Aynı IP ve hesap için pencere (sn) başına hatalı giriş sınırı; IP ve hesap geneli sınır 5 katıdır. |
 | `REGISTER_RATE_LIMIT` / `REGISTER_RATE_WINDOW_SECONDS` | `10` / `3600` | Aynı ağdan pencere (sn) başına açılabilecek yeni hesap; kayıt denemesi sınırı 5 katıdır. |
+| `SESSION_MAX_HOURS` | `336` | Oturumun en uzun süresi (saat). |
+| `ADMIN_SESSION_MAX_HOURS` / `ADMIN_SESSION_IDLE_MINUTES` | `8` / `30` | Yönetici oturumunun en uzun süresi (saat) ve hareketsizlik sınırı (dakika). |
+| `MAX_PENDING_OFFERS` / `MAX_ACTIVE_CLAIMS` | `3` / `3` | Bağışçının cevap bekleyen teklif, ihtiyaç sahibinin açık talep sınırı. |
+| `MATCH_OFFER_EXPIRE_HOURS` | `72` | Cevaplanmayan teklifin düşme süresi (saat). |
 | `TRUSTED_PROXIES` | *(canlıda `private,cloudflare`)* | `X-Forwarded-For` başlığına güvenilecek vekiller (`private`, `cloudflare`, `none` veya CIDR). |
 | `REPORT_ENCRYPTION_KEY` | *(Fernet anahtarı)* | Şifreli PDF depolama için zorunlu 32-bayt URL-safe base64 Fernet anahtarı. |
 | `REPORT_RETENTION_DAYS` | `30` | Yüklenen şifreli sağlık raporlarının saklama süresi (gün). |
@@ -211,6 +219,9 @@ Uygulama lokalde `http://127.0.0.1:5000` adresinde çalışacaktır.
 docker build -t umut-bagi .
 docker run -p 8080:8080 --env-file .env umut-bagi
 ```
+
+### Türkiye'deki Bir Sunucuya Kurulum (önerilen)
+`docker-compose.yml` PostgreSQL, uygulama ve şifreli günlük yedeklemeyi birlikte kurar. Adımlar: [docs/veritabani.md](docs/veritabani.md)
 
 ### Render (`render.yaml`)
 `render.yaml`, web servisini `Dockerfile` ile kurar ve `/var/data` üzerinde bir **Persistent Disk** tanımlar. Şifreli dosyalar bu diskte durduğu ve Render cron servisleri diski göremediği için süresi dolan veriler ayrı bir cron servisiyle değil, web kapsayıcısının içinde saatte bir silinir.

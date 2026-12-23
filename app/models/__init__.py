@@ -1,5 +1,6 @@
 from app.models.user import User
 from app.models.listing import Listing
+from app.models.user_session import UserSession
 from app.models.report import (
     AuditLog,
     ConsentRecord,
@@ -13,6 +14,7 @@ from app.models.document_verification import (
 
 __all__ = [
     'User',
+    'UserSession',
     'Listing',
     'ConsentRecord',
     'HealthReport',

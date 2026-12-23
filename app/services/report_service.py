@@ -1,25 +1,13 @@
-import hashlib
 import os
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app
-from werkzeug.exceptions import RequestEntityTooLarge
 
 from app import db
 from app.models.report import AuditLog, HealthReport, ManualVerificationRecord
 
-KVKK_CONSENT_VERSION = "kvkk-rapor-v1"
-KVKK_CONSENT_TEXT = (
-    "6698 sayılı KVKK kapsamında özel nitelikli kişisel veri niteliğindeki engelli sağlık kurulu "
-    "raporunuz; yalnızca kimlik/hak sahipliği doğrulama sürecinin yetkili vakıf yöneticisi tarafından "
-    "manuel olarak yürütülmesi amacıyla şifrelenerek saklanır. Rapor içeriği hiçbir yapay zekâ veya "
-    "üçüncü taraf harici servise gönderilmez, herkese açık dizinlerde tutulmaz ve saklama süresi "
-    "(varsayılan 30 gün) dolduğunda sistemden kalıcı olarak silinir."
-)
-
 DELIVERY_CONTACT_RETENTION_DAYS = 30
-MAX_REPORT_SIZE_BYTES = 5 * 1024 * 1024
 VALID_RESULTS = ("verified", "unverified", "insufficient_document")
 RESULT_LABELS_TR = {
     "verified": "Doğrulandı",
@@ -31,10 +19,6 @@ RESULT_LABELS_TR = {
 def utc_now():
     """SQLite ve PostgreSQL ile uyumlu UTC zaman damgası döndürür."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def get_consent_text_hash():
-    return hashlib.sha256(KVKK_CONSENT_TEXT.encode("utf-8")).hexdigest()
 
 
 def get_fernet():
@@ -64,32 +48,6 @@ def get_storage_dir():
 
     os.makedirs(resolved_storage, exist_ok=True)
     return resolved_storage
-
-
-def validate_pdf_upload(file_storage):
-    """Yüklenen dosyanın uzantı, MIME tipi, PDF başlığı ve 5 MB sınırını doğrular."""
-    if not file_storage or not file_storage.filename:
-        raise ValueError("Lütfen bir PDF dosyası seçin.")
-
-    filename = file_storage.filename.strip()
-    if not filename.lower().endswith(".pdf"):
-        raise ValueError("Yalnızca .pdf uzantılı dosyalar kabul edilmektedir.")
-
-    mimetype = (file_storage.mimetype or "").lower()
-    content_type = (file_storage.content_type or "").lower()
-    if mimetype != "application/pdf" or (content_type and not content_type.startswith("application/pdf")):
-        raise ValueError("Geçersiz dosya MIME tipi. Yalnızca application/pdf kabul edilmektedir.")
-
-    file_storage.stream.seek(0)
-    raw_bytes = file_storage.stream.read(MAX_REPORT_SIZE_BYTES + 1)
-    if len(raw_bytes) == 0:
-        raise ValueError("Yüklenen PDF dosyası boş olamaz.")
-    if len(raw_bytes) > MAX_REPORT_SIZE_BYTES:
-        raise RequestEntityTooLarge("Dosya boyutu en fazla 5 MB olabilir.")
-    if not raw_bytes.startswith(b"%PDF-"):
-        raise ValueError("Dosya içeriği geçerli bir PDF belgesi değil.")
-
-    return raw_bytes
 
 
 def save_encrypted_report(raw_pdf_bytes):
@@ -289,6 +247,35 @@ def _erase_finished_delivery_contacts(now):
     return len(listings)
 
 
+def _expire_unanswered_offers(now):
+    """İhtiyaç sahibinin süresi içinde cevaplamadığı teklifleri düşürüp ilanları yeniden açar."""
+    from app.models.listing import Listing
+
+    limit = now - timedelta(hours=current_app.config["MATCH_OFFER_EXPIRE_HOURS"])
+    expired = 0
+    stale = Listing.query.filter(
+        Listing.listing_type == "need",
+        Listing.status == "matched",
+        Listing.match_confirmed_at.is_(None),
+        Listing.match_requested_at <= limit,
+    )
+    for listing_id, donor_id in stale.with_entities(Listing.id, Listing.matched_donor_id).all():
+        # Koşullar yeniden aranır: bu sırada kabul edilen teklif düşürülmez
+        updated = stale.filter(Listing.id == listing_id).update(
+            {"status": "open", "matched_donor_id": None, "match_requested_at": None}, synchronize_session=False
+        )
+        if updated:
+            expired += 1
+            record_audit_log(
+                actor_user_id=None,
+                actor_role="system",
+                action="match_offer_expired",
+                listing_id=listing_id,
+                details=f"Bağışçı #{donor_id} teklifi süresinde cevaplanmadı.",
+            )
+    return expired
+
+
 def _expire_outdated_verifications(today):
     """Süreli raporunun geçerlilik tarihi geçen kullanıcıların onayını kaldırır."""
     from app.models.user import User
@@ -309,10 +296,13 @@ def _expire_outdated_verifications(today):
 def purge_expired_reports(now=None):
     """Saklama süresi dolan şifreli rapor ve belge dosyalarını siler, şifreli OCR verisini imha eder ve audit log'a yazar."""
     from app.models.document_verification import UploadedDocument, VerificationApplication
+    from app.security import purge_expired_sessions
 
     current_time = now or utc_now()
     changes = _expire_outdated_verifications(current_time.date())
     changes += _erase_finished_delivery_contacts(current_time)
+    changes += _expire_unanswered_offers(current_time)
+    changes += purge_expired_sessions(current_time)
 
     # Karar verilmeden saklama süresi dolan barkod ve T.C. kimlik numaraları
     retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))

@@ -13,9 +13,9 @@ from app import db
 from app.models.report import ConsentRecord
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v2"
+NOTICE_VERSION = "aydinlatma-v3"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
-REPORT_CONSENT_VERSION = "riza-rapor-v1"
+REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
 ACCOUNT_CONSENT_TEXT = (
     "Engelli birey olduğuma ilişkin bilginin, ihtiyaç ilanı açabilmem ve bağış talep edebilmem amacıyla "
@@ -25,7 +25,8 @@ ACCOUNT_CONSENT_TEXT = (
 REPORT_CONSENT_TEXT = (
     "Engelli sağlık kurulu raporumdaki bilgilerin, yalnızca hak sahipliğimin yetkili yönetici tarafından "
     "doğrulanması amacıyla işlenmesine açık rıza veriyorum. Karar verildiğinde rapor dosyamın, barkod ve "
-    "T.C. kimlik numaramın silineceğini biliyorum. Rızamı istediğim zaman geri alabilirim."
+    "T.C. kimlik numaramın silineceğini; onaylanırsam aynı raporun başka hesapta kullanılmaması için numaramın "
+    "yalnızca gizli anahtarla üretilmiş özetinin hesabım açık kaldıkça saklanacağını biliyorum. Rızamı istediğim zaman geri alabilirim."
 )
 
 
@@ -49,6 +50,12 @@ def notice_sections():
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])
 
+    backup_days = int(config.get("BACKUP_RETENTION_DAYS") or 0)
+    backup_note = [
+        f"Silinen bilgiler, yalnızca arıza durumunda kullanılan şifreli yedeklerde en fazla {backup_days} gün "
+        "daha kalabilir."
+    ] if backup_days else []
+
     return [
         ("Verilerinizi kim işliyor?", [
             f"Veri sorumlusu: {config['DATA_CONTROLLER_NAME']}. Başvuru adresi: {config['DATA_CONTROLLER_CONTACT']}.",
@@ -66,9 +73,12 @@ def notice_sections():
             "Barkod ve T.C. kimlik numaranız ile yüklediğiniz rapor dosyası, yönetici karar verdiğinde silinir. "
             f"Karar verilmezse en geç {report_days} gün içinde silinir. Geriye yalnızca karar, tarihi ve raporun "
             "geçerlilik süresi kalır.",
+            "Başvurunuz onaylanırsa T.C. kimlik numaranızın gizli anahtarla üretilmiş özeti, aynı raporla ikinci bir "
+            "hesap açılmasını önlemek için hesabınız açık kaldıkça saklanır. Özet, numaranın kendisini göstermez.",
             "İlandaki telefon ve adres, eşyayı teslim aldığınızı onayladığınızda silinir. Onaylamazsanız kargo "
             f"kodu girildikten en geç {DELIVERY_CONTACT_RETENTION_DAYS} gün sonra silinir. Hesabınıza kaydettiğiniz "
             "telefon ve adres, hesabınız açık kaldıkça durur.",
+            *backup_note,
         ]),
         ("Verileriniz kimlerle paylaşılıyor?", transfer),
         ("Verilerinizi nasıl topluyoruz?", [

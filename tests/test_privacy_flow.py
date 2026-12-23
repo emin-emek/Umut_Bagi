@@ -12,6 +12,7 @@ from app import create_app, db, ensure_schema_columns, two_factor
 from app.models import HealthReport, Listing, UploadedDocument, User, VerificationApplication
 from app.models.report import AuditLog, ConsentRecord, utc_now
 from app.privacy import ACCOUNT_CONSENT_VERSION, NOTICE_VERSION, REPORT_CONSENT_VERSION
+from app.security import create_user_session
 from app.services.report_service import purge_expired_reports
 from tests.synthetic_docs import generate_valid_tc
 
@@ -50,7 +51,9 @@ def env(tmp_path):
         def client(key=None):
             c = app.test_client()
             if key:
+                token = create_user_session(ids[key])
                 with c.session_transaction() as sess:
+                    sess["sid"] = token
                     sess["user_id"] = ids[key]
                     sess["csrf_token"] = "t"
             return c
@@ -459,7 +462,7 @@ def test_schema_upgrade_keeps_existing_matches_open(tmp_path):
     db_file = tmp_path / "eski.db"
     conn = sqlite3.connect(db_file)
     schema = (ROOT / "schema.sql").read_text(encoding="utf-8")
-    for line in ("    match_confirmed_at DATETIME,\n", "    declined_donor_ids TEXT,\n",
+    for line in ("    match_confirmed_at DATETIME,\n", "    match_requested_at DATETIME,\n", "    declined_donor_ids TEXT,\n",
                  "    delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),\n",
                  "    cargo_company VARCHAR(60),\n", "    cargo_code VARCHAR(64),\n", "    cargo_code_at DATETIME,\n",
                  "    verification_channel VARCHAR(16) DEFAULT 'upload' NOT NULL,\n",

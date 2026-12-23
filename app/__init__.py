@@ -111,6 +111,15 @@ def ensure_schema_columns(app):
                         "WHERE listing_type = 'need' AND status IN ('matched', 'closed')"
                     )
                 )
+            if "match_requested_at" not in existing_columns:
+                db.session.execute(text(f"ALTER TABLE listings ADD COLUMN match_requested_at {datetime_type}"))
+                # Bekleyen eski teklifler için süre güncelleme anından başlar
+                db.session.execute(
+                    text(
+                        "UPDATE listings SET match_requested_at = CURRENT_TIMESTAMP "
+                        "WHERE status = 'matched' AND match_confirmed_at IS NULL"
+                    )
+                )
             for column, sql_type in (
                 ("cargo_company", "VARCHAR(60)"),
                 ("cargo_code", "VARCHAR(64)"),
@@ -138,6 +147,10 @@ def ensure_schema_columns(app):
                     text("ALTER TABLE verification_applications ADD COLUMN report_reference_encrypted TEXT")
                 )
         db.session.commit()
+        # create_all var olan tablolara sonradan eklenen dizinleri oluşturmaz
+        for table in db.metadata.sorted_tables:
+            for index in table.indexes:
+                index.create(bind=db.engine, checkfirst=True)
 
 
 def create_app(test_config=None):
@@ -147,8 +160,10 @@ def create_app(test_config=None):
     app = Flask(__name__)
 
     db_url = os.environ.get("DATABASE_URL", "sqlite:///umut_bagi.db")
-    if db_url.startswith("postgres://"):
-        db_url = db_url.replace("postgres://", "postgresql://", 1)
+    # Sürücü açıkça yazılır: SQLAlchemy 2.1 varsayılan olarak kurulu olmayan psycopg 3'ü arar
+    for prefix in ("postgres://", "postgresql://"):
+        if db_url.startswith(prefix):
+            db_url = "postgresql+psycopg2://" + db_url[len(prefix):]
 
     flask_env = (os.environ.get("FLASK_ENV") or "").strip().lower()
     session_cookie_secure_env = os.environ.get("SESSION_COOKIE_SECURE")
@@ -158,6 +173,8 @@ def create_app(test_config=None):
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-secret-key-change-me"),
         SQLALCHEMY_DATABASE_URI=db_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        # Veritabanı yeniden başlarsa kopmuş bağlantı kullanılmadan önce yenilenir
+        SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True},
         MAX_CONTENT_LENGTH=max_request_mb * 1024 * 1024,
         REPORT_ENCRYPTION_KEY=os.environ.get("REPORT_ENCRYPTION_KEY"),
         REPORT_RETENTION_DAYS=int(os.environ.get("REPORT_RETENTION_DAYS", "30")),
@@ -182,10 +199,17 @@ def create_app(test_config=None):
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
         LOGIN_RATE_LIMIT=int(os.environ.get("LOGIN_RATE_LIMIT", "10")),
         LOGIN_RATE_WINDOW_SECONDS=int(os.environ.get("LOGIN_RATE_WINDOW_SECONDS", "900")),
+        SESSION_MAX_HOURS=int(os.environ.get("SESSION_MAX_HOURS", "336")),
+        ADMIN_SESSION_MAX_HOURS=int(os.environ.get("ADMIN_SESSION_MAX_HOURS", "8")),
+        ADMIN_SESSION_IDLE_MINUTES=int(os.environ.get("ADMIN_SESSION_IDLE_MINUTES", "30")),
+        MAX_PENDING_OFFERS=int(os.environ.get("MAX_PENDING_OFFERS", "3")),
+        MAX_ACTIVE_CLAIMS=int(os.environ.get("MAX_ACTIVE_CLAIMS", "3")),
+        MATCH_OFFER_EXPIRE_HOURS=int(os.environ.get("MATCH_OFFER_EXPIRE_HOURS", "72")),
         REGISTER_RATE_LIMIT=int(os.environ.get("REGISTER_RATE_LIMIT", "10")),
         REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("REGISTER_RATE_WINDOW_SECONDS", "3600")),
         # Yalnızca yerel geliştirmede kapatılabilir; üretimde her zaman açıktır (aşağıda zorlanır)
         ADMIN_2FA_REQUIRED=os.environ.get("ADMIN_2FA_REQUIRED", "true").strip().lower() != "false",
+        BACKUP_RETENTION_DAYS=int(os.environ.get("BACKUP_RETENTION_DAYS") or 0),
         DATA_CONTROLLER_NAME=os.environ.get("DATA_CONTROLLER_NAME") or "Umut Bağı",
         DATA_CONTROLLER_CONTACT=os.environ.get("DATA_CONTROLLER_CONTACT") or "info@umutbagi.org",
         DATA_HOSTING_NOTE=os.environ.get("DATA_HOSTING_NOTE") or "",
@@ -267,6 +291,14 @@ def create_app(test_config=None):
         purged_ids = purge_expired_reports()
         print(f">>> [Cron] {len(purged_ids)} adet süresi dolmuş rapor temizlendi.")
 
+    @app.cli.command("clean-listing-images")
+    def clean_listing_images_command():
+        """Önceden yüklenmiş ilan görsellerindeki konum bilgisini ve kişisel dosya adlarını temizler."""
+        from app.routes.main import clean_existing_listing_images
+
+        cleaned, removed = clean_existing_listing_images()
+        click.echo(f"{cleaned} görsel temizlendi, okunamayan {removed} görsel kaldırıldı.")
+
     @app.cli.command("create-admin")
     @click.option("--email", prompt="E-posta")
     @click.option("--name", prompt="Ad Soyad")
@@ -291,6 +323,7 @@ def create_app(test_config=None):
     def reset_admin_2fa_command(email):
         """Telefonunu kaybeden yöneticinin iki adımlı doğrulamasını sıfırlar; sonraki girişte yeniden kurulur."""
         from app.models.user import User
+        from app.models.user_session import UserSession
         from app.services.report_service import record_audit_log
 
         admin = User.query.filter_by(email=email.strip().lower(), role="admin").first()
@@ -299,6 +332,8 @@ def create_app(test_config=None):
         admin.totp_secret_encrypted = None
         admin.totp_confirmed_at = None
         admin.totp_last_step = None
+        # Kaybolan cihazda açık kalmış oturumlar da kapanır
+        UserSession.query.filter_by(user_id=admin.id).delete(synchronize_session=False)
         record_audit_log(actor_user_id=None, actor_role="system", action="admin_2fa_reset",
                          details=f"Yönetici #{admin.id} için iki adımlı doğrulama sıfırlandı.")
         db.session.commit()

@@ -1,4 +1,5 @@
 from collections import deque
+from datetime import timedelta
 import functools
 import hashlib
 import ipaddress
@@ -10,7 +11,9 @@ import weakref
 from flask import current_app, g, has_app_context, jsonify, make_response, redirect, request, session, url_for
 from markupsafe import escape
 from app import db
+from app.models.report import utc_now
 from app.models.user import User
+from app.models.user_session import UserSession
 
 _RATE_LIMIT_LOCK = threading.Lock()
 _TRACKED_APPS = weakref.WeakSet()
@@ -165,6 +168,7 @@ def reserve_registration(new_account=False):
 
 def begin_two_factor(user):
     """Parolası doğrulanmış yöneticiyi, kod girilene kadar oturum açmadan bekletir."""
+    _revoke_current_session()
     session.clear()
     session["pending_2fa"] = {"user_id": user.id, "at": int(time.time())}
     session["csrf_token"] = secrets.token_urlsafe(32)
@@ -253,29 +257,84 @@ def clean_text(value):
     return str(value).strip()
 
 
+def _hash_session_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_user_session(user_id):
+    """Veritabanında oturum açar ve çereze yazılacak belirteci döndürür."""
+    token = secrets.token_urlsafe(32)
+    db.session.add(UserSession(token_hash=_hash_session_token(token), user_id=user_id))
+    db.session.commit()
+    return token
+
+
+def _revoke_current_session():
+    token = session.get("sid")
+    if isinstance(token, str):
+        UserSession.query.filter_by(token_hash=_hash_session_token(token)).delete(synchronize_session=False)
+        db.session.commit()
+
+
+def _session_is_expired(record, user, now):
+    config = current_app.config
+    if user.role != "admin":
+        return now - record.created_at > timedelta(hours=config["SESSION_MAX_HOURS"])
+    return (
+        now - record.created_at > timedelta(hours=config["ADMIN_SESSION_MAX_HOURS"])
+        or now - record.last_seen_at > timedelta(minutes=config["ADMIN_SESSION_IDLE_MINUTES"])
+    )
+
+
+def purge_expired_sessions(now=None):
+    """En uzun oturum süresini aşmış satırları siler (commit çağıran işleme aittir)."""
+    config = current_app.config
+    max_hours = max(config["SESSION_MAX_HOURS"], config["ADMIN_SESSION_MAX_HOURS"])
+    return UserSession.query.filter(
+        UserSession.created_at <= (now or utc_now()) - timedelta(hours=max_hours)
+    ).delete(synchronize_session=False)
+
+
 def get_current_user():
-    """Oturumdaki doğrulanmış kullanıcıyı sunucu tarafından döndürür."""
+    """Çerezdeki belirteci sunucudaki oturumla eşleştirip kullanıcıyı döndürür; iptal edilmişse None."""
+    token = session.get("sid")
     user_id = session.get("user_id")
     if not user_id:
         return None
-
-    user = db.session.get(User, user_id)
-    if user is None:
+    record = (
+        UserSession.query.filter_by(token_hash=_hash_session_token(token), user_id=user_id).first()
+        if isinstance(token, str)
+        else None
+    )
+    user = db.session.get(User, user_id) if record is not None else None
+    now = utc_now()
+    if user is None or _session_is_expired(record, user, now):
+        if record is not None:
+            _revoke_current_session()
         session.clear()
         return None
+
+    # Her istekte yazmamak için son görülme en sık dakikada bir güncellenir
+    if now - record.last_seen_at > timedelta(minutes=1):
+        # Sorguyla güncellenir: aynı anda çıkış yapılıp satır silindiyse hata vermez
+        UserSession.query.filter_by(id=record.id).update({"last_seen_at": now}, synchronize_session=False)
+        db.session.commit()
     return user
 
 
 def login_user_session(user):
     """Kullanıcı oturumunu başlatır ve CSRF belirtecini yeniler."""
+    _revoke_current_session()
     session.clear()
+    session["sid"] = create_user_session(user.id)
     session["user_id"] = user.id
     session["user_role"] = user.role
     session["csrf_token"] = secrets.token_urlsafe(32)
 
 
 def logout_user_session():
-    """Mevcut kullanıcı oturumunu sonlandırır."""
+    """Mevcut oturumu sunucuda da iptal eder; çerezin kopyası artık çalışmaz."""
+    _revoke_current_session()
     session.clear()
 
 

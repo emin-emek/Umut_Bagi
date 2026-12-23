@@ -9,3 +9,5 @@ instance
 **/__pycache__
 .pytest_cache
 node_modules
+backups
+yedek-anahtari.txt

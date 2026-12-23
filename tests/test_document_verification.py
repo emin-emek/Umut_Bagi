@@ -291,7 +291,7 @@ def test_end_to_end_matching_application_and_independent_official_review(client,
 
     review_resp = client.post(
         f"/api/admin/document-applications/{app_id}/review",
-        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu", "verified_at": "2026-12-20"},
+        json={"result": "verified", "verification_method": "e-Rapor manuel sorgu", "verified_at": "2026-12-20", "tc_no": tc},
         headers={"X-CSRF-Token": csrf_admin},
     )
     assert review_resp.status_code == 200

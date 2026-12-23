@@ -1,0 +1,112 @@
+# Tek sunuculu kurulum. Adımlar: docs/veritabani.md
+# Not: "docker compose down -v" veritabanını kalıcı olarak siler; durdurmak için "-v" olmadan kullanın.
+name: umut-bagi
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?once deploy/setup.sh calistirin}
+      POSTGRES_DB: umut_bagi
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:?}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./deploy/db/init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
+    # Port bilerek açılmaz: veritabanına yalnızca aşağıdaki servisler iç ağdan ulaşır
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "umut_bagi"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLASK_APP: app:create_app
+      FLASK_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?}
+      SESSION_COOKIE_SECURE: "true"
+      DATABASE_URL: postgresql://umut_app:${APP_DB_PASSWORD:?}@db:5432/umut_bagi
+      TRUSTED_PROXIES: private
+      REPORT_ENCRYPTION_KEY: ${REPORT_ENCRYPTION_KEY:?}
+      REPORT_STORAGE_DIR: /var/data/encrypted_reports
+      REPORT_RETENTION_DAYS: ${REPORT_RETENTION_DAYS:-30}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      DATA_CONTROLLER_NAME: ${DATA_CONTROLLER_NAME:?.env dosyasinda veri sorumlusunu yazin}
+      DATA_CONTROLLER_CONTACT: ${DATA_CONTROLLER_CONTACT:?.env dosyasinda basvuru adresini yazin}
+      EVREN_API_KEY: ${EVREN_API_KEY:-}
+    volumes:
+      - reports:/var/data
+      - listing_images:/app/app/static/uploads/listings
+    # Yalnızca sunucunun kendisinden erişilir; dışarıya HTTPS vekili (Caddy/Nginx) açar
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [internal, web]
+
+  backup:
+    build: deploy/backup
+    image: umut-bagi-backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &backup_env
+      PGHOST: db
+      PGDATABASE: umut_bagi
+      PGUSER: umut_backup
+      PGPASSWORD: ${BACKUP_DB_PASSWORD:?}
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:?}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      TZ: Europe/Istanbul
+    volumes:
+      - ./backups:/backups
+      - listing_images:/images:ro
+    networks: [internal]
+    healthcheck:
+      # Son 26 saatte başarılı yedek yoksa "unhealthy" görünür
+      test: ["CMD-SHELL", "test -n \"$$(find /backups -name '*.dump.age' -mmin -1560 | head -1)\""]
+      interval: 10m
+      start_period: 5m
+
+  # Yalnızca elle çalıştırılır: docker compose run --rm restore <tarih>
+  restore:
+    image: umut-bagi-backup
+    profiles: [tools]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *backup_env
+      PGUSER: umut_app
+      PGPASSWORD: ${APP_DB_PASSWORD:?}
+    volumes:
+      - ./backups:/backups:ro
+      # Dosya yoksa Docker aynı adla klasör oluşturmasın, açık bir hatayla dursun
+      - type: bind
+        source: ./yedek-anahtari.txt
+        target: /key.txt
+        read_only: true
+        bind:
+          create_host_path: false
+      - listing_images:/images
+    networks: [internal]
+    entrypoint: ["restore.sh"]
+
+networks:
+  internal:
+    internal: true
+  web:
+
+volumes:
+  db_data:
+  reports:
+  listing_images:

@@ -10,12 +10,14 @@ import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy.dialects import postgresql
 
-from app import create_app, db
+from app import create_app, db, ensure_schema_columns
 from app.models import HealthReport, Listing, UploadedDocument, User, VerificationApplication
 from app.models.report import ConsentRecord, utc_now
 from app.routes import documents as documents_module
+from app.security import create_user_session
 from app.services import voice_assistant
 from app.services.documents.preprocessing import MAX_PDF_PAGE_PIXELS, load_and_preprocess_document
+from tests.synthetic_docs import generate_valid_tc, make_png_bytes, make_unknown_photo_image
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,7 +50,9 @@ def env(tmp_path):
         def client(role=None):
             c = app.test_client()
             if role:
+                token = create_user_session(ids[role])
                 with c.session_transaction() as sess:
+                    sess["sid"] = token
                     sess["user_id"] = ids[role]
                     sess["csrf_token"] = "t"
             return c
@@ -97,7 +101,7 @@ def _document(env, app_id, slot, sha, status="processed", **kwargs):
 def _review(env, app_id, result):
     return env["client"]("admin").post(
         f"/api/admin/document-applications/{app_id}/review",
-        json={"result": result, "verification_method": "manuel"},
+        json={"result": result, "verification_method": "manuel", "tc_no": generate_valid_tc("123456789")},
     )
 
 
@@ -304,7 +308,7 @@ def test_listing_image_limit_and_long_filename(env):
     client = env["client"]("donor")
     big = client.post("/api/listings", data={**fields, "image": (io.BytesIO(png + b"0" * 5 * 1024 * 1024), "a.png")})
     assert big.status_code == 413
-    ok = client.post("/api/listings", data={**fields, "image": (io.BytesIO(png), "a" * 300 + ".png")})
+    ok = client.post("/api/listings", data={**fields, "image": (io.BytesIO(make_png_bytes(make_unknown_photo_image())), "a" * 300 + ".png")})
     assert ok.status_code == 201
     assert len(ok.get_json()["listing"]["image_url"]) <= 255
 
@@ -400,3 +404,32 @@ def test_every_dialog_is_labelled_and_closable_with_keyboard(env):
             label = re.search(r'aria-labelledby="([^"]+)"', dialog.split(">", 1)[0]).group(1)
             assert f'id="{label}"' in html
     assert total == 8
+
+
+def test_schema_upgrade_adds_indexes_to_existing_tables(tmp_path):
+    db_file = tmp_path / "eski.db"
+    schema = (ROOT / "schema.sql").read_text(encoding="utf-8")
+    expected = {index.name for table in db.metadata.sorted_tables for index in table.indexes}
+    assert expected == set(re.findall(r"CREATE INDEX IF NOT EXISTS (\w+)", schema))
+    conn = sqlite3.connect(db_file)
+    conn.executescript(re.sub(r"CREATE INDEX[^;]+;", "", schema))
+    conn.close()
+    app = create_app({"TESTING": True, "SECRET_KEY": "x" * 32, "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_file}"})
+    ensure_schema_columns(app)
+    ensure_schema_columns(app)
+    with app.app_context():
+        db.engine.dispose()
+    conn = sqlite3.connect(db_file)
+    found = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")}
+    conn.close()
+    assert expected <= found
+
+
+def test_notice_mentions_backups_only_when_they_exist(env):
+    def page():
+        return env["client"]().get("/aydinlatma").get_data(as_text=True)
+
+    env["app"].config["BACKUP_RETENTION_DAYS"] = 0
+    assert "yedeklerde" not in page()
+    env["app"].config["BACKUP_RETENTION_DAYS"] = 14
+    assert "yedeklerde en fazla 14 gün" in page()
