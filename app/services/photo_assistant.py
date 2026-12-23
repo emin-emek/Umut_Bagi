@@ -41,6 +41,21 @@ CONDITIONS = {
 }
 
 
+# Tek fotoğraftan güvenle anlaşılmayan bilgiler tahmin edilmez, bağışçıya sorulur
+DEFAULT_QUESTIONS = ("Çalışıyor mu?", "Ne kadar kullanıldı?")
+QUESTIONS = {
+    "wheelchair": (*DEFAULT_QUESTIONS, "Katlanıyor mu?"),
+    "hearing_battery": ("Pil numarası kaç?", "Son kullanma tarihi ne?"),
+    "braille": ("Hangi kitap veya konu?", "Eksik sayfası var mı?"),
+    "white_cane": ("Uzunluğu ne kadar?", "Ne kadar kullanıldı?"),
+    "ramp": ("Uzunluğu ve genişliği ne kadar?", "Ne kadar kullanıldı?"),
+    "walker": ("Sağlam mı?", "Yüksekliği ayarlanıyor mu?"),
+    "crutch": ("Sağlam mı?", "Yüksekliği ayarlanıyor mu?"),
+    "cane": ("Sağlam mı?", "Yüksekliği ayarlanıyor mu?"),
+    "shower_chair": ("Sağlam mı?", "Ne kadar kullanıldı?"),
+}
+
+
 class PhotoServiceError(Exception):
     """EVREN'e ulaşılamadı veya cevabı kullanılamadı."""
 
@@ -112,13 +127,17 @@ def _ask_model(image_bytes, api_key, model, base_url):
     return reply
 
 
+def _capitalize(text):
+    return ("İ" if text[0] == "i" else text[0].upper()) + text[1:]
+
+
 def _clean_issue(value):
     if not isinstance(value, str):
         return ""
     text = re.sub(r"\s+", " ", redact_pii(value)[0]).strip(" .")
     if not text or text.lower() in ("null", "yok", "none") or re.search(r"https?:|www\.|[<>{}]", text):
         return ""
-    return text[:140] + "."
+    return _capitalize(text[:140]) + "."
 
 
 def build_draft(reply):
@@ -142,11 +161,10 @@ def build_draft(reply):
         "recognized": True,
         "certain": reply.get("certain") is True,
         "person_visible": person_visible,
-        "title": ("İ" if title[0] == "i" else title[0].upper()) + title[1:],
+        "title": _capitalize(title),
         "category": CATEGORIES.get(key, "Medikal"),
         "description": " ".join(filter(None, notes)),
-        # Tek fotoğraftan güvenle anlaşılmayan bilgiler tahmin edilmez, bağışçıya sorulur
-        "questions": ["Çalışıyor mu?", "Ne kadar kullanıldı?"] + (["Katlanıyor mu?"] if key == "wheelchair" else []),
+        "questions": list(QUESTIONS.get(key, DEFAULT_QUESTIONS)),
     }
 
 

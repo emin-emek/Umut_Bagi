@@ -11,7 +11,7 @@ from PIL import Image
 from app import db
 from app.models import Listing
 from app.services.matching import DEVICE_TYPES, detect_device
-from app.services.photo_assistant import CATEGORIES, build_draft
+from app.services.photo_assistant import CATEGORIES, QUESTIONS, build_draft
 from app.services.voice_assistant import ALLOWED_CATEGORIES
 from tests.test_security_hardening import _phone_photo, env  # noqa: F401
 
@@ -161,3 +161,11 @@ def test_mislabeled_photo_is_accepted_by_its_content(donor):
                                               "image": (io.BytesIO(_phone_photo("JPEG")), "foto.png")})
     assert saved.status_code == 201
     assert saved.get_json()["listing"]["image_url"].endswith(".jpg")
+
+
+def test_questions_and_sentences_fit_the_product():
+    assert set(QUESTIONS) <= {device.key for device in DEVICE_TYPES}
+    assert "Pil numarası kaç?" in build_draft({**GOOD, "device": "hearing_battery"})["questions"]
+    assert "Çalışıyor mu?" not in build_draft({**GOOD, "device": "braille"})["questions"]
+    draft = build_draft({**GOOD, "visible_issue": "ince bir çizik var"})
+    assert draft["description"].endswith(" İnce bir çizik var.")
