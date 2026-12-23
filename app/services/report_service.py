@@ -152,9 +152,13 @@ def detach_listing_references(listing_ids):
     SQLite yabancı anahtarları denetlemediği ve silinen kimlikleri yeniden kullanabildiği için gereklidir.
     """
     from app.models.document_verification import VerificationApplication
+    from app.models.listing import Listing
 
     if not listing_ids:
         return
+    Listing.query.filter(Listing.fulfilled_by_id.in_(listing_ids)).update(
+        {"fulfilled_by_id": None}, synchronize_session=False
+    )
     for model in (HealthReport, VerificationApplication, AuditLog):
         model.query.filter(model.listing_id.in_(listing_ids)).update(
             {model.listing_id: None}, synchronize_session=False
@@ -244,6 +248,8 @@ def _erase_finished_delivery_contacts(now):
     ).all()
     for listing in listings:
         listing.erase_contact()
+        for need in listing.linked_needs():
+            need.erase_contact()
     return len(listings)
 
 
@@ -297,12 +303,15 @@ def purge_expired_reports(now=None):
     """Saklama süresi dolan şifreli rapor ve belge dosyalarını siler, şifreli OCR verisini imha eder ve audit log'a yazar."""
     from app.models.document_verification import UploadedDocument, VerificationApplication
     from app.security import purge_expired_sessions
+    from app.services.matching import refresh_offers
 
     current_time = now or utc_now()
     changes = _expire_outdated_verifications(current_time.date())
     changes += _erase_finished_delivery_contacts(current_time)
     changes += _expire_unanswered_offers(current_time)
     changes += purge_expired_sessions(current_time)
+    db.session.flush()
+    changes += refresh_offers(current_time)
 
     # Karar verilmeden saklama süresi dolan barkod ve T.C. kimlik numaraları
     retention_days = int(current_app.config.get("REPORT_RETENTION_DAYS", 30))

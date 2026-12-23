@@ -39,6 +39,16 @@ class Listing(db.Model):
     # Reddedilen bağışçılar aynı ilana yeniden teklif gönderemez (virgülle ayrılmış kimlikler)
     declined_donor_ids = db.Column(db.Text, nullable=True)
 
+    # İhtiyaç, eşleşen bir bağış ilanıyla karşılanıyorsa o ilan; doluyken yeni teklif alınmaz ve ilan listede görünmez
+    fulfilled_by_id = db.Column(db.Integer, db.ForeignKey('listings.id', ondelete='SET NULL'), nullable=True, index=True)
+    # Kişinin "Hayır" dediği bağış önerileri (virgülle ayrılmış ilan kimlikleri)
+    dismissed_donation_ids = db.Column(db.Text, nullable=True)
+    # Bağışın sırayla sorulduğu ihtiyaç ilanları (virgülle ayrılmış, sonuncusu şu an sorulan) ve son sorunun zamanı
+    offered_need_ids = db.Column(db.Text, nullable=True)
+    offered_at = db.Column(db.DateTime, nullable=True)
+    # Bağışlanan ürünün etiketinde yazan taşıma sınırı
+    max_weight_kg = db.Column(db.Integer, nullable=True)
+
     # 'cargo': adresi yalnızca yönetici ve kargo firması görür, bağışçı sadece gönderi kodunu alır.
     # 'hand': engelli birey elden teslimi seçmiştir; iletişim bilgileri bağışçıya açılır.
     delivery_method = db.Column(db.String(10), default='cargo', nullable=False)
@@ -115,9 +125,30 @@ class Listing(db.Model):
     def has_declined(self, user_id):
         return str(user_id) in (self.declined_donor_ids or '').split(',')
 
+    def has_dismissed(self, donation_id):
+        return str(donation_id) in (self.dismissed_donation_ids or '').split(',')
+
+    def dismiss_donation(self, donation_id):
+        """Bu bağışın ihtiyaç sahibine bir daha sorulmamasını sağlar."""
+        if not self.has_dismissed(donation_id):
+            self.dismissed_donation_ids = ','.join(filter(None, [self.dismissed_donation_ids, str(donation_id)]))
+
+    @property
+    def offer_history(self):
+        return [int(item) for item in (self.offered_need_ids or '').split(',') if item]
+
+    def linked_needs(self):
+        """Bu bağışla karşılanan ihtiyaç ilanları."""
+        return Listing.query.filter_by(fulfilled_by_id=self.id).all()
+
     def clear_match(self):
         """Eşleşmeyi kaldırır, talep edenin kişisel verilerini siler ve ilanı yeniden açar."""
+        # Bağış gerçekleşmedi: beklemeye alınan ihtiyaç ilanı yeniden yayınlanır
+        for need in self.linked_needs():
+            need.fulfilled_by_id = None
         self.status = 'open'
+        self.offered_need_ids = None
+        self.offered_at = None
         self.matched_donor_id = None
         self.match_confirmed_at = None
         self.match_requested_at = None
@@ -145,6 +176,7 @@ class Listing(db.Model):
             "created_by": self.created_by,
             "matched_donor_id": self.matched_donor_id,
             "awaits_owner_approval": self.awaits_owner_approval,
+            "max_weight_kg": self.max_weight_kg,
         }
         if include_moderation:
             data["rejection_reason"] = self.rejection_reason

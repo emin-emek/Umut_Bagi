@@ -463,6 +463,10 @@ def test_schema_upgrade_keeps_existing_matches_open(tmp_path):
     conn = sqlite3.connect(db_file)
     schema = (ROOT / "schema.sql").read_text(encoding="utf-8")
     for line in ("    match_confirmed_at DATETIME,\n", "    match_requested_at DATETIME,\n", "    declined_donor_ids TEXT,\n",
+                 "    fulfilled_by_id INTEGER REFERENCES listings (id) ON DELETE SET NULL,\n",
+                 "    dismissed_donation_ids TEXT,\n", "    max_weight_kg INTEGER,\n",
+                 "    offered_need_ids TEXT,\n", "    offered_at DATETIME,\n",
+                 "CREATE INDEX IF NOT EXISTS ix_listings_fulfilled_by_id ON listings (fulfilled_by_id);\n",
                  "    delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),\n",
                  "    cargo_company VARCHAR(60),\n", "    cargo_code VARCHAR(64),\n", "    cargo_code_at DATETIME,\n",
                  "    verification_channel VARCHAR(16) DEFAULT 'upload' NOT NULL,\n",

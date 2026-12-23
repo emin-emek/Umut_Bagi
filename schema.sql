@@ -65,6 +65,11 @@ CREATE TABLE IF NOT EXISTS listings (
     match_confirmed_at DATETIME,
     match_requested_at DATETIME,
     declined_donor_ids TEXT,
+    fulfilled_by_id INTEGER REFERENCES listings (id) ON DELETE SET NULL,
+    dismissed_donation_ids TEXT,
+    offered_need_ids TEXT,
+    offered_at DATETIME,
+    max_weight_kg INTEGER,
     delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),
     cargo_company VARCHAR(60),
     cargo_code VARCHAR(64),
@@ -207,6 +212,7 @@ CREATE INDEX IF NOT EXISTS ix_uploaded_documents_file_sha256 ON uploaded_documen
 CREATE INDEX IF NOT EXISTS ix_users_verification_reviewer_id ON users (verification_reviewer_id);
 CREATE INDEX IF NOT EXISTS ix_consent_records_user_id ON consent_records (user_id);
 CREATE INDEX IF NOT EXISTS ix_listings_created_by ON listings (created_by);
+CREATE INDEX IF NOT EXISTS ix_listings_fulfilled_by_id ON listings (fulfilled_by_id);
 CREATE INDEX IF NOT EXISTS ix_listings_matched_donor_id ON listings (matched_donor_id);
 CREATE INDEX IF NOT EXISTS ix_listings_status_type ON listings (status, listing_type);
 CREATE INDEX IF NOT EXISTS ix_health_reports_consent_record_id ON health_reports (consent_record_id);
