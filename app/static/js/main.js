@@ -527,7 +527,7 @@ function suggestionMarkup(s) {
             <p>${escapeHtml(d.description)}</p>
             ${list(s.reasons, "fa-check", "suggestion-reasons")}
             ${list(s.warnings, "fa-circle-info", "suggestion-warnings")}
-            <p>Kargoyla adresinize gelir${s.delivery_address ? `: <strong>${escapeHtml(s.delivery_address)}</strong>` : ""}. Bağışçı adınızı, telefonunuzu ve adresinizi görmez.</p>
+            <p>Kargoyla adresinize gelir${s.delivery_address ? `: <strong>${escapeHtml(s.delivery_address)}</strong>` : ""}. Kargo ücretini bağışçı öder; adınızı, telefonunuzu ve adresinizi görmez.</p>
             ${s.held_until ? `<p>Bu bağışı <strong>${escapeHtml(suggestionDeadline(s))}</strong> saatine kadar sizin için ayırdık.</p>` : ""}
             <p class="suggestion-question">İster misiniz?</p>
             <div class="suggestion-actions">
@@ -646,7 +646,7 @@ function senderDeliveryMarkup(l, button) {
         parts.push(button(`closeListing(${id})`, "Teslim ettim", "btn--donate"));
     } else if (l.cargo_code) {
         parts.push(donorStepsMarkup([first, "Kargo kodunuz hazır", "Eşyayı paketleyip bu kodla şubeye bırakın", "Alıcı teslim aldığını onaylar"], 2));
-        parts.push(cargoCodeMarkup(l, "Paketi şubeye bırakırken bu kodu söyleyin. Alıcı adresi gerekmez."));
+        parts.push(cargoCodeMarkup(l, "Paketi şubeye bırakırken bu kodu söyleyin. Alıcı adresi gerekmez. Kargo ücretini siz ödersiniz."));
     } else {
         parts.push(donorStepsMarkup([first, "Kargo kodunuz hazırlanıyor, burada görünecek", "Eşyayı paketleyip bu kodla şubeye bırakın", "Alıcı teslim aldığını onaylar"], 1));
         parts.push("<p>Şimdilik eşyayı paketleyip hazır tutabilirsiniz.</p>");

@@ -16,7 +16,7 @@
     <div class="choices">
         <label class="choice">
             <input type="radio" name="{{ name }}" value="cargo" checked>
-            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır.</small></span>
+            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır. Kargo ücretini bağışçı öder.</small></span>
         </label>
         <label class="choice">
             <input type="radio" name="{{ name }}" value="hand">
@@ -204,6 +204,7 @@
                     <input type="text" id="listing-district">
                 </div>
             </div>
+            <p class="hint">Bağışınız kargoyla giderse kargo ücretini siz ödersiniz.</p>
             <div class="modal-actions">
                 <button type="button" id="btn-cancel-modal" class="btn">Vazgeç</button>
                 <button type="submit" class="btn btn--donate">İlanı yayınla</button>
@@ -304,7 +305,7 @@
             <ol class="numbered">
                 <li>Teklifiniz ihtiyaç sahibine iletilir. {{ offer_expire_hours }} saat içinde kabul etmezse teklifiniz düşer.</li>
                 <li>Kabul ederse nasıl teslim almak istediğini seçer: kargoyla veya elden.</li>
-                <li>Kargoda size bir gönderi kodu veririz, paketi bu kodla şubeye bırakırsınız. Elden teslimde alıcının telefonunu ve adresini görürsünüz.</li>
+                <li>Kargoda size bir gönderi kodu veririz, paketi bu kodla şubeye bırakırsınız. <strong>Kargo ücretini siz ödersiniz.</strong> Elden teslimde alıcının telefonunu ve adresini görürsünüz.</li>
             </ol>
             <p class="hint">Elinizdeki eşyayı verebilir veya yenisini alabilirsiniz. Kabul edilmeden eşya almayın veya göndermeyin.</p>
             <div class="modal-actions">
