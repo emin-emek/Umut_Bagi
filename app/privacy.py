@@ -13,7 +13,7 @@ from app import db
 from app.models.report import ConsentRecord
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v4"
+NOTICE_VERSION = "aydinlatma-v5"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -46,6 +46,10 @@ def notice_sections():
         transfer.append(
             "Sesle ilan hazırlarken yazdığınız metin, ad, telefon, e-posta ve adres gibi bilgiler gizlendikten "
             "sonra ilan taslağı oluşturmak için EVREN AI hizmetine gönderilir."
+        )
+        transfer.append(
+            "Bağış ilanında \"Fotoğraftan doldur\" düğmesine basarsanız seçtiğiniz fotoğraf, konum bilgisi silinerek "
+            "Türkiye'deki EVREN AI hizmetine gönderilir. Bu düğmeyi kullanmak zorunda değilsiniz."
         )
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])

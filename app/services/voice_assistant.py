@@ -685,6 +685,31 @@ def _parse_with_fallback(
     }
 
 
+def parse_json_reply(raw_body: Dict[str, Any]) -> Any:
+    """EVREN sohbet cevabındaki JSON nesnesini çıkarır; boş veya bozuk cevapta ValueError verir."""
+    choices = raw_body.get("choices") or []
+    if not choices:
+        raise ValueError("EVREN AI boş yanıt döndürdü.")
+
+    message = choices[0].get("message") or {}
+    content_text = (message.get("content") or "").strip()
+    if not content_text:
+        raise ValueError("EVREN AI metin içeriği döndürmedi.")
+
+    # Reasoning modellerin (<think>...</think>) düşünme bloklarını ve kod çitlerini temizle
+    content_text = re.sub(r"<think>[\s\S]*?</think>", "", content_text, flags=re.IGNORECASE).strip()
+    if "```json" in content_text:
+        content_text = content_text.split("```json", 1)[1].split("```", 1)[0].strip()
+    elif "```" in content_text:
+        content_text = content_text.split("```", 1)[1].split("```", 1)[0].strip()
+
+    json_match = re.search(r"\{[\s\S]*\}", content_text)
+    if json_match:
+        content_text = json_match.group(0)
+
+    return json.loads(content_text)
+
+
 def _call_evren(
     cleaned_transcript: str,
     listing_type: str,
@@ -762,27 +787,7 @@ def _call_evren(
     with urllib.request.urlopen(req, timeout=15, context=_build_ssl_context()) as resp:
         raw_body = json.loads(resp.read().decode("utf-8"))
 
-    choices = raw_body.get("choices") or []
-    if not choices:
-        raise ValueError("EVREN AI boş yanıt döndürdü.")
-
-    message = choices[0].get("message") or {}
-    content_text = (message.get("content") or "").strip()
-    if not content_text:
-        raise ValueError("EVREN AI metin içeriği döndürmedi.")
-
-    # Reasoning modellerin (<think>...</think>) düşünme bloklarını ve kod çitlerini temizle
-    content_text = re.sub(r"<think>[\s\S]*?</think>", "", content_text, flags=re.IGNORECASE).strip()
-    if "```json" in content_text:
-        content_text = content_text.split("```json", 1)[1].split("```", 1)[0].strip()
-    elif "```" in content_text:
-        content_text = content_text.split("```", 1)[1].split("```", 1)[0].strip()
-
-    json_match = re.search(r"\{[\s\S]*\}", content_text)
-    if json_match:
-        content_text = json_match.group(0)
-
-    parsed = json.loads(content_text)
+    parsed = parse_json_reply(raw_body)
     missing_fields = [str(f) for f in (parsed.get("missing_fields") or []) if f]
     specs: Dict[str, Any] = dict((current_draft or {}).get("specs") or {})
     if parsed.get("weight_kg") is not None:

@@ -16,6 +16,7 @@ Umut Bağı, engelli bireyler ile destek olmak isteyen bağışçıları güvenl
 | **Erişilebilir Sesli AI Asistanı** | ✅ Tamamlandı | Sesli ihtiyaç/bağış ilanı oluşturma ve kayıt akışı (`voice.py`, `voice_assistant.py`), çok turlu takip soruları, KVKK PII maskeleme, SSB EVREN AI (yerli bulut) + yerel kural tabanlı fallback. |
 | **Erişilebilir Web Arayüzü (Frontend)** | ✅ Tamamlandı | Mobil uyumlu, yüksek kontrast modlu, klavye, ekran okuyucu ve sesli etkileşim dostu akışlar. |
 | **Otomatik Öneri (Evet / Hayır)** | ✅ Tamamlandı | İhtiyaç ilanına uyan bağış bulununca kişiye gerekçesiyle tek soru sorulur (`services/matching.py`). Form doldurulmaz, ölçü veya kilo istenmez; ilanda yazmayan bilgi uyarı olarak gösterilir. Bağış önce en uzun süredir bekleyene 24 saat ayrılır, cevap gelmezse sıradakine geçer; 3 kişi cevap vermezse herkese açılır. Kişi isterse ilanları kendisi de arar. Bildirim şimdilik yalnızca site içindedir. |
+| **Fotoğraftan İlan** | 🔶 Gerçek anahtarla denenecek | Bağışçı "Fotoğraftan doldur" deyince EVREN görsel modeli ürün türünü ve görünen durumu seçer, form dolar, bağışçı kontrol eder (`services/photo_assistant.py`). Fotoğraf kendiliğinden gönderilmez. Anahtar yoksa düğme görünmez. |
 | **Otomatik Test Paketi** | ✅ Tamamlandı | `pytest -v` ile entegrasyon/birim testleri (`tests/`) ve `verify_app.py` duman testi. |
 | **Docker & Render Dağıtım Desteği** | ✅ Tamamlandı | Python 3.11 tabanlı `Dockerfile` ve Persistent Disk destekli `render.yaml`. |
 
@@ -160,6 +161,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |
 | `EVREN_API_KEY` | *(boş)* | *(Opsiyonel)* evren.ssyz.org.tr üzerinden alınan `evren_llm_...` anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
 | `EVREN_MODEL` | `auto` | Kullanılacak EVREN AI model adı (`EVREN_API_BASE_URL` ile birlikte). |
+| `EVREN_VISION_MODEL` | `qwen3-vl-30b` | Fotoğraftan ilan için görsel model. Denemek için: `flask test-photo foto.jpg` |
 
 Fernet anahtarı üretmek için:
 ```bash
