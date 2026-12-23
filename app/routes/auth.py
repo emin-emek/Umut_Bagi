@@ -39,6 +39,14 @@ PHONE_ERROR = "Cep telefonunuzu 05 ile başlayarak 11 hane yazın."
 MIN_ADDRESS_LENGTH = 15
 
 
+def _is_guessable_number(password, phone):
+    """Yalnızca rakamdan oluşan parolalarda (sesli kayıt böyle ister) kolay tahmin edilenleri yakalar."""
+    if not password.isdigit():
+        return False
+    steps = {(int(b) - int(a)) % 10 for a, b in zip(password, password[1:])}
+    return len(set(password)) < 3 or steps in ({1}, {9}) or password in re.sub(r'\D', '', phone or '')
+
+
 def _login_identifier(value):
     """Giriş kutusuna yazılanı e-posta veya standart biçimli telefona çevirir."""
     value = clean_text(value)
@@ -131,6 +139,9 @@ def register():
 
     if len(password) < 8 or not password.strip():
         return jsonify({"error": "Parola en az 8 karakter olmalıdır."}), 400
+
+    if _is_guessable_number(password, phone):
+        return jsonify({"error": "Bu parola kolay tahmin edilir. Ardışık veya aynı rakamları ve telefon numaranızı kullanmayın."}), 400
 
     if role not in ['disabled', 'donor']:
         return jsonify({"error": "Geçersiz rol. Rol 'disabled' veya 'donor' olmalıdır."}), 400

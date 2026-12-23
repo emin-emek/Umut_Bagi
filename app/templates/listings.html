@@ -10,20 +10,8 @@
 <option value="Diğer">Diğer</option>
 {% endmacro %}
 
-{% macro delivery_choice(name) %}
-<fieldset>
-    <legend>Eşyayı nasıl teslim almak istersiniz?</legend>
-    <div class="choices">
-        <label class="choice">
-            <input type="radio" name="{{ name }}" value="cargo" checked>
-            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır. Kargo ücretini bağışçı öder.</small></span>
-        </label>
-        <label class="choice">
-            <input type="radio" name="{{ name }}" value="hand">
-            <span><strong>Elden</strong> <small>Tam adınız, telefonunuz ve adresiniz bağışçıya gösterilir.</small></span>
-        </label>
-    </div>
-</fieldset>
+{% macro delivery_note() %}
+<p class="note note--ok">Eşya kargoyla gelir, ücretini bağışçı öder. Bağışçı telefonunuzu ve adresinizi görmez.</p>
 {% endmacro %}
 
 {% block content %}
@@ -85,11 +73,6 @@
                         <span id="doc-disability-report-status" class="hint" aria-live="polite"></span>
                         <span id="doc-limits-hint" class="hint">JPEG, JPG, PNG (en fazla 10 MB) veya PDF (en fazla 20 MB, 10 sayfa).</span>
                     </div>
-                </div>
-
-                <div class="field">
-                    <label for="report-listing-select">Bu başvuru bir ilanınızla mı ilgili? <span class="optional">(isteğe bağlı)</span></label>
-                    <select id="report-listing-select"><option value="">Hayır, üyeliğim için</option></select>
                 </div>
 
                 <label class="check">
@@ -269,7 +252,7 @@
             <button type="button" id="btn-close-claim-modal" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <form id="form-claim-listing" class="modal-body form">
-            {{ delivery_choice('claim-delivery') }}
+            {{ delivery_note() }}
             <input type="hidden" id="claim-listing-id">
             <div class="field">
                 <label for="claim-name">Ad soyad</label>
@@ -304,8 +287,8 @@
             <h3>Bundan sonra ne olacak?</h3>
             <ol class="numbered">
                 <li>Teklifiniz ihtiyaç sahibine iletilir. {{ offer_expire_hours }} saat içinde kabul etmezse teklifiniz düşer.</li>
-                <li>Kabul ederse nasıl teslim almak istediğini seçer: kargoyla veya elden.</li>
-                <li>Kargoda size bir gönderi kodu veririz, paketi bu kodla şubeye bırakırsınız. <strong>Kargo ücretini siz ödersiniz.</strong> Elden teslimde alıcının telefonunu ve adresini görürsünüz.</li>
+                <li>Kabul ederse size bir kargo kodu veririz.</li>
+                <li>Eşyayı paketleyip bu kodla şubeye bırakırsınız. <strong>Kargo ücretini siz ödersiniz.</strong> Alıcının telefonu ve adresi gizli kalır.</li>
             </ol>
             <p class="hint">Elinizdeki eşyayı verebilir veya yenisini alabilirsiniz. Kabul edilmeden eşya almayın veya göndermeyin.</p>
             <div class="modal-actions">
@@ -327,7 +310,7 @@
             <p><strong id="accept-donor-name"></strong> ihtiyacınızı karşılayacak.</p>
             <input type="hidden" id="accept-listing-id">
             <input type="hidden" id="accept-donor-id">
-            {{ delivery_choice('accept-delivery') }}
+            {{ delivery_note() }}
             <div class="field">
                 <label for="accept-phone">Telefon</label>
                 <input type="tel" id="accept-phone" autocomplete="tel" maxlength="20" required>

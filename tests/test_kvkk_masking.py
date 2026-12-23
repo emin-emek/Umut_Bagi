@@ -84,7 +84,7 @@ def test_owner_sees_own_full_data(mask_ctx):
     assert item["contact_phone"] == "05321112233"
 
 
-def test_matched_donor_sees_contact_stranger_does_not_and_close_flow(mask_ctx):
+def test_neither_matched_donor_nor_stranger_sees_contact_and_close_flow(mask_ctx):
     app = mask_ctx["app"]
     lid = mask_ctx["listing_id"]
 
@@ -99,13 +99,13 @@ def test_matched_donor_sees_contact_stranger_does_not_and_close_flow(mask_ctx):
 
     owner = app.test_client()
     o_csrf = _login(owner, "ahmet.mask@example.com")
-    accepted = owner.post(f"/api/listings/{lid}/accept-match", json={"donor_id": pending["matched_donor_id"], "delivery_method": "hand"},
+    accepted = owner.post(f"/api/listings/{lid}/accept-match", json={"donor_id": pending["matched_donor_id"]},
                           headers={"X-CSRF-Token": o_csrf})
     assert accepted.status_code == 200
 
     data = _find(donor, lid)
-    assert data["creator_name"] == "Ahmet Yılmaz"
-    assert data["contact_phone"] == "05321112233"
+    assert data["creator_name"] == "Ahmet Y."
+    assert "contact_phone" not in data and "contact_address" not in data
     assert data["creator_percentage"] is None  # Sağlık verisi bağışçıya da açılmaz
 
     stranger = app.test_client()
@@ -118,7 +118,8 @@ def test_matched_donor_sees_contact_stranger_does_not_and_close_flow(mask_ctx):
     assert stranger.post(f"/api/listings/{lid}/close", json={},
                          headers={"X-CSRF-Token": s_csrf}).status_code == 403
 
-    closed = donor.post(f"/api/listings/{lid}/close", json={}, headers={"X-CSRF-Token": csrf})
+    assert donor.post(f"/api/listings/{lid}/close", json={}, headers={"X-CSRF-Token": csrf}).status_code == 403
+    closed = owner.post(f"/api/listings/{lid}/close", json={}, headers={"X-CSRF-Token": o_csrf})
     assert closed.status_code == 200
     assert closed.get_json()["listing"]["status"] == "closed"
 

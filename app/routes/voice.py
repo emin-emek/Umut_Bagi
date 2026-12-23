@@ -2,10 +2,11 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 from app.security import clean_text, get_json_dict, login_required, rate_limit, session_required
 from app.services.voice_assistant import (
-    analyze_voice_registration,
+    REGISTRATION_ANSWERS,
     analyze_voice_transcript,
     clean_spoken_address,
     normalize_spoken_phone,
+    parse_registration_answer,
 )
 
 voice_bp = Blueprint("voice", __name__, url_prefix="/voice")
@@ -61,29 +62,24 @@ def parse_voice_command():
     bucket="voice_register",
     limit_config_key="VOICE_REGISTER_RATE_LIMIT",
     window_config_key="VOICE_REGISTER_RATE_WINDOW_SECONDS",
-    default_limit=20,
+    default_limit=30,
     default_window=60,
 )
 def parse_voice_registration():
-    """Sesli kayıt asistanı için konuşma metninden üyelik bilgilerini yerel olarak çıkarır."""
+    """Sesli kayıtta sorulan tek alanın cevabını yerel olarak ayıklar. Parola buraya gönderilmez."""
     data = get_json_dict()
+    field = clean_text(data.get("field"))
     transcript = clean_text(data.get("transcript"))
 
+    if field not in REGISTRATION_ANSWERS:
+        return jsonify({"error": "Geçersiz alan adı."}), 400
     if not transcript:
         return jsonify({"error": "Konuşma metni boş olamaz."}), 400
+    if len(transcript) > 500:
+        return jsonify({"error": "Cevap en fazla 500 karakter olabilir."}), 400
 
-    if len(transcript) > 2000:
-        return jsonify({"error": "Konuşma metni en fazla 2000 karakter olabilir."}), 400
-
-    current_draft = data.get("current_draft")
-    if current_draft is not None and not isinstance(current_draft, dict):
-        return jsonify({"error": "Taslak formatı geçersiz."}), 400
-
-    result = analyze_voice_registration(
-        transcript=transcript,
-        current_draft=current_draft,
-    )
-    return jsonify(result), 200
+    value, message = parse_registration_answer(field, transcript)
+    return jsonify({"field": field, "value": value, "message": message}), 200
 
 
 @voice_bp.route("/contact-parse", methods=["POST"])

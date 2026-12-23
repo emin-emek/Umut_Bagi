@@ -324,7 +324,6 @@ def test_oversized_pdf_page_is_rendered_within_pixel_budget():
 
 
 def test_voice_helpers():
-    assert voice_assistant.normalize_spoken_email("INFO@GMAIL.COM") == "info@gmail.com"
     title = voice_assistant._parse_with_fallback("İzmir'den tekerlekli sandalye", "need")["draft"]["title"]
     assert title.startswith("İzmir'de Tekerlekli")
     assert voice_assistant._locative("Gaziantep") == "Gaziantep'te"

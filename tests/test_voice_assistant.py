@@ -374,48 +374,33 @@ def test_voice_preserves_kadirli_district_name(voice_client):
     assert "Kadirli" in data["draft"]["title"]
 
 
-def test_voice_registration_spoken_phone_email_and_listing_autofill(voice_app_ctx, voice_client):
+def test_voice_registration_answers_and_listing_autofill(voice_app_ctx, voice_client):
     csrf = _get_csrf(voice_client)
 
-    turn1 = voice_client.post(
-        "/api/voice/register-parse",
-        json={"transcript": "Ben Zeynep Yılmaz, görme engelli ihtiyaç sahibiyim."},
-        headers={"X-CSRF-Token": csrf},
-    )
-    assert turn1.status_code == 200
-    d1 = turn1.get_json()
-    assert d1["needs_follow_up"] is True
-    assert d1["draft"]["name"] == "Zeynep Yılmaz"
-    assert d1["draft"]["role"] == "disabled"
+    def answer(field, transcript):
+        response = voice_client.post(
+            "/api/voice/register-parse",
+            json={"field": field, "transcript": transcript},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 200
+        return response.get_json()["value"]
 
-    turn2 = voice_client.post(
-        "/api/voice/register-parse",
-        json={
-            "transcript": (
-                "E-postam zeynep nokta yilmaz et gmail nokta com, "
-                "telefonum sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi, "
-                "adresim Osmaniye Kadirli Şehit Mustafa Yağız Mahallesi No 5"
-            ),
-            "current_draft": d1["draft"],
-        },
-        headers={"X-CSRF-Token": csrf},
-    )
-    assert turn2.status_code == 200
-    d2 = turn2.get_json()
-    assert d2["is_complete"] is True
-    assert d2["draft"]["email"] == "zeynep.yilmaz@gmail.com"
-    assert d2["draft"]["phone"] == "0532 123 45 67"
-    assert "Kadirli" in d2["draft"]["address"]
+    draft = {
+        "name": answer("name", "Benim adım Zeynep Yılmaz"),
+        "role": answer("role", "ihtiyacım var"),
+        "phone": answer("phone", "sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi"),
+        "address": f'{answer("street", "Şehit Mustafa Yağız Mahallesi No 5")}, {answer("place", "Osmaniye Kadirli")}',
+    }
 
     reg_resp = voice_client.post(
         "/api/auth/register",
         json={
-            "name": d2["draft"]["name"],
-            "email": d2["draft"]["email"],
-            "role": d2["draft"]["role"],
+            "name": draft["name"],
+            "role": draft["role"],
             "password": "VoiceRegister123!",
-            "phone": d2["draft"]["phone"],
-            "address": d2["draft"]["address"],
+            "phone": draft["phone"],
+            "address": draft["address"],
             "notice_read": True,
             "health_consent": True,
             "auto_login": True,
@@ -470,21 +455,13 @@ def test_voice_registration_never_calls_external_ai_even_with_api_key(voice_app_
     with patch("urllib.request.urlopen") as mock_open:
         resp = voice_client.post(
             "/api/voice/register-parse",
-            json={
-                "transcript": (
-                    "Ben Zeynep Yılmaz, görme engelliyim, telefonum 0532 123 45 67, "
-                    "e-postam zeynep@example.com."
-                )
-            },
+            json={"field": "phone", "transcript": "telefonum 0532 123 45 67"},
             headers={"X-CSRF-Token": csrf},
         )
 
     assert resp.status_code == 200
     mock_open.assert_not_called()
-    data = resp.get_json()
-    assert data["engine"] == "local"
-    assert data["draft"]["name"] == "Zeynep Yılmaz"
-    assert data["draft"]["phone"] == "0532 123 45 67"
+    assert resp.get_json()["value"] == "0532 123 45 67"
 
 
 def test_redact_pii_masks_tc_starting_with_5_before_phone():

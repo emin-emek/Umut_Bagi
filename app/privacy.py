@@ -13,7 +13,7 @@ from app import db
 from app.models.report import ConsentRecord
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v6"
+NOTICE_VERSION = "aydinlatma-v7"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -38,8 +38,7 @@ def notice_sections():
         "Kargoyla teslimde alıcının adı, telefonu ve adresi yalnızca kargo firmasına iletilir. Bağışçı "
         "telefon ve adresi görmez; ilandaki kısaltılmış adı ve kargo kodunu görür. Gönderiyi oluşturan yetkili yönetici bilgileri görür ve her "
         "görüntüleme kayda geçer.",
-        "Alıcı elden teslimi kendisi seçerse adı, telefonu ve adresi eşleştiği bağışçıya gösterilir.",
-        "Sesle doldurma özelliğini kullanırsanız konuşmanız, tarayıcınızın ses tanıma hizmeti tarafından yazıya "
+        "Sesle doldurma özelliğini kullanırsanız konuşmanız (parolanızı sesle söylerseniz o da), tarayıcınızın ses tanıma hizmeti tarafından yazıya "
         "çevrilir. Özelliği kullanmak zorunda değilsiniz; aynı bilgileri yazabilirsiniz.",
     ]
     if config.get("EVREN_API_KEY"):

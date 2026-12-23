@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -13,7 +14,8 @@ USER_MESSAGES = {
         "Lütfen engelli sağlık kurulu raporunuzu yükleyin."
     ),
     "UNREADABLE": "Belgenizdeki bazı bilgiler okunamadı. Lütfen daha net bir görsel yükleyin.",
-    "MISMATCH": "Rapordaki ad, hesabınızdaki adla eşleşmiyor. Başvurunuzu yönetici inceleyecek.",
+    "MISMATCH": "Rapordaki adı hesabınızdaki adla eşleştiremedik. Okuma hatası olabilir; raporunuzu yönetici kendisi kontrol edecek.",
+    "NAME_FOUND": "Adınız raporda bulundu. Başvurunuz yönetici incelemesine alındı.",
     "AMBIGUOUS_CLASSIFICATION": "Yüklediğiniz belge türü belirlenemedi. Lütfen belgenizi yeniden yükleyin.",
     "MANUAL_REVIEW": "Raporunuz ek kontrol gerektiriyor. Başvurunuzu yönetici inceleyecek.",
     "INCOMPLETE": "Rapordaki ad veya T.C. kimlik numarası okunamadı. Lütfen daha net bir görsel yükleyin.",
@@ -69,7 +71,7 @@ def normalized_similarity(a: str, b: str) -> float:
 def _norm_name(value: Optional[str]) -> str:
     if not value:
         return ""
-    folded = normalize_for_matching(value)
+    folded = normalize_for_matching(unicodedata.normalize("NFC", value))
     folded = re.sub(r"[^a-z\s]", " ", folded)
     return re.sub(r"\s+", " ", folded).strip()
 
@@ -94,6 +96,25 @@ def _field_valid(extracted: Optional[Dict[str, Any]], key: str) -> Optional[bool
     return None
 
 
+def account_name_in_text(text: Optional[str], account_name: Optional[str]) -> bool:
+    """
+    Hesaptaki ad soyadın raporun herhangi bir yerinde yan yana geçip geçmediğine bakar. Raporun düzeni farklı
+    olduğunda etiketin yanından okunan ad yanlış çıkabilir; soyadı önce yazılmış raporlar da kabul edilir.
+    """
+    name = sorted(_norm_name(account_name).split())
+    words = _norm_name(text).split()
+    if len(name) < 2:
+        return False
+
+    def same(a: str, b: str) -> bool:
+        return a == b or (min(len(a), len(b)) >= 5 and levenshtein_distance(a, b) == 1)
+
+    return any(
+        all(same(a, b) for a, b in zip(name, sorted(words[i:i + len(name)])))
+        for i in range(len(words) - len(name) + 1)
+    )
+
+
 def _compare_name_field(val1: Optional[str], val2: Optional[str]) -> Tuple[str, Dict[str, Any]]:
     n1 = _norm_name(val1)
     n2 = _norm_name(val2)
@@ -103,7 +124,7 @@ def _compare_name_field(val1: Optional[str], val2: Optional[str]) -> Tuple[str, 
     dist = levenshtein_distance(n1, n2)
     sim = normalized_similarity(n1, n2)
 
-    if n1 == n2:
+    if sorted(n1.split()) == sorted(n2.split()):
         return "match", {"status": "match", "similarity": 1.0, "edit_distance": 0}
     # Tek karakter OCR hatası (veya 2 karakter uzun isimlerde yüksek benzerlik) -> otomatik ret yok
     if dist == 1 or (len(n1) >= 6 and len(n2) >= 6 and dist <= 2 and sim >= 0.85):
@@ -112,6 +133,10 @@ def _compare_name_field(val1: Optional[str], val2: Optional[str]) -> Tuple[str, 
             "similarity": sim,
             "edit_distance": dist,
         }
+    # İkinci ad yalnızca birinde yazıyor olabilir (Ayşe Demir / Ayşe Nur Demir)
+    shorter, longer = sorted((set(n1.split()), set(n2.split())), key=len)
+    if len(shorter) >= 2 and shorter <= longer:
+        return "partial_match", {"status": "partial_match", "similarity": sim, "edit_distance": dist}
     return "mismatch", {"status": "mismatch", "similarity": sim, "edit_distance": dist}
 
 
@@ -157,6 +182,9 @@ def check_report_against_account(
     )
     name_status, comparisons["full_name"] = _compare_name_field(account_name, report_name)
 
+    if name_status in ("missing", "mismatch") and extracted.get("account_name_in_text"):
+        name_status = comparisons["full_name"]["status"] = "found_elsewhere"
+
     if not tc_present:
         return result("INCOMPLETE", "INCOMPLETE", "tc_no_missing")
     if name_status == "missing":
@@ -165,6 +193,8 @@ def check_report_against_account(
         return result("MISMATCH", "MISMATCH", "name_mismatch")
     if tc_valid is False:
         return result("MANUAL_REVIEW", "MANUAL_REVIEW", "tc_checksum_invalid")
+    if name_status in ("found_elsewhere", "partial_match"):
+        return result("MANUAL_REVIEW", "NAME_FOUND", f"name_{name_status}")
     if name_status == "near_match_ocr_tolerance":
         return result("MANUAL_REVIEW", "MANUAL_REVIEW", "name_single_char_ocr_tolerance")
     if report_doc.get("confidence_tier", "low") == "low":

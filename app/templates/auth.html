@@ -105,7 +105,7 @@
     <div class="auth-side">
         <section class="panel">
             <h2>Yazmak yerine konuşun</h2>
-            <p>Adınızı, telefonunuzu ve ihtiyacınız varsa adresinizi söyleyin, formu biz dolduralım.</p>
+            <p>Sırayla soralım, siz söyleyin. Her cevabınızı tekrar edip doğru mu diye sorarız.</p>
             <button type="button" id="btn-open-voice-register" class="btn btn--block"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle kaydol</button>
         </section>
 
@@ -132,78 +132,43 @@
             <button type="button" id="btn-close-vreg-modal" data-modal-close class="icon-btn" aria-label="Sesli kayıt penceresini kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body voice">
-            <div class="voice-stage">
-                <button type="button" id="btn-vreg-mic" data-modal-focus class="voice-mic-btn" aria-label="Sesli kayıt konuşmasını başlat veya durdur"><i id="vreg-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
-                <div aria-live="polite">
-                    <strong id="vreg-status-text">Kayıt için mikrofona dokunun ve konuşun</strong>
-                    <p class="hint">Örn: "Ben Ayşe Demir, ihtiyaç sahibiyim, telefonum 0532 123 45 67, adresim İzmir Konak Umut Mahallesi 5. Sokak numara 3."</p>
-                    <p class="hint">Düşünmek için duraklayabilirsiniz. 5 saniye sessiz kalınca veya düğmeye yeniden basınca dinleme biter.</p>
-                </div>
+            <!-- Başlangıç -->
+            <div id="vreg-intro" class="form">
+                <p>Size sırayla kısa sorular soracağız. Her cevabınızı tekrar edip doğru mu diye soracağız.</p>
+                <p class="hint">Konuşmanız, tarayıcınızın ses tanıma hizmetiyle yazıya çevrilir. İstediğiniz soruyu yazarak da cevaplayabilirsiniz.</p>
+                <button type="button" id="btn-vreg-start" data-modal-focus class="btn btn--donate btn--block"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Başla</button>
             </div>
 
-            <div class="field">
-                <label for="vreg-transcript-input">Söyledikleriniz</label>
-                <textarea id="vreg-transcript-input" rows="2" placeholder="Konuşmanız burada görünür. Buraya yazabilirsiniz de."></textarea>
-                <div class="chips">
-                    <button type="button" id="btn-vreg-analyze" class="btn btn--donate btn--sm">Bilgileri çıkar</button>
-                    <button type="button" id="btn-vreg-sample" class="btn btn--sm">Örnek metinle dene</button>
-                </div>
-            </div>
+            <!-- Tek soru, tek cevap -->
+            <div id="vreg-step" class="form" hidden>
+                <p class="muted" id="vreg-progress"></p>
+                <h3 id="vreg-question" tabindex="-1"></h3>
+                <p id="vreg-consent-text" class="note" hidden></p>
+                <p id="vreg-notice-link" hidden><a href="{{ url_for('pages.privacy_notice_view') }}" target="_blank" rel="noopener">Aydınlatma metnini aç</a></p>
 
-            <div id="vreg-followup-box" style="display: none;" class="note note--warn">
-                <div>
-                    <strong>Eksik bir bilgi var</strong>
-                    <p id="vreg-followup-text"></p>
-                    <button type="button" id="btn-vreg-answer-mic" class="btn btn--sm" style="margin-top: 0.6rem;"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle yanıtla</button>
+                <div class="voice-stage">
+                    <button type="button" id="btn-vreg-mic" class="voice-mic-btn" aria-label="Konuşmayı başlat veya bitir"><i id="vreg-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+                    <div>
+                        <strong id="vreg-status-text"></strong>
+                        <p id="vreg-heard" class="hint"></p>
+                    </div>
                 </div>
-            </div>
 
-            <div id="vreg-draft-box" style="display: none;" class="note note--ok">
-                <div class="form" style="width: 100%;">
-                    <div class="draft-head">
-                        <h3>Kayıt bilgileriniz</h3>
-                        <button type="button" id="btn-vreg-replay-tts" class="btn btn--sm"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Dinle</button>
-                    </div>
-                    <p class="hint">Yanlış anlaşılan bir şey varsa kutunun içinde düzeltin.</p>
-                    <div class="field">
-                        <label for="vreg-name">Ad soyad</label>
-                        <input type="text" id="vreg-name" autocomplete="name">
-                    </div>
-                    <div class="field">
-                        <label for="vreg-role">Siteyi nasıl kullanacaksınız?</label>
-                        <select id="vreg-role">
-                            <option value="">Seçin</option>
-                            <option value="disabled">İhtiyacım var</option>
-                            <option value="donor">Destek olacağım</option>
-                        </select>
-                    </div>
-                    <div class="field">
-                        <label for="vreg-phone">Cep telefonu</label>
-                        <input type="tel" id="vreg-phone" placeholder="05xx xxx xx xx" autocomplete="tel">
-                    </div>
-                    <div class="field" id="vreg-address-field" style="display: none;">
-                        <label for="vreg-address">Teslimat adresi</label>
-                        <textarea id="vreg-address" rows="3" placeholder="Mahalle, sokak, numara, daire, ilçe, il" autocomplete="street-address"></textarea>
-                    </div>
-                    <div class="field">
-                        <label for="vreg-password">Parola <span class="optional">(en az 8 karakter, güvenliğiniz için klavyeyle girin)</span></label>
-                        <input type="password" id="vreg-password" minlength="8" autocomplete="new-password">
-                    </div>
-                    <label class="check">
-                        <input type="checkbox" id="vreg-notice">
-                        <span><a href="{{ url_for('pages.privacy_notice_view') }}" target="_blank" rel="noopener">Aydınlatma metnini</a> okudum.</span>
-                    </label>
-                    <fieldset class="consent-box" id="vreg-consent-box" style="display: none;">
-                        <legend>Açık rıza</legend>
-                        <label class="check">
-                            <input type="checkbox" id="vreg-consent">
-                            <span>{{ account_consent_text }}</span>
-                        </label>
-                    </fieldset>
-                    <button type="button" id="btn-vreg-submit" class="btn btn--donate btn--block">Hesap aç</button>
+                <div id="vreg-confirm" class="modal-actions" hidden>
+                    <button type="button" id="btn-vreg-no" class="btn">Hayır</button>
+                    <button type="button" id="btn-vreg-yes" class="btn btn--donate">Evet</button>
                 </div>
+
+                <form id="vreg-typed" class="field">
+                    <label for="vreg-answer" id="vreg-answer-label">Yazarak cevaplayın</label>
+                    <input type="text" id="vreg-answer" autocomplete="off">
+                    <input type="password" id="vreg-password" autocomplete="new-password" aria-labelledby="vreg-answer-label" hidden>
+                    <button type="submit" class="btn">Devam</button>
+                </form>
+                <button type="button" id="btn-vreg-back" class="btn btn--sm">Önceki soruya dön</button>
             </div>
         </div>
     </div>
 </div>
+<script type="application/json" id="vreg-consent-source">{{ account_consent_text | tojson }}</script>
 {% endblock %}

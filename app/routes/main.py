@@ -177,15 +177,14 @@ def _serialize_listing(listing, current_user):
     is_party = is_owner or is_matched
     is_recipient = bool(current_user) and current_user.id == listing.recipient_id
 
-    # Herkes kendi telefon ve adresini görür. Bağışçı alıcınınkini ancak alıcı elden teslimi seçtiyse ve eşleşme
-    # kesinleştiyse görür; kargoda yalnızca gönderi kodunu alır. Yönetici ayrı ve kayıtlı bir istekle açar.
-    shares_contact = is_party and listing.is_match_active and listing.delivery_method == 'hand'
+    # Herkes yalnızca kendi telefon ve adresini görür. Bağışçı alıcınınkini hiçbir durumda görmez, gönderi kodunu
+    # alır; yönetici ayrı ve kayıtlı bir istekle açar.
     # Eşyayı alacak kişinin tam adı da adresi gibi korunur
-    can_view_recipient_name = is_admin or is_recipient or shares_contact
+    can_view_recipient_name = is_admin or is_recipient
 
     ldict = listing.to_dict(
-        include_contact=is_owner or shares_contact,
-        include_claimer=is_matched or shares_contact,
+        include_contact=is_owner,
+        include_claimer=is_matched,
         include_moderation=can_view_health_detail,
     )
     # Kime sorulduğu söylenmez; sırası gelen kişi için ilan zaten açıktır
@@ -195,7 +194,6 @@ def _serialize_listing(listing, current_user):
         ldict["fulfilled_by_id"] = listing.fulfilled_by_id
     if is_party or is_admin:
         ldict.update({
-            "delivery_method": listing.delivery_method,
             "needs_cargo_code": listing.needs_cargo_code,
             "cargo_company": listing.cargo_company,
             "cargo_code": listing.cargo_code,
@@ -315,7 +313,8 @@ def create_listing():
     elif listing_type == 'need':
         if user.role != 'disabled':
             return jsonify({"error": "Sadece engelli bireyler 'İhtiyaç' ilanı oluşturabilir."}), 403
-        initial_approval_status = 'pending_verification'
+        # Rapor kişiye aittir; geçerli onayı olan kişinin yeni ilanı ayrıca bekletilmez
+        initial_approval_status = 'approved' if user.has_current_verification else 'pending_verification'
     else:
         return jsonify({"error": "Geçersiz ilan türü."}), 400
 
@@ -590,7 +589,8 @@ def admin_approve_listing(listing_id):
     if not listing:
         return jsonify({"error": "İlan bulunamadı."}), 404
 
-    if not has_verified_record_for_listing(listing.id):
+    owner_verified = bool(listing.creator and listing.creator.has_current_verification)
+    if not owner_verified and not has_verified_record_for_listing(listing.id):
         return jsonify({"error": "Doğrulama kaydı olmadan ilan onaylanamaz."}), 400
 
     try:
@@ -636,7 +636,7 @@ def _get_cargo_listing(listing_id):
     listing = db.session.get(Listing, listing_id)
     if not listing:
         return None, (jsonify({"error": "İlan bulunamadı."}), 404)
-    if not listing.is_match_active or listing.delivery_method != 'cargo':
+    if not listing.is_match_active:
         return None, (jsonify({"error": "Bu ilan için bekleyen bir kargo gönderisi yok."}), 409)
     return listing, None
 
@@ -776,9 +776,6 @@ def match_listing(listing_id):
         held_for = holding_need(listing)
         if held_for is not None and held_for.created_by != actor.id:
             return jsonify({"error": HELD_MESSAGE}), 409
-        delivery_method = _parse_delivery_method(data)
-        if delivery_method is None:
-            return jsonify({"error": "Geçersiz teslim şekli."}), 400
         claimer_name = claimer_name[:150]
         claimer_phone = claimer_phone[:20]
     elif listing.listing_type == 'need':
@@ -809,7 +806,6 @@ def match_listing(listing_id):
                     'claimer_name': claimer_name,
                     'claimer_phone': claimer_phone,
                     'claimer_address': claimer_address,
-                    'delivery_method': delivery_method,
                 }
             )
 
@@ -833,11 +829,7 @@ def match_listing(listing_id):
         db.session.refresh(listing)
 
         msg = (
-            (
-                "Talebiniz alındı. Kargo kodu hazırlanınca bağışçı paketi gönderecek."
-                if delivery_method == 'cargo'
-                else "Talebiniz alındı. Bağışçı teslimat için sizi arayacak."
-            )
+            "Talebiniz alındı. Kargo kodu hazırlanınca bağışçı paketi gönderecek."
             if listing.listing_type == 'donation'
             else "Teklifiniz iletildi. İhtiyaç sahibi kabul edince teslimat bilgisi burada görünecek."
         )
@@ -957,7 +949,6 @@ def answer_suggestion(need_id):
                 'claimer_name': user.name[:150],
                 'claimer_phone': phone[:20],
                 'claimer_address': address,
-                'delivery_method': 'cargo',
             },
             synchronize_session=False,
         )
@@ -983,12 +974,6 @@ def answer_suggestion(need_id):
 CARGO_CODE_PATTERN = re.compile(r"^[A-Za-z0-9-]{4,64}$")
 
 
-def _parse_delivery_method(data):
-    """Teslim şeklini döndürür; belirtilmemişse adresi gizli tutan kargo, geçersizse None."""
-    method = clean_text(data.get('delivery_method')) or 'cargo'
-    return method if method in ('cargo', 'hand') else None
-
-
 def _decide_match(listing_id, accept):
     """İhtiyaç sahibinin, ilanını üstlenmek isteyen bağışçı hakkındaki kararını atomik olarak uygular."""
     listing = db.session.get(Listing, listing_id)
@@ -1005,13 +990,10 @@ def _decide_match(listing_id, accept):
         return jsonify({"error": "Teklif değişmiş. Sayfayı yenileyip tekrar bakın."}), 409
 
     data = get_json_dict()
-    delivery_method = _parse_delivery_method(data)
     # Alıcı, kabul ederken teslimat bilgilerini düzeltebilir
     contact_phone = clean_text(data.get('contact_phone'))[:20] or listing.contact_phone
     contact_address = clean_text(data.get('contact_address')) or listing.contact_address
     if accept:
-        if delivery_method is None:
-            return jsonify({"error": "Geçersiz teslim şekli."}), 400
         if not contact_phone or not contact_address:
             return jsonify({"error": "Teslimat için telefon ve adres gerekiyor."}), 400
 
@@ -1023,7 +1005,6 @@ def _decide_match(listing_id, accept):
             updated = pending.update(
                 {
                     'match_confirmed_at': utc_now(),
-                    'delivery_method': delivery_method,
                     'contact_phone': contact_phone,
                     'contact_address': contact_address,
                 },
@@ -1058,8 +1039,6 @@ def _decide_match(listing_id, accept):
 
     if not accept:
         message = "Teklifi kabul etmediniz. İlanınız yeniden yayında."
-    elif delivery_method == 'hand':
-        message = "Bağışçıyı kabul ettiniz. Telefon ve adresiniz artık ona görünüyor."
     else:
         message = "Bağışçıyı kabul ettiniz. Kargo kodu hazırlanıyor, adresiniz bağışçıya gösterilmiyor."
     return jsonify({
@@ -1071,7 +1050,7 @@ def _decide_match(listing_id, accept):
 @listings_bp.route('/<int:listing_id>/accept-match', methods=['POST'])
 @login_required
 def accept_match(listing_id):
-    """İhtiyaç sahibi bağışçıyı kabul eder; iletişim bilgileri bu andan sonra açılır."""
+    """İhtiyaç sahibi bağışçıyı kabul eder; gönderi kodu bu andan sonra hazırlanır."""
     return _decide_match(listing_id, accept=True)
 
 
@@ -1127,7 +1106,7 @@ def close_listing(listing_id):
     if listing.awaits_owner_approval:
         return jsonify({"error": "Bağışçı henüz kabul edilmediği için teslimat tamamlanamaz."}), 400
     # Kapanınca adres silinir; kargodaki paketin teslim alındığını yalnızca alıcı bilebilir
-    if listing.delivery_method == 'cargo' and actor.role != 'admin' and actor.id != listing.recipient_id:
+    if actor.role != 'admin' and actor.id != listing.recipient_id:
         return jsonify({"error": "Kargoyla gönderilen eşyanın teslimini yalnızca alıcı onaylayabilir."}), 403
 
     try:

@@ -184,8 +184,8 @@ def ensure_schema_columns(app):
                 db.session.execute(
                     text("ALTER TABLE listings ADD COLUMN delivery_method VARCHAR(10) NOT NULL DEFAULT 'cargo'")
                 )
-                # Eski eşleşmelerde taraflar birbirinin bilgisini zaten görüyordu; elden teslim olarak sürer
-                db.session.execute(text("UPDATE listings SET delivery_method = 'hand' WHERE status = 'matched'"))
+            else:
+                db.session.execute(text("UPDATE listings SET delivery_method = 'cargo' WHERE delivery_method = 'hand'"))
         if "verification_applications" in inspector.get_table_names():
             existing_columns = {col["name"] for col in inspector.get_columns("verification_applications")}
             if "verification_channel" not in existing_columns:
@@ -250,7 +250,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=False,
-        VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "20")),
+        VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "30")),
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
         LOGIN_RATE_LIMIT=int(os.environ.get("LOGIN_RATE_LIMIT", "10")),
         LOGIN_RATE_WINDOW_SECONDS=int(os.environ.get("LOGIN_RATE_WINDOW_SECONDS", "900")),

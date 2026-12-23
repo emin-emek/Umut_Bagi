@@ -49,8 +49,8 @@ class Listing(db.Model):
     # Bağışlanan ürünün etiketinde yazan taşıma sınırı
     max_weight_kg = db.Column(db.Integer, nullable=True)
 
-    # 'cargo': adresi yalnızca yönetici ve kargo firması görür, bağışçı sadece gönderi kodunu alır.
-    # 'hand': engelli birey elden teslimi seçmiştir; iletişim bilgileri bağışçıya açılır.
+    # Tek teslim şekli kargodur: adresi yalnızca yönetici ve kargo firması görür, bağışçı gönderi kodunu alır.
+    # 'hand' (elden teslim) alıcının telefon ve adresini bağışçıya açtığı için kaldırıldı; eski kayıtlar çevrilir.
     delivery_method = db.Column(db.String(10), default='cargo', nullable=False)
     cargo_company = db.Column(db.String(60), nullable=True)
     cargo_code = db.Column(db.String(64), nullable=True)
@@ -100,7 +100,7 @@ class Listing(db.Model):
 
     @property
     def needs_cargo_code(self):
-        return self.is_match_active and self.delivery_method == 'cargo' and not self.cargo_code
+        return self.is_match_active and not self.cargo_code
 
     @property
     def recipient_id(self):

@@ -270,7 +270,7 @@ def _view(env, listing, key):
     return next(i for i in env["client"](key).get("/api/listings").get_json() if i["id"] == listing.id)
 
 
-def test_hand_delivery_opens_contact_only_after_owner_accepts(env):
+def test_contact_stays_closed_to_donor_even_after_owner_accepts(env):
     listing = _need(env)
     assert _match(env, listing).status_code == 200
     for key in ("donor", "donor2"):
@@ -286,16 +286,17 @@ def test_hand_delivery_opens_contact_only_after_owner_accepts(env):
 
     assert _decide(env, listing, "accept", actor="donor").status_code == 403
     assert _decide(env, listing, "accept", donor="donor2").status_code == 409
-    assert _decide(env, listing, "accept", delivery_method="uçakla").status_code == 400
+    # Eski bir istemci elden teslim istese de bilgiler bağışçıya açılmaz
     assert _decide(env, listing, "accept", delivery_method="hand").status_code == 200
     seen = _view(env, listing, "donor")
-    assert (seen["contact_phone"], seen["contact_address"]) == ("05321112233", "Gizli Sokak 1")
+    assert "contact_phone" not in seen and "contact_address" not in seen and seen["creator_name"] == "Disabled K."
     assert "contact_phone" not in _view(env, listing, "donor2")
     assert _user(env, "donor").get_goodness_points() == 50
     assert _decide(env, listing, "decline").status_code == 400
-    closed = env["client"]("donor").post(f"/api/listings/{listing.id}/close")
+    assert env["client"]("donor").post(f"/api/listings/{listing.id}/close").status_code == 403
+    closed = env["client"]("disabled").post(f"/api/listings/{listing.id}/close")
     assert closed.status_code == 200
-    # Teslimat bitince bilgiler iki taraf için de silinir
+    # Teslimat bitince bilgiler silinir
     assert "Gizli Sokak" not in closed.get_data(as_text=True)
     assert "contact_phone" not in _view(env, listing, "donor")
     db.session.expire_all()
@@ -315,7 +316,7 @@ def test_declined_donor_cannot_offer_again(env):
 def test_acceptance_does_not_carry_over_to_the_next_donor(env):
     listing = _need(env)
     _match(env, listing)
-    _decide(env, listing, "accept", delivery_method="hand")
+    _decide(env, listing, "accept")
     assert env["client"]("donor").post(f"/api/listings/{listing.id}/cancel").status_code == 200
     assert _match(env, listing, "donor2").status_code == 200
     seen = _view(env, listing, "donor2")
@@ -419,13 +420,31 @@ def test_cargo_code_is_validated_and_not_reused(env):
     assert _set_code(env, first, code="KP-DUZELTME").status_code == 200
 
 
-def test_hand_delivery_needs_no_cargo_code(env):
-    _verified(env)
-    listing = _donation(env)
-    assert _claim(env, listing, delivery_method="roket").status_code == 400
-    assert _claim(env, listing, delivery_method="hand").status_code == 200
-    assert _view(env, listing, "donor")["claimer_address"] == "Gizli Sokak 1"
-    assert _set_code(env, listing).status_code == 409
+def test_report_decision_covers_all_needs_and_later_needs_are_published(env):
+    user = _user(env)
+    assert not user.has_current_verification
+    needs = [_need(env), _need(env)]
+    for need in needs:
+        need.approval_status = "pending_verification"
+    db.session.commit()
+    created = env["client"]("disabled").post(
+        "/api/documents/applications",
+        json={"consent_accepted": True, "notice_read": True, "barcode": BARCODE, "tc_no": TC},
+    )
+    assert created.status_code == 201, created.get_json()
+    app_id = created.get_json()["application"]["id"]
+    decided = env["client"]("admin").post(
+        f"/api/admin/document-applications/{app_id}/review",
+        json={"result": "verified", "verification_method": "e-Devlet", "tc_no": TC},
+    )
+    assert decided.status_code == 200, decided.get_json()
+    db.session.expire_all()
+    assert {need.approval_status for need in needs} == {"approved"}
+    # Raporu onaylı kişinin sonraki ilanı takılı kalmaz
+    later = env["client"]("disabled").post("/api/listings", data={
+        "title": "Baston", "description": "d", "category": "Medikal", "listing_type": "need", "city": "İzmir"})
+    assert later.status_code == 201, later.get_json()
+    assert later.get_json()["listing"]["approval_status"] == "approved"
 
 
 def test_cancelled_shipment_does_not_leak_its_code_to_the_next_donor(env):
@@ -489,7 +508,7 @@ def test_schema_upgrade_keeps_existing_matches_open(tmp_path):
     ensure_schema_columns(app)
     with app.app_context():
         assert [bool(l.match_confirmed_at) for l in Listing.query.order_by(Listing.id)] == [True, False, False]
-        assert [l.delivery_method for l in Listing.query.order_by(Listing.id)] == ["hand", "cargo", "hand"]
+        assert [l.delivery_method for l in Listing.query.order_by(Listing.id)] == ["cargo", "cargo", "cargo"]
         assert VerificationApplication.query.count() == HealthReport.query.count() == 0
         assert User.query.one().totp_secret_encrypted is None
         db.session.remove()
