@@ -22,7 +22,6 @@ from app.privacy import (
 from app.security import admin_required, clean_text, get_json_dict, login_required, rate_limit
 from app.services.documents.consistency import (
     USER_MESSAGES,
-    account_name_in_text,
     check_report_against_account,
 )
 from app.services.documents.extractors import validate_tc_kimlik_no
@@ -476,6 +475,7 @@ def upload_application_document(application_id):
             validated=validated,
             slot=slot,
             max_pages=limits["max_pdf_pages"],
+            account_name=g.current_user.name,
         )
     except Exception as exc:
         current_app.logger.error(
@@ -507,11 +507,7 @@ def upload_application_document(application_id):
 
     try:
         storage_filename = save_encrypted_report(validated.raw_bytes)
-        # Raporun metni saklanmaz; yalnızca hesaptaki adın içinde geçip geçmediği tutulur
-        encrypted_fields = encrypt_extracted_fields({
-            **analysis.extracted_fields,
-            "account_name_in_text": account_name_in_text(analysis.ocr.full_text, g.current_user.name),
-        })
+        encrypted_fields = encrypt_extracted_fields(analysis.extracted_fields)
     except RuntimeError:
         return jsonify({"error": "Belge şifreleme yapılandırması hazır değil."}), 500
 

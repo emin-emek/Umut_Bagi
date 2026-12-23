@@ -217,6 +217,25 @@ def test_account_name_is_searched_in_the_whole_report():
     assert account_name_in_text(text, "ayşe demir")
     assert not account_name_in_text(text, "Zeynep Kaya")
     assert not account_name_in_text(text, "Ayşe")
+    for written in ("A Y Ş E  D E M İ R", "AYŞEDEMİR", "AYŞE\nBaba Adı\nDEMİR"):
+        assert account_name_in_text(written, "Ayşe Demir")
+    assert not account_name_in_text("AYŞE " + "kelime " * 20 + "DEMİR", "Ayşe Demir")
+
+
+def test_page_image_is_read_when_pdf_text_layer_is_broken():
+    import pymupdf
+
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_image(page.rect, stream=make_png_bytes(make_disability_report_image(generate_valid_tc("123456789"), "AYŞE DEMİR")))
+    page.insert_text((50, 50), "ENGELLI SAGLIK KURULU RAPORU\nAdi Soyadi: AYxxE DExxR\nRapor No: 12345\nRapor Tarihi: 18.03.2025",
+                     render_mode=3)
+    raw = pdf.tobytes()
+    mine = analyze_document_bytes(raw, True, "disability_report", account_name="ayşe demir")
+    assert mine.ocr.used_embedded_text and mine.classification.predicted_class == "DISABILITY_REPORT"
+    assert mine.extracted_fields["account_name_in_text"] is True
+    other = analyze_document_bytes(raw, True, "disability_report", account_name="Zeynep Kaya")
+    assert other.extracted_fields["account_name_in_text"] is False
 
 
 # --- 4. Uçtan Uca API Akışı, Şifreleme, Bağımsız Durumlar ve KVKK ---

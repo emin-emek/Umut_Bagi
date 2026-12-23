@@ -383,6 +383,40 @@ def create_app(test_config=None):
             click.echo(f"  Bağışçıya sorulacak: {' '.join(draft['questions']) or '-'}")
             click.echo(f"  Kişi görünüyor: {'evet' if draft['person_visible'] else 'hayır'}")
 
+    @app.cli.command("test-report")
+    @click.argument("path", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--name", prompt="Hesaptaki ad soyad")
+    def test_report_command(path, name):
+        """Raporun nasıl okunduğunu bilgisayarda dener; hiçbir şey kaydetmez, ad ve numarayı ekrana yazmaz."""
+        from app.services.documents.consistency import check_report_against_account
+        from app.services.documents.ocr_engine import get_default_ocr_engine
+        from app.services.documents.pipeline import analyze_document_bytes
+
+        engine = get_default_ocr_engine()
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        try:
+            analysis = analyze_document_bytes(raw, raw.startswith(b"%PDF"), "disability_report", account_name=name)
+        except (RuntimeError, ValueError) as exc:
+            raise click.ClickException(str(exc))
+        fields = analysis.extracted_fields.get("fields") or {}
+        read_name = (fields.get("full_name") or {}).get("value")
+        result = check_report_against_account({
+            "predicted_class": analysis.classification.predicted_class,
+            "confidence_tier": analysis.classification.confidence_tier,
+            "extracted": analysis.extracted_fields,
+        }, name)
+        yes_no = lambda value: "evet" if value else "hayır"
+        click.echo(f"Belge türü: {analysis.classification.predicted_class}")
+        click.echo(f"Yazının kaynağı: {'PDF içindeki metin' if analysis.ocr.used_embedded_text else 'görüntüden okuma'}")
+        click.echo(f"Okuma güveni: %{analysis.ocr.avg_confidence * 100:.0f}, kelime: {len(analysis.ocr.words)}")
+        click.echo(f"Tesseract kurulu: {yes_no(engine.is_available())}, Türkçe verisi: {yes_no(engine.has_turkish_data())}")
+        masked = " ".join(word[0] + "*" * (len(word) - 1) for word in (read_name or "").split())
+        click.echo(f"'Adı Soyadı' yanından okunan: {masked or 'okunamadı'}")
+        click.echo(f"Hesaptaki ad raporda bulundu: {yes_no(analysis.extracted_fields.get('account_name_in_text'))}")
+        click.echo(f"T.C. kimlik no bulundu: {yes_no((fields.get('tc_no') or {}).get('value'))}")
+        click.echo(f"Sonuç: {result.status} ({', '.join(result.reasons)})")
+
     @app.cli.command("create-admin")
     @click.option("--email", prompt="E-posta")
     @click.option("--name", prompt="Ad Soyad")

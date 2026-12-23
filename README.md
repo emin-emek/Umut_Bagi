@@ -156,7 +156,7 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `DATA_CONTROLLER_NAME` / `DATA_CONTROLLER_CONTACT` | `Umut Bağı` / `info@umutbagi.org` | Aydınlatma metninde görünen veri sorumlusu ve başvuru adresi. |
 | `DATA_HOSTING_NOTE` | *(boş)* | Veriler yurt dışında tutuluyorsa aydınlatma metnine eklenecek cümle. |
 | `DOC_*` | *(bkz. `.env.example`)* | Belge boyutu, sayfa, hız sınırı, günlük kota ve sınıflandırma eşikleri. |
-| `TESSERACT_CMD` / `TESSDATA_DIR` | *(otomatik bulunur)* | *(Opsiyonel)* Tesseract çalıştırılabilir dosyası ve `tur.traineddata` dizini. |
+| `TESSERACT_CMD` / `TESSDATA_DIR` | *(otomatik bulunur)* | *(Opsiyonel)* Tesseract çalıştırılabilir dosyası ve `tur.traineddata` dizini. Raporun nasıl okunduğunu denemek için: `flask test-report rapor.pdf` (ad ve numara ekrana yazılmaz). |
 | `SEED_USER_PASSWORD` | *(boş)* | *(Opsiyonel)* `seed.py` örnek hesaplarına atanacak parola (en az 8 karakter). |
 | `REPORT_STORAGE_DIR` | `instance/encrypted_reports` | *(Opsiyonel)* Şifreli rapor dosyalarının yazılacağı kalıcı dizin (`app/static` dışında olmalı). |
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |

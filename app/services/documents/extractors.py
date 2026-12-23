@@ -276,7 +276,7 @@ def extract_disability_report(ocr_result: OCRResult) -> Dict[str, Any]:
         first_val = " ".join(parts[:-1])
         surname_val = parts[-1]
     else:
-        raw_first = _extract_labeled_value(lines, [r"(?<!soy)\badi\b(?!\s*soyadi)"])
+        raw_first = _extract_labeled_value(lines, [r"(?<!soy)(?<!baba )(?<!anne )(?<!ana )(?<!hastane )\badi\b(?!\s*soyadi)"])
         raw_sur = _extract_labeled_value(lines, [r"\bsoyadi\b"])
         first_val = _clean_name_value(raw_first)
         surname_val = _clean_name_value(raw_sur)

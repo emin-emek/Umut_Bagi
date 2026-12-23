@@ -96,22 +96,31 @@ def _field_valid(extracted: Optional[Dict[str, Any]], key: str) -> Optional[bool
     return None
 
 
+# Tablolu raporlarda ad ile soyad farklı sütunlardan ayrı satırlara düşebilir; bu kadar kelime içinde aranır
+_NAME_WINDOW = 12
+
+
 def account_name_in_text(text: Optional[str], account_name: Optional[str]) -> bool:
     """
-    Hesaptaki ad soyadın raporun herhangi bir yerinde yan yana geçip geçmediğine bakar. Raporun düzeni farklı
-    olduğunda etiketin yanından okunan ad yanlış çıkabilir; soyadı önce yazılmış raporlar da kabul edilir.
+    Hesaptaki ad soyadın raporda geçip geçmediğine bakar. PDF'lerde metin görünenden farklı sırada gelebildiği
+    için etiketin yanından okunan ad yanlış çıkabilir. Soyadı önce, harfleri aralıklı veya bitişik yazılmış
+    adlar da bulunur. Sonuç yalnızca yöneticiye yardımcı olur, başvuruyu onaylamaz.
     """
-    name = sorted(_norm_name(account_name).split())
+    name = _norm_name(account_name).split()
     words = _norm_name(text).split()
     if len(name) < 2:
         return False
 
-    def same(a: str, b: str) -> bool:
-        return a == b or (min(len(a), len(b)) >= 5 and levenshtein_distance(a, b) == 1)
+    compact = "".join(words)
+    if any("".join(order) in compact for order in (name, name[-1:] + name[:-1])):
+        return True
 
+    def same(a: str, b: str) -> bool:
+        return a == b or (min(len(a), len(b)) >= 4 and levenshtein_distance(a, b) == 1)
+
+    positions = [[i for i, word in enumerate(words) if same(part, word)] for part in name]
     return any(
-        all(same(a, b) for a, b in zip(name, sorted(words[i:i + len(name)])))
-        for i in range(len(words) - len(name) + 1)
+        all(any(abs(i - start) < _NAME_WINDOW for i in found) for found in positions[1:]) for start in positions[0]
     )
 
 
