@@ -4,6 +4,7 @@ from app.security import clean_text, get_json_dict, login_required, rate_limit, 
 from app.services.voice_assistant import (
     analyze_voice_registration,
     analyze_voice_transcript,
+    clean_spoken_address,
     normalize_spoken_phone,
 )
 
@@ -103,7 +104,7 @@ def parse_voice_contact():
         return jsonify({"field": "phone", "value": normalized}), 200
 
     if field == "address":
-        cleaned = transcript.strip(" ,.")
+        cleaned = clean_spoken_address(transcript)
         return jsonify({"field": "address", "value": cleaned}), 200
 
     return jsonify({"error": "Geçersiz alan adı."}), 400

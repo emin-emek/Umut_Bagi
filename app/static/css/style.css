@@ -148,6 +148,13 @@ strong { font-weight: 700; }
 .tag--bad { background: var(--danger-pale); color: var(--danger); }
 
 .note { padding: 0.8rem 1rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--paper); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.next-steps { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.next-steps li { display: grid; grid-template-columns: 1.6rem 1fr; gap: 0.6rem; align-items: start; color: var(--muted); counter-increment: step; }
+.next-steps li::before { content: counter(step); display: grid; place-items: center; height: 1.6rem; border: 2px solid currentColor; border-radius: 50%; font-size: 0.85rem; font-weight: 700; }
+.next-steps .is-done::before { content: "✓"; border-color: var(--petrol); background: var(--petrol); color: #fff; }
+.next-steps .is-current { color: var(--ink); font-weight: 700; }
+.next-steps .is-current::before { border-color: var(--yellow-dark); background: var(--yellow); color: var(--ink); }
 .note--ok { border-color: var(--petrol); background: var(--petrol-pale); }
 .note--warn { border-color: var(--yellow-dark); background: var(--yellow-pale); }
 .note--danger { border-color: var(--danger); background: var(--danger-pale); color: #7d1a12; }

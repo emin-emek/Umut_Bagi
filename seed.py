@@ -17,24 +17,24 @@ with app.app_context():
     # Bağışçılar
     u_donor1 = User.query.filter_by(email='ahmet@test.com').first()
     if not u_donor1:
-        u_donor1 = User(name='Ahmet Yılmaz', email='ahmet@test.com', role='donor', is_verified=False)
+        u_donor1 = User(name='Ahmet Yılmaz', email='ahmet@test.com', phone='0555 000 00 01', login_phone='0555 000 00 01', role='donor', is_verified=False)
         db.session.add(u_donor1)
-        
+
     u_donor2 = User.query.filter_by(email='zeynep@test.com').first()
     if not u_donor2:
-        u_donor2 = User(name='Zeynep Çelik', email='zeynep@test.com', role='donor', is_verified=False)
+        u_donor2 = User(name='Zeynep Çelik', email='zeynep@test.com', phone='0555 000 00 02', login_phone='0555 000 00 02', role='donor', is_verified=False)
         db.session.add(u_donor2)
 
     # İhtiyaç Sahipleri
     u_disabled1 = User.query.filter_by(email='ayse@test.com').first()
     if not u_disabled1:
-        u_disabled1 = User(name='Ayşe Demir', email='ayse@test.com', role='disabled', is_verified=True, 
+        u_disabled1 = User(name='Ayşe Demir', email='ayse@test.com', phone='0555 000 00 03', login_phone='0555 000 00 03', address='Örnek Mah. Umut Sok. No: 1, Çankaya/Ankara', role='disabled', is_verified=True,
                          disability_summary='Görme engelli raporu', disability_percentage=80, disability_group='Görme')
         db.session.add(u_disabled1)
 
     u_disabled2 = User.query.filter_by(email='mehmet@test.com').first()
     if not u_disabled2:
-        u_disabled2 = User(name='Mehmet Kaya', email='mehmet@test.com', role='disabled', is_verified=False, 
+        u_disabled2 = User(name='Mehmet Kaya', email='mehmet@test.com', phone='0555 000 00 04', login_phone='0555 000 00 04', address='Örnek Mah. Umut Sok. No: 1, Çankaya/Ankara', role='disabled', is_verified=False,
                          disability_summary='Ortopedik engelli raporu (Onay Bekliyor)', disability_percentage=60, disability_group='Ortopedik')
         db.session.add(u_disabled2)
 

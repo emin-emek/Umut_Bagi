@@ -16,7 +16,7 @@
     <div class="choices">
         <label class="choice">
             <input type="radio" name="{{ name }}" value="cargo" checked>
-            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır.</small></span>
+            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır. Kargo ücretini bağışçı öder.</small></span>
         </label>
         <label class="choice">
             <input type="radio" name="{{ name }}" value="hand">
@@ -204,6 +204,7 @@
                     <input type="text" id="listing-district">
                 </div>
             </div>
+            <p class="hint">Bağışınız kargoyla giderse kargo ücretini siz ödersiniz.</p>
             <div class="modal-actions">
                 <button type="button" id="btn-cancel-modal" class="btn">Vazgeç</button>
                 <button type="submit" class="btn btn--donate">İlanı yayınla</button>
@@ -285,6 +286,31 @@
             <div class="modal-actions">
                 <button type="button" id="btn-cancel-claim-modal" class="btn">Vazgeç</button>
                 <button type="submit" class="btn btn--donate">Talep et</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Bağışçı bir ihtiyacı üstlenmeden önce ne olacağını görür -->
+<div class="modal" id="offer-modal" role="dialog" aria-modal="true" aria-labelledby="offer-modal-title" style="display: none;">
+    <div class="modal-panel">
+        <div class="modal-head">
+            <h2 id="offer-modal-title">Bu ihtiyacı karşılamak istiyor musunuz?</h2>
+            <button type="button" data-modal-close onclick="closeOfferModal()" class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <form id="form-offer" class="modal-body form">
+            <p><strong id="offer-title"></strong> <span id="offer-place" class="muted"></span></p>
+            <input type="hidden" id="offer-listing-id">
+            <h3>Bundan sonra ne olacak?</h3>
+            <ol class="numbered">
+                <li>Teklifiniz ihtiyaç sahibine iletilir. {{ offer_expire_hours }} saat içinde kabul etmezse teklifiniz düşer.</li>
+                <li>Kabul ederse nasıl teslim almak istediğini seçer: kargoyla veya elden.</li>
+                <li>Kargoda size bir gönderi kodu veririz, paketi bu kodla şubeye bırakırsınız. <strong>Kargo ücretini siz ödersiniz.</strong> Elden teslimde alıcının telefonunu ve adresini görürsünüz.</li>
+            </ol>
+            <p class="hint">Elinizdeki eşyayı verebilir veya yenisini alabilirsiniz. Kabul edilmeden eşya almayın veya göndermeyin.</p>
+            <div class="modal-actions">
+                <button type="button" onclick="closeOfferModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Teklifi gönder</button>
             </div>
         </form>
     </div>
@@ -384,7 +410,7 @@
                             <div class="field">
                                 <label for="voice-need-address">Teslimat adresi</label>
                                 <div class="with-mic">
-                                    <input type="text" id="voice-need-address" placeholder="Mahalle, sokak, numara">
+                                    <input type="text" id="voice-need-address" placeholder="Mahalle, sokak, numara, daire, ilçe, il">
                                     <button type="button" id="btn-voice-address-mic" aria-label="Teslimat adresini sesle söyle" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
                                 </div>
                             </div>

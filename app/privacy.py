@@ -13,7 +13,7 @@ from app import db
 from app.models.report import ConsentRecord
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v5"
+NOTICE_VERSION = "aydinlatma-v6"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -65,9 +65,9 @@ def notice_sections():
             f"Veri sorumlusu: {config['DATA_CONTROLLER_NAME']}. Başvuru adresi: {config['DATA_CONTROLLER_CONTACT']}.",
         ]),
         ("Hangi verileri, neden işliyoruz?", [
-            "Ad, e-posta ve parola: hesabınızı açmak ve korumak için. Hukuki sebep: üyelik ilişkisinin kurulması "
+            "Ad, telefon ve parola: hesabınızı açmak ve korumak için. E-posta vermek isteğe bağlıdır. Hukuki sebep: üyelik ilişkisinin kurulması "
             "ve yürütülmesi (Kanun m. 5/2-c). Parolanız okunamayacak biçimde özetlenerek saklanır.",
-            "Telefon ve adres: eşyanın size ulaştırılabilmesi için. Hukuki sebep: m. 5/2-c.",
+            "İhtiyaç sahibinin telefonu ve adresi: eşyanın size ulaştırılabilmesi için. Bağışçıdan adres istemiyoruz. Hukuki sebep: m. 5/2-c.",
             "Engelli birey olduğunuz bilgisi ve sağlık kurulu raporunuz: ihtiyaç ilanı açma ve bağış talep etme "
             "hakkınızı doğrulamak için. Hukuki sebep: açık rızanız (m. 6/3-a).",
             "İlan metinleriniz: ihtiyacınıza uyan bağışları size önermek için otomatik karşılaştırılır; sırayı bekleme süreniz belirler. Sağlık "

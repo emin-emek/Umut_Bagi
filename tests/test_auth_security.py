@@ -162,6 +162,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
         json={
             "name": "Ali Veli",
             "email": "ali@example.com",
+            "phone": "0532 111 22 33",
             "role": "donor",
             "notice_read": True,
             "password": "1234567",
@@ -176,6 +177,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
         json={
             "name": "Ali Veli",
             "email": "gecersiz-eposta",
+            "phone": "0532 111 22 33",
             "role": "donor",
             "notice_read": True,
             "password": "GucluParola123!",
@@ -189,6 +191,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
         json={
             "name": "Ali Veli",
             "email": "ali@invalid",
+            "phone": "0532 111 22 33",
             "role": "donor",
             "notice_read": True,
             "password": "GucluParola123!",
@@ -203,6 +206,7 @@ def test_register_requires_valid_email_and_strong_password(auth_app_ctx, auth_cl
         json={
             "name": "Ali Veli",
             "email": "ali.veli@example.com",
+            "phone": "0532 111 22 33",
             "role": "donor",
             "notice_read": True,
             "password": "GucluParola123!",
@@ -235,17 +239,17 @@ def test_login_requires_password_and_hides_user_existence(auth_client):
     # Yanlış parola -> 401 genel mesaj
     wrong_pw = _login(auth_client, "ayse.sec@example.com", "YanlisParola123!")
     assert wrong_pw.status_code == 401
-    assert wrong_pw.get_json()["error"] == "E-posta veya parola hatalı."
+    assert wrong_pw.get_json()["error"] == "Telefon, e-posta veya parola hatalı."
 
     # Var olmayan e-posta -> 401 aynı genel mesaj (kullanıcı varlığını sızdırmaz)
     missing_user = _login(auth_client, "olmayan@example.com", "HerhangiParola123!")
     assert missing_user.status_code == 401
-    assert missing_user.get_json()["error"] == "E-posta veya parola hatalı."
+    assert missing_user.get_json()["error"] == "Telefon, e-posta veya parola hatalı."
 
     # password_hash olmayan eski kullanıcı -> 401 aynı genel mesaj
     legacy_resp = _login(auth_client, "legacy.sec@example.com", "HerhangiParola123!")
     assert legacy_resp.status_code == 401
-    assert legacy_resp.get_json()["error"] == "E-posta veya parola hatalı."
+    assert legacy_resp.get_json()["error"] == "Telefon, e-posta veya parola hatalı."
 
     # Doğru parola -> 200
     ok = _login(auth_client, "ayse.sec@example.com", "GucluParola123!")

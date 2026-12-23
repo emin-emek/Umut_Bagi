@@ -17,6 +17,7 @@ def listings_view():
     return render_template(
         'listings.html',
         report_consent_text=REPORT_CONSENT_TEXT,
+        offer_expire_hours=current_app.config['MATCH_OFFER_EXPIRE_HOURS'],
         photo_draft_enabled=bool(current_app.config.get('EVREN_API_KEY')),
     )
 

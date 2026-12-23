@@ -5,6 +5,7 @@ import secrets
 from flask import Blueprint, current_app, g, jsonify, request
 from app import db
 from app.models.user import User
+from app.services.phone import normalize_mobile
 from app import two_factor
 from app.privacy import (
     ACCOUNT_CONSENT_TEXT,
@@ -32,6 +33,16 @@ from app.security import (
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 
 _EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+
+
+PHONE_ERROR = "Cep telefonunuzu 05 ile başlayarak 11 hane yazın."
+MIN_ADDRESS_LENGTH = 15
+
+
+def _login_identifier(value):
+    """Giriş kutusuna yazılanı e-posta veya standart biçimli telefona çevirir."""
+    value = clean_text(value)
+    return value.lower() if '@' in value else (normalize_mobile(value) or value.lower())
 
 
 def _is_valid_email(email: str) -> bool:
@@ -66,6 +77,14 @@ def update_profile():
     if 'phone' in data:
         raw_phone = data.get('phone')
         cleaned_phone = raw_phone.strip() if isinstance(raw_phone, str) else ''
+        if user.login_phone:
+            # Bu numara aynı zamanda giriş bilgisidir; boş, hatalı veya başkasının numarası olamaz
+            cleaned_phone = normalize_mobile(cleaned_phone)
+            if not cleaned_phone:
+                return jsonify({"error": PHONE_ERROR}), 400
+            if User.query.filter(User.login_phone == cleaned_phone, User.id != user.id).first():
+                return jsonify({"error": "Bu telefon numarası zaten kullanımda."}), 400
+            user.login_phone = cleaned_phone
         user.phone = cleaned_phone[:20] if cleaned_phone else None
 
     if 'address' in data:
@@ -93,17 +112,21 @@ def register():
     email = clean_text(data.get('email')).lower()
     role = clean_text(data.get('role'))
     password = data.get('password')
-    phone = clean_text(data.get('phone'))[:20] or None
-    address = clean_text(data.get('address')) or None
+    phone = normalize_mobile(clean_text(data.get('phone')))
+    # Bağışçı eşya almaz; adresi sorulmaz ve gönderilse de saklanmaz
+    address = (clean_text(data.get('address')) or None) if role == 'disabled' else None
     auto_login = bool(data.get('auto_login', False))
 
     if role == 'admin':
         return jsonify({"error": "Yönetici hesabı herkese açık kayıt üzerinden oluşturulamaz."}), 403
 
-    if not name or not email or not role or not isinstance(password, str) or not password:
-        return jsonify({"error": "Eksik parametre. 'name', 'email', 'role' ve 'password' zorunludur."}), 400
+    if not name or not role or not isinstance(password, str) or not password:
+        return jsonify({"error": "Ad soyad, telefon, üyelik türü ve parola zorunludur."}), 400
 
-    if not _is_valid_email(email):
+    if not phone:
+        return jsonify({"error": PHONE_ERROR}), 400
+
+    if email and not _is_valid_email(email):
         return jsonify({"error": "Geçerli bir e-posta adresi giriniz."}), 400
 
     if len(password) < 8 or not password.strip():
@@ -111,6 +134,9 @@ def register():
 
     if role not in ['disabled', 'donor']:
         return jsonify({"error": "Geçersiz rol. Rol 'disabled' veya 'donor' olmalıdır."}), 400
+
+    if role == 'disabled' and len(address or '') < MIN_ADDRESS_LENGTH:
+        return jsonify({"error": "Eşyanın size ulaşabilmesi için açık adresinizi il ve ilçesiyle yazın."}), 400
 
     if not is_accepted(data.get('notice_read')):
         return jsonify({"error": "Devam etmek için aydınlatma metnini okuduğunuzu belirtin."}), 400
@@ -123,7 +149,9 @@ def register():
     if limited_response is not None:
         return limited_response
 
-    if User.query.filter_by(email=email).first():
+    if User.query.filter_by(login_phone=phone).first():
+        return jsonify({"error": "Bu telefon numarası zaten kullanımda. Giriş yapmayı deneyin."}), 400
+    if email and User.query.filter_by(email=email).first():
         return jsonify({"error": "Bu e-posta adresi zaten kullanımda."}), 400
 
     limited_response = reserve_registration(new_account=True)
@@ -133,9 +161,10 @@ def register():
     try:
         new_user = User(
             name=name,
-            email=email,
+            email=email or None,
             role=role,
             phone=phone,
+            login_phone=phone,
             address=address,
             is_verified=False,
         )
@@ -165,21 +194,22 @@ def register():
 def login():
     """Kullanıcı giriş API uç noktası (parola doğrulamalı sunucu taraflı oturum başlatır)."""
     data = get_json_dict()
-    email = clean_text(data.get('email')).lower()
+    identifier = _login_identifier(data.get('identifier') or data.get('email'))
     password = data.get('password')
 
-    if not email or not isinstance(password, str) or not password:
-        return jsonify({"error": "E-posta ve parola zorunludur."}), 400
+    if not identifier or not isinstance(password, str) or not password:
+        return jsonify({"error": "Telefon (veya e-posta) ve parola zorunludur."}), 400
 
-    limited_response = reserve_login_attempt(email)
+    limited_response = reserve_login_attempt(identifier)
     if limited_response is not None:
         return limited_response
 
-    user = User.query.filter_by(email=email).first()
+    column = User.email if '@' in identifier else User.login_phone
+    user = User.query.filter(column == identifier).first()
     if not user or not user.check_password(password):
-        return jsonify({"error": "E-posta veya parola hatalı."}), 401
+        return jsonify({"error": "Telefon, e-posta veya parola hatalı."}), 401
 
-    release_login_attempt(email)
+    release_login_attempt(identifier)
 
     if user.role == 'admin' and current_app.config.get("ADMIN_2FA_REQUIRED", True):
         begin_two_factor(user)

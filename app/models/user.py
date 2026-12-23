@@ -12,7 +12,9 @@ class User(db.Model):
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     name = db.Column(db.String(255), nullable=False)
-    email = db.Column(db.String(255), unique=True, nullable=False)
+    # Kişi hesabına telefonuyla girer; e-posta isteğe bağlıdır (yönetici hesapları e-postayla açılır)
+    login_phone = db.Column(db.String(20), unique=True, nullable=True)
+    email = db.Column(db.String(255), unique=True, nullable=True)
     password_hash = db.Column(db.String(255), nullable=True)
     role = db.Column(db.String(50), nullable=False)
     is_verified = db.Column(db.Boolean, default=False, nullable=False)
@@ -133,4 +135,4 @@ class User(db.Model):
         return data
 
     def __repr__(self):
-        return f"<User {self.email} ({self.role})>"
+        return f"<User {self.id} ({self.role})>"

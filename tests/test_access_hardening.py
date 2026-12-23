@@ -1,4 +1,5 @@
 """Giriş ve kayıt sınırı, vekil arkasında istemci IP'si ve CORS testleri."""
+import hashlib
 import pytest
 
 from app import create_app, db, security
@@ -122,7 +123,10 @@ def test_expired_keys_are_pruned(make_app, monkeypatch):
 
 
 def _register(app, email, xff="203.0.113.1", **overrides):
-    payload = {"name": "Yeni Kisi", "email": email, "role": "donor", "notice_read": True, "password": PASSWORD, "notice_read": True, **overrides}
+    # Her e-posta için ayrı ama değişmeyen bir telefon
+    phone = f"05{int(hashlib.sha256(email.encode()).hexdigest(), 16) % 10**9:09d}"
+    payload = {"name": "Yeni Kisi", "email": email, "phone": phone, "role": "donor", "password": PASSWORD,
+               "notice_read": True, **overrides}
     return app.test_client().post(
         "/api/auth/register",
         json=payload,

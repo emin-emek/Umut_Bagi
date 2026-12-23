@@ -5,6 +5,7 @@ from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect, text
+from sqlalchemy.schema import CreateTable
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.proxy import TrustedProxyMiddleware, parse_trusted_proxies
@@ -23,6 +24,49 @@ _WEAK_SECRET_KEYS = {
     "dev",
     "changeme",
 }
+
+
+def _rebuild_sqlite_users():
+    """SQLite sütun kuralını değiştiremez; users tablosu güncel tanımla yeniden kurulup kayıtlar aktarılır."""
+    table = db.metadata.tables["users"]
+    create_sql = str(CreateTable(table).compile(dialect=db.engine.dialect))
+    old_columns = {col["name"] for col in inspect(db.engine).get_columns("users")}
+    columns = ", ".join(col.name for col in table.columns if col.name in old_columns)
+    with db.engine.connect() as connection:
+        raw = connection.connection.driver_connection
+        previous_level, raw.isolation_level = raw.isolation_level, None
+        foreign_keys = raw.execute("PRAGMA foreign_keys").fetchone()[0]
+        try:
+            # Tablo silinirken bağlı ilanlar silinmesin diye yabancı anahtar denetimi geçici olarak kapanır
+            raw.execute("PRAGMA foreign_keys=OFF")
+            raw.execute("BEGIN IMMEDIATE")
+            raw.execute(create_sql.replace("CREATE TABLE users", "CREATE TABLE users_new", 1))
+            raw.execute(f"INSERT INTO users_new ({columns}) SELECT {columns} FROM users")
+            raw.execute("DROP TABLE users")
+            raw.execute("ALTER TABLE users_new RENAME TO users")
+            raw.execute("COMMIT")
+        except Exception:
+            if raw.in_transaction:
+                raw.execute("ROLLBACK")
+            raise
+        finally:
+            raw.execute(f"PRAGMA foreign_keys={int(foreign_keys)}")
+            raw.isolation_level = previous_level
+
+
+def _update_user_rules(inspector):
+    """E-postayı isteğe bağlı yapar; ilk sürümden kalan tabloda yönetici rolüne de izin verir."""
+    email_required = next(col for col in inspector.get_columns("users") if col["name"] == "email")["nullable"] is False
+    if db.engine.dialect.name == "sqlite":
+        table_sql = db.session.execute(
+            text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+        ).scalar() or ""
+        db.session.commit()
+        if email_required or ("check_user_role" in table_sql and "'admin'" not in table_sql):
+            _rebuild_sqlite_users()
+    elif email_required:
+        db.session.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
+        db.session.commit()
 
 
 def ensure_schema_columns(app):
@@ -44,6 +88,10 @@ def ensure_schema_columns(app):
                 db.session.execute(text("ALTER TABLE users ADD COLUMN totp_last_step INTEGER"))
             if "phone" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(20)"))
+            if "login_phone" not in existing_user_cols:
+                # SQLite tekil sütun ekleyemez; orada kural aşağıdaki yeniden kurmayla gelir
+                unique = "" if db.engine.dialect.name == "sqlite" else " UNIQUE"
+                db.session.execute(text(f"ALTER TABLE users ADD COLUMN login_phone VARCHAR(20){unique}"))
             if "address" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN address TEXT"))
             if "identity_document_status" not in existing_user_cols:
@@ -152,6 +200,8 @@ def ensure_schema_columns(app):
                     text("ALTER TABLE verification_applications ADD COLUMN report_reference_encrypted TEXT")
                 )
         db.session.commit()
+        if "users" in inspector.get_table_names():
+            _update_user_rules(inspect(db.engine))
         # create_all var olan tablolara sonradan eklenen dizinleri oluşturmaz
         for table in db.metadata.sorted_tables:
             for index in table.indexes:
