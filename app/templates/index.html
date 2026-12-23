@@ -3,25 +3,40 @@
 {% block title %}Umut Bağı: engelli bireyler için ihtiyaç ve bağış ilanları{% endblock %}
 
 {% block content %}
-<div class="wrap page home">
-    <section class="intro">
-        <h1>İhtiyacı olanla, elinde olanı buluşturuyoruz</h1>
-        <p>Engelli bireyler neye ihtiyacı olduğunu yazar. Bağışçılar tekerlekli sandalye, işitme cihazı pili, Braille kitap gibi ellerindeki ürünleri ücretsiz verir.</p>
-        <div class="intro-actions" id="home-actions">
-            <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg">Bir ihtiyacım var</a>
-            <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--lg">Bağış yapmak istiyorum</a>
+<section class="band band--main">
+    <div class="wrap">
+        <div>
+            <h1>İhtiyacı olanla, elinde olanı buluşturuyoruz</h1>
+            <p>Engelli bireyler neye ihtiyacı olduğunu yazar. Bağışçılar tekerlekli sandalye, işitme cihazı pili, Braille kitap gibi ellerindeki ürünleri ücretsiz verir.</p>
+            <div class="intro-actions" id="home-actions">
+                <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg">Bir ihtiyacım var</a>
+                <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--lg">Bağış yapmak istiyorum</a>
+            </div>
         </div>
-    </section>
+        <!-- Fotoğraflı en yeni bağış; yoksa gizli kalır (main.js) -->
+        <figure class="feature" id="home-feature" hidden></figure>
+    </div>
+</section>
 
-    <section aria-labelledby="home-listings-title">
-        <div class="section-line">
-            <h2 id="home-listings-title">Şu an açık ilanlar</h2>
-            <a href="{{ url_for('pages.listings_view') }}">Tümünü gör</a>
+<section class="band" aria-labelledby="home-listings-title">
+    <div class="wrap">
+        <h2 id="home-listings-title">Şu an açık ilanlar</h2>
+        <div class="home-columns">
+            <div class="home-group home-group--need">
+                <h3>İhtiyaçlar</h3>
+                <ul id="home-needs"><li class="home-empty">İlanlar yükleniyor.</li></ul>
+            </div>
+            <div class="home-group home-group--donation">
+                <h3>Bağışlar</h3>
+                <ul id="home-donations"><li class="home-empty">İlanlar yükleniyor.</li></ul>
+            </div>
         </div>
-        <ul class="home-list" id="home-listings"><li class="home-empty">İlanlar yükleniyor.</li></ul>
-    </section>
+        <p class="home-all"><a href="{{ url_for('pages.listings_view') }}">Bütün ilanları gör</a></p>
+    </div>
+</section>
 
-    <section aria-labelledby="how-title">
+<section class="band band--pale" aria-labelledby="how-title">
+    <div class="wrap">
         <h2 id="how-title">Nasıl işliyor?</h2>
         <ol class="how">
             <li>
@@ -41,9 +56,11 @@
                 <p>Bağışçı paketi kargo koduyla gönderir. Eşya gelince alıcı onaylar ve ilan kapanır.</p>
             </li>
         </ol>
-    </section>
+    </div>
+</section>
 
-    <section aria-labelledby="privacy-title">
+<section class="band" aria-labelledby="privacy-title">
+    <div class="wrap">
         <h2 id="privacy-title">Bilgileriniz nasıl korunuyor?</h2>
         <dl class="facts-list">
             <div>
@@ -64,6 +81,6 @@
             </div>
         </dl>
         <p class="home-note"><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metninin tamamını okuyun</a></p>
-    </section>
-</div>
+    </div>
+</section>
 {% endblock %}
