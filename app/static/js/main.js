@@ -353,6 +353,9 @@ function setupAuthForms() {
             consentBox.style.display = needsConsent ? "block" : "none";
             consentInput.required = needsConsent;
             if (!needsConsent) consentInput.checked = false;
+            // Eşya yalnızca ihtiyaç sahibine gider; bağışçıdan adres istenmez
+            document.getElementById("register-address-field").style.display = needsConsent ? "" : "none";
+            document.getElementById("register-address").required = needsConsent;
         };
         registerRoles.forEach(input => input.addEventListener("change", onRoleChange));
 
@@ -369,7 +372,7 @@ function setupAuthForms() {
     if (loginForm) {
         loginForm.addEventListener("submit", async (e) => {
             e.preventDefault();
-            const email = document.getElementById("login-email").value;
+            const identifier = document.getElementById("login-identifier").value;
             const password = document.getElementById("login-password").value;
 
             try {
@@ -379,7 +382,7 @@ function setupAuthForms() {
                         "Content-Type": "application/json",
                         "X-CSRF-Token": getCsrfToken()
                     },
-                    body: JSON.stringify({ email, password })
+                    body: JSON.stringify({ identifier, password })
                 });
 
                 const data = await response.json();
@@ -405,19 +408,18 @@ function setupAuthForms() {
         registerForm.addEventListener("submit", async (e) => {
             e.preventDefault();
             const name = document.getElementById("register-name").value;
-            const email = document.getElementById("register-email").value;
+            const email = document.getElementById("register-email").value.trim();
+            const phone = document.getElementById("register-phone").value.trim();
+            const address = document.getElementById("register-address").value.trim();
             const password = document.getElementById("register-password").value;
             const role = document.querySelector('input[name="register-role"]:checked')?.value || "";
-            const phoneEl = document.getElementById("register-phone");
-            const addressEl = document.getElementById("register-address");
 
             const payload = {
-                name, email, role, password, auto_login: true,
+                name, email, phone, role, password, auto_login: true,
                 notice_read: document.getElementById("register-notice").checked,
                 health_consent: consentInput.checked
             };
-            if (phoneEl && phoneEl.value.trim()) payload.phone = phoneEl.value.trim();
-            if (addressEl && addressEl.value.trim()) payload.address = addressEl.value.trim();
+            if (role === "disabled") payload.address = address;
 
             try {
                 const response = await fetch("/api/auth/register", {
@@ -614,29 +616,46 @@ function recipientDeliveryMarkup(l, button) {
         : (l.cargo_code
             ? cargoCodeMarkup(l, "Bağışçı paketi bu kodla gönderecek.")
             : "<p>Kargo kodunuz hazırlanıyor. Bağışçı adresinizi görmüyor.</p>");
+    // Kargo kodu çıkmadan "Teslim aldım" denirse adres silinir ve paket gönderilemez
+    const canConfirm = l.delivery_method === "hand" || l.cargo_code;
     return `${status}
-        ${button(`closeListing(${id})`, "Teslim aldım", "btn--donate")}
+        ${canConfirm ? button(`closeListing(${id})`, "Teslim aldım", "btn--donate") : ""}
         ${l.listing_type === "donation" ? button(`cancelMatch(${id})`, "Talebimi geri çek", "btn--danger btn--sm") : ""}`;
+}
+
+// Bağışçının nerede olduğunu ve sırada ne yapacağını gösteren kısa liste
+function donorStepsMarkup(steps, current) {
+    return `<ol class="next-steps">${steps.map((step, index) => {
+        const done = index < current;
+        const state = done ? "is-done" : (index === current ? "is-current" : "");
+        return `<li class="${state}"${index === current ? ' aria-current="step"' : ""}>${escapeHtml(step)}${done ? '<span class="sr-only"> (tamam)</span>' : ""}</li>`;
+    }).join("")}</ol>`;
 }
 
 // Eşyayı gönderecek bağışçının gördüğü teslimat bilgisi; kargoda alıcının bilgileri hiç gelmez
 function senderDeliveryMarkup(l, button) {
     const id = Number(l.id);
     const isNeed = l.listing_type === "need";
+    const first = isNeed ? "Teklifiniz kabul edildi" : "Bağışınız talep edildi";
     const parts = [];
     if (l.delivery_method === "hand") {
+        parts.push(donorStepsMarkup([first, "Alıcıyı arayıp gün kararlaştırın", "Eşyayı teslim edince \"Teslim ettim\"e basın"], 1));
         parts.push(isNeed
             ? contactMarkup("Alıcının bilgileri", l.creator_name, l.contact_phone, l.contact_address)
             : contactMarkup("Alıcının bilgileri", l.claimer_name, l.claimer_phone, l.claimer_address));
         parts.push(button(`closeListing(${id})`, "Teslim ettim", "btn--donate"));
     } else if (l.cargo_code) {
+        parts.push(donorStepsMarkup([first, "Kargo kodunuz hazır", "Eşyayı paketleyip bu kodla şubeye bırakın", "Alıcı teslim aldığını onaylar"], 2));
         parts.push(cargoCodeMarkup(l, "Paketi şubeye bırakırken bu kodu söyleyin. Alıcı adresi gerekmez."));
     } else {
-        parts.push("<p>Eşleştiniz. Kargo kodu hazırlanıyor, burada görünecek.</p>");
+        parts.push(donorStepsMarkup([first, "Kargo kodunuz hazırlanıyor, burada görünecek", "Eşyayı paketleyip bu kodla şubeye bırakın", "Alıcı teslim aldığını onaylar"], 1));
+        parts.push("<p>Şimdilik eşyayı paketleyip hazır tutabilirsiniz.</p>");
     }
     if (isNeed) {
-        const query = encodeURIComponent(l.title);
-        parts.push(`<a href="https://www.google.com/search?tbm=shop&q=${query}" target="_blank" rel="noopener noreferrer" class="btn btn--sm">Mağazalarda ara</a>`);
+        if (!l.cargo_code) {
+            const query = encodeURIComponent(l.title);
+            parts.push(`<a href="https://www.google.com/search?tbm=shop&q=${query}" target="_blank" rel="noopener noreferrer" class="btn btn--sm">Mağazalarda ara</a>`);
+        }
         parts.push(button(`cancelMatch(${id})`, "Vazgeç", "btn--danger btn--sm"));
     }
     return parts.join("");
@@ -666,7 +685,8 @@ function listingActionsMarkup(l, user) {
                 ${button(`declineMatch(${id}, ${Number(l.matched_donor_id)})`, "Reddet")}`;
         }
         if (isPartner) {
-            return `<p>Teklifiniz iletildi. İhtiyaç sahibi kabul edince teslimat bilgisi burada görünecek.</p>
+            return `${donorStepsMarkup(["Teklifiniz iletildi", "İhtiyaç sahibinin cevabı bekleniyor", "Kabul edince teslimat bilgisi burada görünecek"], 1)}
+                <p>Şu an yapmanız gereken bir şey yok. Cevap gelmeden eşya almayın veya göndermeyin.</p>
                 ${button(`cancelMatch(${id})`, "Teklifimi geri çek", "btn--danger btn--sm")}`;
         }
         return "<p>Bir bağışçının teklifi değerlendiriliyor.</p>";
@@ -722,7 +742,7 @@ function listingMarkup(l, user, index) {
         : "Raporu onaylı";
 
     return `
-        <article class="listing">
+        <article class="listing" id="listing-${Number(l.id)}" tabindex="-1">
             <div>
                 <div class="listing-tags">
                     ${listingTypeTag(l)}
@@ -913,8 +933,40 @@ async function matchListing(listingId) {
             return;
         }
 
-        submitMatchRequest(listingId, {});
+        document.getElementById("offer-listing-id").value = listing.id;
+        document.getElementById("offer-title").textContent = listing.title;
+        document.getElementById("offer-place").textContent = listingPlace(listing);
+        document.getElementById("offer-modal").style.display = "flex";
     }
+}
+
+function closeOfferModal() {
+    document.getElementById("offer-modal").style.display = "none";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("form-offer");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const listingId = Number(document.getElementById("offer-listing-id").value);
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        const sent = await submitMatchRequest(listingId, {});
+        button.disabled = false;
+        closeOfferModal();
+        if (sent) showOwnListing(listingId);
+    });
+});
+
+// İşlemden sonra kişi, sıradaki adımın yazdığı ilana götürülür
+function showOwnListing(listingId) {
+    clearFilters();
+    setMainFilter("my-listings");
+    const card = document.getElementById(`listing-${listingId}`);
+    if (!card) return;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "center" });
 }
 
 async function submitMatchRequest(listingId, payload) {
@@ -932,12 +984,14 @@ async function submitMatchRequest(listingId, payload) {
 
         if (response.ok) {
             showToast(data.message || "Eşleşme başarıyla tamamlandı.");
-            loadListings();
         } else {
             showToast(data.error || "Eşleşme başarısız oldu.", "danger");
         }
+        await loadListings();
+        return response.ok;
     } catch (err) {
         showToast("Sunucu ile bağlantı hatası.", "danger");
+        return false;
     }
 }
 
@@ -1921,12 +1975,16 @@ document.addEventListener("DOMContentLoaded", () => {
         const newNeedModal = document.getElementById("new-need-modal");
         const newDonationModal = document.getElementById("new-listing-modal");
         const voiceModal = document.getElementById("voice-assistant-modal");
+        const offerModal = document.getElementById("offer-modal");
+        const acceptModal = document.getElementById("accept-modal");
 
         const isAnyModalOpen =
             (claimModal && claimModal.style.display !== "none") ||
             (newNeedModal && newNeedModal.style.display !== "none") ||
             (newDonationModal && newDonationModal.style.display !== "none") ||
-            (voiceModal && voiceModal.style.display !== "none");
+            (voiceModal && voiceModal.style.display !== "none") ||
+            (offerModal && offerModal.style.display !== "none") ||
+            (acceptModal && acceptModal.style.display !== "none");
 
         if (!isAnyModalOpen) {
             loadListings(true);
@@ -1957,7 +2015,11 @@ function speakTurkish(text, onDone = null) {
     }
 }
 
-function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
+// Konuşan kişi düşünmek için durabilir; tarayıcı dinlemeyi erken keserse oturum kaldığı yerden sürdürülür
+const VOICE_START_WAIT_MS = 15000;
+const VOICE_SILENCE_MS = 5000;
+
+function createTurkishVoiceSession({ onInterim, onComplete, onError, silenceMs = VOICE_SILENCE_MS }) {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) return null;
 
@@ -1968,89 +2030,88 @@ function createTurkishVoiceSession({ onInterim, onComplete, onError }) {
 
     let committedFinal = "";
     let latestInterim = "";
-    let stoppedManually = false;
-    let cancelled = false;
-    let silenceTimer = null;
-    let initialTimer = null;
+    let running = false;   // Tarayıcı şu an dinliyor
+    let finishing = false; // Süre doldu veya kişi bitirdi
+    let closed = false;    // Sonuç verildi veya oturum iptal edildi
+    let timer = null;
 
-    const clearTimers = () => {
-        if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
-        if (initialTimer) { clearTimeout(initialTimer); initialTimer = null; }
+    const heard = () => `${committedFinal} ${latestInterim}`.trim();
+
+    const complete = () => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(timer);
+        if (onComplete) onComplete(heard());
     };
 
-    const scheduleSilenceStop = () => {
-        if (silenceTimer) clearTimeout(silenceTimer);
-        if (initialTimer) { clearTimeout(initialTimer); initialTimer = null; }
-        silenceTimer = setTimeout(() => {
-            try { recognition.stop(); } catch (_) {}
-        }, 2600);
+    const fail = (code) => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(timer);
+        if (onError) onError(code);
     };
 
-    // Konuşma başlamazsa 8 saniye sonra kapat
-    initialTimer = setTimeout(() => {
-        if (!committedFinal.trim() && !latestInterim.trim()) {
-            try { recognition.stop(); } catch (_) {}
+    const finish = () => {
+        finishing = true;
+        clearTimeout(timer);
+        if (!running) return complete();
+        try { recognition.stop(); } catch (_) { complete(); }
+    };
+
+    const listen = () => {
+        if (closed || finishing) return;
+        try {
+            recognition.start();
+            running = true;
+        } catch (err) {
+            fail("start_failed");
         }
-    }, 8000);
+    };
 
     recognition.onresult = (event) => {
-        if (cancelled) return;
-        let newFinal = "";
+        if (closed) return;
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
             const piece = event.results[i][0].transcript;
             if (event.results[i].isFinal) {
-                newFinal += piece + " ";
+                committedFinal = `${committedFinal} ${piece}`.trim();
             } else {
                 interim += piece;
             }
         }
-        if (newFinal) {
-            committedFinal = (committedFinal + " " + newFinal).trim();
-        }
         latestInterim = interim.trim();
-        const combined = (committedFinal + (latestInterim ? " " + latestInterim : "")).trim();
-        if (combined) {
-            scheduleSilenceStop();
+        if (heard() && !finishing) {
+            clearTimeout(timer);
+            timer = setTimeout(finish, silenceMs);
         }
-        if (onInterim) onInterim(combined);
+        if (onInterim) onInterim(heard());
     };
 
     recognition.onerror = (event) => {
-        clearTimers();
-        if (cancelled) return;
-        if (onError) onError(event.error);
+        // Sessizlik hata değildir; ardından gelen onend dinlemeyi sürdürür
+        if (event.error !== "no-speech") fail(event.error);
     };
 
     recognition.onend = () => {
-        clearTimers();
-        if (cancelled) return;
-        const combined = (committedFinal + (latestInterim ? " " + latestInterim : "")).trim();
-        if (onComplete) onComplete(combined, stoppedManually);
+        running = false;
+        if (closed) return;
+        if (finishing) return complete();
+        committedFinal = heard();
+        latestInterim = "";
+        setTimeout(listen, 250);
     };
 
     return {
         start: () => {
             if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-            setTimeout(() => {
-                if (cancelled) return;
-                try {
-                    recognition.start();
-                } catch (err) {
-                    clearTimers();
-                    if (onError) onError("start_failed");
-                }
-            }, 140);
+            timer = setTimeout(finish, VOICE_START_WAIT_MS);
+            setTimeout(listen, 140);
         },
-        stop: () => {
-            stoppedManually = true;
-            clearTimers();
-            try { recognition.stop(); } catch (_) {}
-        },
+        stop: finish,
         // Pencere kapatıldığında yarım kalan konuşma işlenmez veya onay sayılmaz
         cancel: () => {
-            cancelled = true;
-            clearTimers();
+            closed = true;
+            clearTimeout(timer);
             try { recognition.abort(); } catch (_) {}
         }
     };
@@ -2121,6 +2182,20 @@ function setupVoiceRegistration() {
         setTimeout(() => { modal.style.display = "none"; }, 300);
     }
 
+    const fields = Object.fromEntries(["name", "role", "phone", "address"].map(key => [key, document.getElementById(`vreg-${key}`)]));
+
+    // Ekrandaki kutular esas alınır; kişi yanlış anlaşılan bilgiyi elle düzeltmiş olabilir
+    function readFields() {
+        return Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value.trim()]));
+    }
+
+    function updateRoleFields() {
+        const isDisabled = fields.role.value === "disabled";
+        document.getElementById("vreg-address-field").style.display = isDisabled ? "" : "none";
+        document.getElementById("vreg-consent-box").style.display = isDisabled ? "block" : "none";
+    }
+    fields.role.addEventListener("change", updateRoleFields);
+
     async function analyzeReg(rawText) {
         const text = (rawText || "").trim();
         if (!text) {
@@ -2137,7 +2212,7 @@ function setupVoiceRegistration() {
                     "Content-Type": "application/json",
                     "X-CSRF-Token": getCsrfToken()
                 },
-                body: JSON.stringify({ transcript: text, current_draft: regDraft })
+                body: JSON.stringify({ transcript: text, current_draft: regDraft ? { ...regDraft, ...readFields() } : null })
             });
             const data = await resp.json();
             if (!resp.ok) {
@@ -2148,13 +2223,8 @@ function setupVoiceRegistration() {
             lastSpeech = data.confirmation_speech || "";
 
             if (draftBox) draftBox.style.display = "flex";
-            document.getElementById("vreg-preview-name").textContent = regDraft.name || "Eksik";
-            document.getElementById("vreg-preview-role").textContent =
-                regDraft.role === "disabled" ? "İhtiyaç Sahibi (Engelli Birey)" : (regDraft.role === "donor" ? "Bağışçı" : "Eksik");
-            document.getElementById("vreg-preview-email").textContent = regDraft.email || "Eksik";
-            document.getElementById("vreg-preview-phone").textContent = regDraft.phone || "Eksik";
-            document.getElementById("vreg-preview-address").textContent = regDraft.address || "Eksik";
-            document.getElementById("vreg-consent-box").style.display = regDraft.role === "disabled" ? "block" : "none";
+            Object.entries(fields).forEach(([key, field]) => { field.value = regDraft[key] || ""; });
+            updateRoleFields();
 
             if (data.needs_follow_up && data.follow_up_question) {
                 listeningMode = "command";
@@ -2166,7 +2236,7 @@ function setupVoiceRegistration() {
             } else {
                 listeningMode = "confirm";
                 if (followupBox) followupBox.style.display = "none";
-                if (statusText) statusText.textContent = "Kayıt hazır! Parolanızı girip Onayla düğmesine basın.";
+                if (statusText) statusText.textContent = "Bilgilerinizi kontrol edin, parolanızı yazıp Hesap aç düğmesine basın.";
                 speakTurkish(lastSpeech);
             }
         } catch (err) {
@@ -2177,14 +2247,21 @@ function setupVoiceRegistration() {
     }
 
     async function submitRegistration() {
-        if (!regDraft || !regDraft.name || !regDraft.email || !regDraft.role) {
-            showToast("Lütfen ad soyad, rol ve e-posta bilgilerini tamamlayın.", "warning");
+        if (!regDraft) return;
+        Object.assign(regDraft, readFields());
+        const needed = ["name", "role", "phone", ...(regDraft.role === "disabled" ? ["address"] : [])];
+        const empty = needed.find(key => !regDraft[key]);
+        if (empty) {
+            const emptyPrompt = `Eksik bilgi: ${fields[empty].labels[0].textContent}`;
+            showToast(emptyPrompt, "warning");
+            speakTurkish(emptyPrompt);
+            fields[empty].focus();
             return;
         }
         // Parola sesli söylenmez; klavyeyle girilir ve ses tanıma servisine gitmez
         const password = passwordInput ? passwordInput.value : "";
         if (password.length < 8) {
-            const passwordPrompt = "Kaydı tamamlamak için en az 8 karakterli parolanızı klavyeyle girin ve Onayla düğmesine basın.";
+            const passwordPrompt = "Kaydı tamamlamak için en az 8 karakterli parolanızı klavyeyle girin ve Hesap aç düğmesine basın.";
             if (statusText) statusText.textContent = passwordPrompt;
             showToast(passwordPrompt, "warning");
             speakTurkish(passwordPrompt);
@@ -2214,7 +2291,7 @@ function setupVoiceRegistration() {
                 },
                 body: JSON.stringify({
                     name: regDraft.name,
-                    email: regDraft.email,
+                    email: regDraft.email || "",
                     role: regDraft.role,
                     password,
                     phone: regDraft.phone || "",
@@ -2277,7 +2354,7 @@ function setupVoiceRegistration() {
         isListening = true;
         if (micBtn) micBtn.classList.add("listening");
         if (micIcon) micIcon.className = "fa-solid fa-stop";
-        if (statusText) statusText.textContent = "Dinleniyor... Rahatça konuşun (bitince 3 sn bekleyin veya durdurun)";
+        if (statusText) statusText.textContent = "Dinleniyor. Acele etmeyin, bitirince düğmeye basın.";
         session.start();
     }
 
@@ -2291,7 +2368,7 @@ function setupVoiceRegistration() {
     if (submitBtn) submitBtn.addEventListener("click", submitRegistration);
     if (sampleBtn) {
         sampleBtn.addEventListener("click", () => {
-            const sample = "Ben Ayşe Demir, görme engelli ihtiyaç sahibiyim, e-postam ayse.demir et gmail nokta com, telefonum 0532 123 45 67, adresim Osmaniye Kadirli Şehit Mustafa Yağız Mahallesi 10. Sokak No 5";
+            const sample = "Ben Ayşe Demir, ihtiyaç sahibiyim, telefonum 0532 123 45 67, adresim Osmaniye Kadirli Şehit Mustafa Yağız Mahallesi 10. Sokak No 5";
             transcriptInput.value = sample;
             analyzeReg(sample);
         });
@@ -2601,6 +2678,7 @@ function setupVoiceAssistant() {
         }
 
         const session = createTurkishVoiceSession({
+            silenceMs: listeningMode === "confirm" ? 2500 : VOICE_SILENCE_MS,
             onInterim: (combined) => {
                 if (transcriptInput && (listeningMode === "command" || listeningMode === "confirm")) {
                     transcriptInput.value = combined;
@@ -2678,13 +2756,13 @@ function setupVoiceAssistant() {
         if (micIcon) micIcon.className = "fa-solid fa-stop";
         if (statusText) {
             if (listeningMode === "need_phone") {
-                statusText.textContent = "Telefon numaranızı söyleyin (bitince 3 sn bekleyin)...";
+                statusText.textContent = "Telefon numaranızı söyleyin. Bitirince düğmeye basın.";
             } else if (listeningMode === "need_address") {
-                statusText.textContent = "Tam teslimat adresinizi söyleyin (bitince 3 sn bekleyin)...";
+                statusText.textContent = "Tam teslimat adresinizi söyleyin. Bitirince düğmeye basın.";
             } else if (listeningMode === "confirm") {
                 statusText.textContent = "Dinleniyor... 'Evet, onayla' veya ek bilginizi söyleyin";
             } else {
-                statusText.textContent = "Dinleniyor... Rahatça konuşun (bitince 3 sn bekleyin veya durdurun)";
+                statusText.textContent = "Dinleniyor. Acele etmeyin, bitirince düğmeye basın.";
             }
         }
         session.start();

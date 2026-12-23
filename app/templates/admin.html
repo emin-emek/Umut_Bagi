@@ -515,7 +515,7 @@ async function loadAdminData() {
                 <tr>
                     <td>${esc(u.id)}</td>
                     <td><strong>${esc(u.name)}</strong></td>
-                    <td>${esc(u.email)}</td>
+                    <td>${esc(u.email || "Belirtilmedi")}</td>
                     <td>${esc({ admin: 'Yönetici', donor: 'Bağışçı', disabled: 'İhtiyaç sahibi' }[u.role] || u.role)}</td>
                     <td>${u.role === 'disabled' ? (u.is_verified ? statusTag('verified', 'Raporu onaylı') : statusTag('', 'Rapor onayı yok')) : '-'}</td>
                     <td><div class="row-actions">
@@ -675,7 +675,7 @@ function exportDataToCSV() {
         lines.push([
             csvCell(u.id),
             csvCell(u.name),
-            csvCell(u.email),
+            csvCell(u.email || ""),
             csvCell(u.role),
             csvCell(u.is_verified ? 'Onaylı' : 'Pasif')
         ].join(','));

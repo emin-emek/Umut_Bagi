@@ -204,6 +204,7 @@ def test_purge_removes_undecided_references_and_legacy_identity_images(env):
 
 def _register(env, **overrides):
     payload = {"name": "Yeni Kisi", "email": "yeni@example.com", "password": PASSWORD, "role": "disabled",
+               "phone": "0532 111 22 33", "address": "Umut Mah. 5. Sok. No: 3, Konak/İzmir",
                "notice_read": True, "health_consent": True, **overrides}
     return env["client"]().post("/api/auth/register", json=payload)
 
@@ -221,7 +222,7 @@ def test_registration_records_notice_and_health_consent_separately(env):
         NOTICE_VERSION, ACCOUNT_CONSENT_VERSION,
     }
 
-    assert _register(env, email="b@example.com", role="donor", health_consent=False).status_code == 201
+    assert _register(env, email="b@example.com", phone="0532 111 22 34", role="donor", health_consent=False).status_code == 201
     donor = User.query.filter_by(email="b@example.com").one()
     assert [c.consent_version for c in ConsentRecord.query.filter_by(user_id=donor.id)] == [NOTICE_VERSION]
 

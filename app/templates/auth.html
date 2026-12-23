@@ -14,8 +14,8 @@
             <h1>Hesabınıza girin</h1>
             <div class="form">
                 <div class="field">
-                    <label for="login-email">E-posta adresi</label>
-                    <input type="email" id="login-email" required autocomplete="email">
+                    <label for="login-identifier">Cep telefonu veya e-posta</label>
+                    <input type="text" id="login-identifier" required autocomplete="username" autocapitalize="none" spellcheck="false">
                 </div>
                 <div class="field">
                     <label for="login-password">Parola</label>
@@ -46,21 +46,22 @@
                     <input type="text" id="register-name" required autocomplete="name">
                 </div>
                 <div class="field">
-                    <label for="register-email">E-posta adresi</label>
-                    <input type="email" id="register-email" required autocomplete="email">
+                    <label for="register-phone">Cep telefonu</label>
+                    <input type="tel" id="register-phone" placeholder="05xx xxx xx xx" autocomplete="tel" required aria-describedby="register-phone-hint">
+                    <span class="hint" id="register-phone-hint">Hesabınıza bu numarayla gireceksiniz. İlanlarda görünmez.</span>
+                </div>
+                <div class="field" id="register-address-field" style="display: none;">
+                    <label for="register-address">Teslimat adresi</label>
+                    <textarea id="register-address" rows="3" minlength="15" placeholder="Mahalle, sokak, numara, daire, ilçe, il" autocomplete="street-address" aria-describedby="register-address-hint"></textarea>
+                    <span class="hint" id="register-address-hint">Eşya bu adrese gelecek. Kargoyla teslimde bağışçı adresinizi görmez.</span>
                 </div>
                 <div class="field">
                     <label for="register-password">Parola <span class="optional">(en az 8 karakter)</span></label>
                     <input type="password" id="register-password" required minlength="8" autocomplete="new-password">
                 </div>
                 <div class="field">
-                    <label for="register-phone">Telefon <span class="optional">(isteğe bağlı)</span></label>
-                    <input type="tel" id="register-phone" placeholder="05xx xxx xx xx" autocomplete="tel">
-                </div>
-                <div class="field">
-                    <label for="register-address">Teslimat adresi <span class="optional">(isteğe bağlı)</span></label>
-                    <textarea id="register-address" rows="2" autocomplete="street-address"></textarea>
-                    <span class="hint">Kargoyla teslimde bağışçı bunları görmez.</span>
+                    <label for="register-email">E-posta <span class="optional">(isteğe bağlı)</span></label>
+                    <input type="email" id="register-email" autocomplete="email">
                 </div>
                 <label class="check">
                     <input type="checkbox" id="register-notice" required>
@@ -104,7 +105,7 @@
     <div class="auth-side">
         <section class="panel">
             <h2>Yazmak yerine konuşun</h2>
-            <p>Adınızı, rolünüzü ve iletişim bilgilerinizi söyleyin, kayıt formunu biz dolduralım.</p>
+            <p>Adınızı, telefonunuzu ve ihtiyacınız varsa adresinizi söyleyin, formu biz dolduralım.</p>
             <button type="button" id="btn-open-voice-register" class="btn btn--block"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle kaydol</button>
         </section>
 
@@ -135,7 +136,8 @@
                 <button type="button" id="btn-vreg-mic" data-modal-focus class="voice-mic-btn" aria-label="Sesli kayıt konuşmasını başlat veya durdur"><i id="vreg-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
                 <div aria-live="polite">
                     <strong id="vreg-status-text">Kayıt için mikrofona dokunun ve konuşun</strong>
-                    <p class="hint">Örn: "Ben Ayşe Demir, görme engelli ihtiyaç sahibiyim, e-postam ayse et gmail nokta com, telefonum 0532 123 45 67."</p>
+                    <p class="hint">Örn: "Ben Ayşe Demir, ihtiyaç sahibiyim, telefonum 0532 123 45 67, adresim İzmir Konak Umut Mahallesi 5. Sokak numara 3."</p>
+                    <p class="hint">Düşünmek için duraklayabilirsiniz. 5 saniye sessiz kalınca veya düğmeye yeniden basınca dinleme biter.</p>
                 </div>
             </div>
 
@@ -162,12 +164,26 @@
                         <h3>Kayıt bilgileriniz</h3>
                         <button type="button" id="btn-vreg-replay-tts" class="btn btn--sm"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Dinle</button>
                     </div>
-                    <div class="facts">
-                        <div><strong>Ad soyad:</strong> <span id="vreg-preview-name">-</span></div>
-                        <div><strong>Rol:</strong> <span id="vreg-preview-role">-</span></div>
-                        <div><strong>E-posta:</strong> <span id="vreg-preview-email">-</span></div>
-                        <div><strong>Telefon:</strong> <span id="vreg-preview-phone">-</span></div>
-                        <div><strong>Adres:</strong> <span id="vreg-preview-address">-</span></div>
+                    <p class="hint">Yanlış anlaşılan bir şey varsa kutunun içinde düzeltin.</p>
+                    <div class="field">
+                        <label for="vreg-name">Ad soyad</label>
+                        <input type="text" id="vreg-name" autocomplete="name">
+                    </div>
+                    <div class="field">
+                        <label for="vreg-role">Siteyi nasıl kullanacaksınız?</label>
+                        <select id="vreg-role">
+                            <option value="">Seçin</option>
+                            <option value="disabled">İhtiyacım var</option>
+                            <option value="donor">Destek olacağım</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="vreg-phone">Cep telefonu</label>
+                        <input type="tel" id="vreg-phone" placeholder="05xx xxx xx xx" autocomplete="tel">
+                    </div>
+                    <div class="field" id="vreg-address-field" style="display: none;">
+                        <label for="vreg-address">Teslimat adresi</label>
+                        <textarea id="vreg-address" rows="3" placeholder="Mahalle, sokak, numara, daire, ilçe, il" autocomplete="street-address"></textarea>
                     </div>
                     <div class="field">
                         <label for="vreg-password">Parola <span class="optional">(en az 8 karakter, güvenliğiniz için klavyeyle girin)</span></label>
