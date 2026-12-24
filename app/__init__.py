@@ -253,10 +253,11 @@ def create_app(test_config=None):
         DOC_CLASSIFIER_MEDIUM_THRESHOLD=float(os.environ.get("DOC_CLASSIFIER_MEDIUM_THRESHOLD", "0.70")),
         TESSERACT_CMD=os.environ.get("TESSERACT_CMD") or "",
         TESSDATA_DIR=os.environ.get("TESSDATA_DIR") or "",
-        # Deneme mağazası ve UB kargo kodları: gerçek ödeme almaz, gerçek ürün göndermez
-        DEMO_SHOP_ENABLED=os.environ.get("DEMO_SHOP_ENABLED", "false").strip().lower() == "true",
+        # Deneme mağazası ve UB kargo kodları: gerçek ödeme almaz, gerçek ürün göndermez.
+        # Gerçek kullanıcı alınmadan önce "false" yapılmalıdır.
+        DEMO_SHOP_ENABLED=os.environ.get("DEMO_SHOP_ENABLED", "true").strip().lower() == "true",
         # Deneme mağazasındaki ödemeyi Paycell'in test ortamından geçirir (gerçek para çekilmez)
-        PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "false").strip().lower() == "true",
+        PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "true").strip().lower() == "true",
         ENABLE_DEMO_LOGIN=os.environ.get("ENABLE_DEMO_LOGIN", "false").lower() == "true",
         REPORT_STORAGE_DIR=os.environ.get("REPORT_STORAGE_DIR")
         or os.path.join(app.instance_path, "encrypted_reports"),

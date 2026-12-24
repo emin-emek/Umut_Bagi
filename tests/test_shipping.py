@@ -468,6 +468,14 @@ def test_paycell_only_knows_test_servers():
 # --- Küçük kurallar ve şema ---
 
 
+def test_shop_and_paycell_test_are_on_unless_switched_off(monkeypatch):
+    for value, expected in ((None, True), ("false", False)):
+        for name in ("DEMO_SHOP_ENABLED", "PAYCELL_TEST_ENABLED"):
+            monkeypatch.delenv(name) if value is None else monkeypatch.setenv(name, value)
+        app = create_app({"TESTING": True, "SECRET_KEY": "x" * 32})
+        assert app.config["DEMO_SHOP_ENABLED"] is expected and app.config["PAYCELL_TEST_ENABLED"] is expected
+
+
 def test_codes_and_answers_are_normalized():
     assert normalize_code(" ub 7k4m9p2x ") == "UB-7K4M9P2X"
     assert normalize_code("UB-0000") is None and normalize_code(None) is None

@@ -42,6 +42,11 @@ services:
         value: "Veriler, sitenin barındırıldığı Render hizmetinin yurt dışındaki sunucularında saklanır."
       - key: ENABLE_DEMO_LOGIN
         value: "false"
+      # Deneme mağazası gerçek ürün göndermez; gerçek kullanıcı alınmadan önce ikisini de "false" yapın
+      - key: DEMO_SHOP_ENABLED
+        value: "true"
+      - key: PAYCELL_TEST_ENABLED
+        value: "true"
       - key: EVREN_API_KEY
         sync: false
       - key: EVREN_API_BASE_URL

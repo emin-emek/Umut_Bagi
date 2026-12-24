@@ -52,6 +52,9 @@ PRODUCTS = (
     Product("hasta-yatagi", "hospital_bed", "Akülü hasta yatağı", 3_200_000, {"power": "akulu", "capacity": 180}),
     Product("havali-yatak", "air_mattress", "Havalı yatak ve motoru", 320_000),
     Product("tansiyon", "blood_pressure", "Konuşan tansiyon aleti", 150_000),
+    Product("rampa", "ramp", "Taşınabilir katlanır rampa", 420_000, {"capacity": 300}),
+    Product("braille-seti", "braille", "Braille alfabesi kitap seti", 65_000),
+    Product("ses-kayit", "voice_recorder", "Tuşları kabartmalı ses kayıt cihazı", 210_000),
     Product("konusan-saat", "talking_watch", "Konuşan kol saati", 90_000),
     *(Product(f"isitme-pili-{n}", "hearing_battery", f"İşitme cihazı pili, {n} numara, 60 adet", 75_000, {"battery": n})
       for n in ("10", "13", "312", "675")),
