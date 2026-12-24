@@ -327,6 +327,24 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .cargo { padding: 0.8rem 0.9rem; border-radius: var(--radius); background: var(--petrol-pale); }
 .cargo code { display: block; margin-block: 0.15rem 0.35rem; font-size: 1.35rem; font-weight: 750; letter-spacing: 0.03em; overflow-wrap: anywhere; }
 
+/* Adresi gizli sipariş */
+.order-page { display: grid; gap: 1.35rem; max-width: 52rem; }
+.shop-header .wrap { justify-content: space-between; }
+.products { display: grid; gap: 0.65rem; margin-top: 0.5rem; }
+.summary { display: grid; margin: 0; border-top: 1px solid var(--line); }
+.summary > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.2rem 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; font-weight: 650; }
+.order { display: grid; gap: 1rem; padding: 1.25rem; border: 1.5px solid var(--line-strong); border-radius: 10px; }
+.label { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem; padding: 1.5rem; border: 2px solid var(--ink); }
+.label code { display: block; margin-block: 0.35rem; font-size: 1.9rem; font-weight: 700; letter-spacing: 0.04em; }
+.label p { max-width: 30ch; }
+#panel-cargo .field { max-width: 24rem; margin-bottom: 1rem; }
+.code-input { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.specs { display: grid; gap: 1.15rem; }
+.specs:empty { display: none; }
+@media print { .site-header, .site-footer, .settings, .a11y-widget, .no-print { display: none !important; } }
+
 /* Otomatik öneri */
 .suggestion { grid-template-columns: auto minmax(0, 1fr); gap: 1.35rem; margin-bottom: 1.75rem; padding: 1.25rem; border: 2px solid var(--petrol); border-radius: 6px; background: var(--petrol-pale); }
 .suggestion > div { display: grid; gap: 0.55rem; min-width: 0; }
@@ -430,6 +448,7 @@ fieldset { min-width: 0; padding: 0; border: 0; }
     .suggestion { grid-template-columns: minmax(0, 1fr); }
     .suggestion-actions .btn { width: 100%; }
     .segment { padding-inline: 0.8rem; }
+    .summary > div { grid-template-columns: minmax(0, 1fr); }
     .intro-actions .btn, .page-actions .btn, .modal-actions .btn { flex: 1 1 100%; }
     .listing { grid-template-columns: minmax(0, 1fr) 5.5rem; }
     .listing-photo { width: 5.5rem; height: 5.5rem; }

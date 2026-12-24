@@ -153,9 +153,11 @@ def detach_listing_references(listing_ids):
     """
     from app.models.document_verification import VerificationApplication
     from app.models.listing import Listing
+    from app.models.shipment import Shipment
 
     if not listing_ids:
         return
+    Shipment.query.filter(Shipment.listing_id.in_(listing_ids)).delete(synchronize_session='fetch')
     Listing.query.filter(Listing.fulfilled_by_id.in_(listing_ids)).update(
         {"fulfilled_by_id": None}, synchronize_session=False
     )
@@ -253,33 +255,49 @@ def _erase_finished_delivery_contacts(now):
     return len(listings)
 
 
-def _expire_unanswered_offers(now):
-    """İhtiyaç sahibinin süresi içinde cevaplamadığı teklifleri düşürüp ilanları yeniden açar."""
+def _expire_idle_claims(now):
+    """Üstlenip süresi içinde ödemeyen veya paketi kargoya vermeyen bağışçının ilanı kilitlemesini önler."""
     from app.models.listing import Listing
+    from app.models.shipment import Shipment
+    from app.services.shipping import lock_shipment
 
     limit = now - timedelta(hours=current_app.config["MATCH_OFFER_EXPIRE_HOURS"])
     expired = 0
-    stale = Listing.query.filter(
+    idle = Listing.query.join(Shipment).filter(
         Listing.listing_type == "need",
         Listing.status == "matched",
-        Listing.match_confirmed_at.is_(None),
         Listing.match_requested_at <= limit,
+        Shipment.status == "created",
     )
-    for listing_id, donor_id in stale.with_entities(Listing.id, Listing.matched_donor_id).all():
-        # Koşullar yeniden aranır: bu sırada kabul edilen teklif düşürülmez
-        updated = stale.filter(Listing.id == listing_id).update(
-            {"status": "open", "matched_donor_id": None, "match_requested_at": None}, synchronize_session=False
+    for listing in idle.all():
+        shipment = lock_shipment(listing)
+        if shipment is None or shipment.status != "created":
+            continue  # Bu sırada ödendi veya kargoya verildi
+        donor_id = listing.matched_donor_id
+        listing.clear_match()
+        record_audit_log(
+            actor_user_id=None,
+            actor_role="system",
+            action="match_offer_expired",
+            listing_id=listing.id,
+            details=f"Bağışçı #{donor_id} üstlendiği ihtiyacı süresinde göndermedi.",
         )
-        if updated:
-            expired += 1
-            record_audit_log(
-                actor_user_id=None,
-                actor_role="system",
-                action="match_offer_expired",
-                listing_id=listing_id,
-                details=f"Bağışçı #{donor_id} teklifi süresinde cevaplanmadı.",
-            )
+        expired += 1
     return expired
+
+
+def _close_arrived_shipments(now):
+    """Kargonun teslim ettiğini bildirdiği paketleri, alıcı itiraz etmediyse kapatır ve adresi siler."""
+    from app.models.listing import Listing
+    from app.models.shipment import Shipment
+
+    limit = now - timedelta(hours=current_app.config["DELIVERY_CONFIRM_HOURS"])
+    arrived = Listing.query.join(Shipment).filter(
+        Listing.status == "matched", Shipment.status == "arrived", Shipment.arrived_at <= limit
+    ).all()
+    for listing in arrived:
+        listing.close_delivery()
+    return len(arrived)
 
 
 def _expire_outdated_verifications(today):
@@ -308,7 +326,8 @@ def purge_expired_reports(now=None):
     current_time = now or utc_now()
     changes = _expire_outdated_verifications(current_time.date())
     changes += _erase_finished_delivery_contacts(current_time)
-    changes += _expire_unanswered_offers(current_time)
+    changes += _expire_idle_claims(current_time)
+    changes += _close_arrived_shipments(current_time)
     changes += purge_expired_sessions(current_time)
     db.session.flush()
     changes += refresh_offers(current_time)

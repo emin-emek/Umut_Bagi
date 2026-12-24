@@ -84,7 +84,7 @@ def test_owner_sees_own_full_data(mask_ctx):
     assert item["contact_phone"] == "05321112233"
 
 
-def test_neither_matched_donor_nor_stranger_sees_contact_and_close_flow(mask_ctx):
+def test_matched_donor_and_stranger_never_see_contact(mask_ctx):
     app = mask_ctx["app"]
     lid = mask_ctx["listing_id"]
 
@@ -92,21 +92,11 @@ def test_neither_matched_donor_nor_stranger_sees_contact_and_close_flow(mask_ctx
     csrf = _login(donor, "zeynep.mask@example.com")
     r = donor.post(f"/api/listings/{lid}/match", json={}, headers={"X-CSRF-Token": csrf})
     assert r.status_code == 200
-    # İhtiyaç sahibi kabul edene kadar ad ve iletişim bilgisi kapalıdır
-    pending = r.get_json()["listing"]
-    assert pending["creator_name"] == "Ahmet Y."
-    assert "contact_phone" not in pending
-
-    owner = app.test_client()
-    o_csrf = _login(owner, "ahmet.mask@example.com")
-    accepted = owner.post(f"/api/listings/{lid}/accept-match", json={"donor_id": pending["matched_donor_id"]},
-                          headers={"X-CSRF-Token": o_csrf})
-    assert accepted.status_code == 200
-
-    data = _find(donor, lid)
-    assert data["creator_name"] == "Ahmet Y."
-    assert "contact_phone" not in data and "contact_address" not in data
-    assert data["creator_percentage"] is None  # Sağlık verisi bağışçıya da açılmaz
+    # Paket kargoyla gider; bağışçı üstlendikten sonra da adı ve iletişim bilgisini görmez
+    for data in (r.get_json()["listing"], _find(donor, lid)):
+        assert data["creator_name"] == "Ahmet Y."
+        assert data.get("contact_phone") is None
+        assert data["creator_percentage"] is None
 
     stranger = app.test_client()
     s_csrf = _login(stranger, "can.mask@example.com")
@@ -115,10 +105,10 @@ def test_neither_matched_donor_nor_stranger_sees_contact_and_close_flow(mask_ctx
     assert s_item["matched_donor_name"] == "Zeynep K."
     assert s_item.get("contact_phone") is None
 
-    assert stranger.post(f"/api/listings/{lid}/close", json={},
-                         headers={"X-CSRF-Token": s_csrf}).status_code == 403
-
-    assert donor.post(f"/api/listings/{lid}/close", json={}, headers={"X-CSRF-Token": csrf}).status_code == 403
+    for client, token in ((stranger, s_csrf), (donor, csrf)):
+        assert client.post(f"/api/listings/{lid}/close", json={}, headers={"X-CSRF-Token": token}).status_code == 403
+    owner = app.test_client()
+    o_csrf = _login(owner, "ahmet.mask@example.com")
     closed = owner.post(f"/api/listings/{lid}/close", json={}, headers={"X-CSRF-Token": o_csrf})
     assert closed.status_code == 200
     assert closed.get_json()["listing"]["status"] == "closed"

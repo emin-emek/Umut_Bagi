@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+
+{% block title %}Paycell ile ödeme ({{ 'test' if test_card_end else 'örnek ekran' }}){% endblock %}
+
+{% block header %}
+<header class="site-header shop-header">
+    <div class="wrap">
+        <span class="logo"><i class="fa-solid fa-wallet" aria-hidden="true"></i> Paycell ile ödeme</span>
+        <span class="tag tag--wait">{{ 'Test ortamı' if test_card_end else 'Örnek ekran' }}</span>
+    </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    {% if error %}<p class="note note--danger" role="alert">{{ error }}</p>{% endif %}
+    {% if test_card_end %}
+    <p class="note note--warn"><strong>Bu bir denemedir, gerçek para çekilmez.</strong> Ödeme, Paycell'in geliştiricilere açık test ortamından Paycell'in yayımladığı test kartıyla geçer. Bu sayfa Umut Bağı'na aittir.</p>
+    {% else %}
+    <p class="note note--warn"><strong>Bu, Paycell'in kendi sayfası değildir.</strong> İş birliği olursa ödeme adımının nasıl işleyeceğini gösterir. Paycell'e bağlanmaz, kart bilgisi istemez, para çekmez.</p>
+    {% endif %}
+    <h1>{{ price }}</h1>
+    <dl class="summary">
+        <div><dt>Mağaza</dt><dd>Örnek Medikal</dd></div>
+        <div><dt>Ürün</dt><dd>{{ product.name }}</dd></div>
+        <div><dt>Umut Bağı kodu</dt><dd><code>{{ code }}</code></dd></div>
+        <div><dt>Teslimat adresi</dt><dd><i class="fa-solid fa-lock" aria-hidden="true"></i> Gizli. Paycell'e de gönderilmez.</dd></div>
+    </dl>
+    <form method="post" action="{{ url_for('shipments.shop_pay', code=code) }}" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="product" value="{{ product.id }}">
+        {% if test_card_end %}
+        <p><i class="fa-solid fa-credit-card" aria-hidden="true"></i> <strong>Paycell test kartı</strong>, son dört hanesi {{ test_card_end }}. Kendi kartınızı girmeniz gerekmez.</p>
+        {% else %}
+        <fieldset>
+            <legend>Nasıl ödemek istersiniz?</legend>
+            <div class="products">
+                <label class="choice">
+                    <input type="radio" name="method" value="card" checked>
+                    <span><strong>Banka veya kredi kartı</strong> <small>Örnek kart, bilgileri doldurulmuş sayılır</small></span>
+                </label>
+                <label class="choice">
+                    <input type="radio" name="method" value="wallet">
+                    <span><strong>Paycell cüzdan</strong> <small>Örnek bakiye</small></span>
+                </label>
+            </div>
+        </fieldset>
+        {% endif %}
+        <button type="submit" class="btn btn--donate btn--lg">{{ price }} öde (deneme)</button>
+        {% if error %}<button type="submit" name="mode" value="sample" class="btn">Örnek ekranla devam et</button>{% endif %}
+        <a href="{{ url_for('shipments.shop_view', code=code) }}" class="btn">Mağazaya dön</a>
+    </form>
+</div>
+{% endblock %}

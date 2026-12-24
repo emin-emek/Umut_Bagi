@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS listings (
     dismissed_donation_ids TEXT,
     offered_need_ids TEXT,
     offered_at DATETIME,
+    device VARCHAR(40),
+    specs TEXT,
     max_weight_kg INTEGER,
     delivery_method VARCHAR(10) DEFAULT 'cargo' NOT NULL CHECK (delivery_method IN ('cargo', 'hand')),
     cargo_company VARCHAR(60),
@@ -78,6 +80,25 @@ CREATE TABLE IF NOT EXISTS listings (
     matched_donor_id INTEGER,
     FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE,
     FOREIGN KEY (matched_donor_id) REFERENCES users (id) ON DELETE SET NULL
+);
+
+-- Alıcısı gizli paketler (adres burada tutulmaz; kod yalnızca kargo ekranında açılır)
+CREATE TABLE IF NOT EXISTS shipments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    listing_id INTEGER UNIQUE NOT NULL,
+    code VARCHAR(16) UNIQUE NOT NULL,
+    source VARCHAR(10) NOT NULL CHECK (source IN ('donor', 'shop')),
+    status VARCHAR(12) DEFAULT 'created' NOT NULL CHECK (
+        status IN ('created', 'paid', 'in_transit', 'arrived', 'delivered')
+    ),
+    item VARCHAR(255),
+    price_kurus INTEGER,
+    payment_ref VARCHAR(64),
+    created_at DATETIME NOT NULL,
+    paid_at DATETIME,
+    picked_up_at DATETIME,
+    arrived_at DATETIME,
+    FOREIGN KEY (listing_id) REFERENCES listings (id) ON DELETE CASCADE
 );
 
 -- KVKK Açık Rıza Kayıtları

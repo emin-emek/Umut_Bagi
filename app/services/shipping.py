@@ -1,0 +1,141 @@
+"""
+Adresi gizli gönderi: kod üretimi, aşamalar ve anlaşmalı firmanın örnek ürün listesi.
+
+Mağaza bu sürümde denemedir (DEMO_SHOP_ENABLED): ürünler ve fiyatlar örnektir, gerçek para çekilmez.
+"""
+import re
+import secrets
+from dataclasses import dataclass, field
+
+from flask import current_app
+
+from app import db
+from app.models.listing import Listing
+from app.models.report import utc_now
+from app.models.shipment import Shipment
+from app.services import device_specs
+from app.services.matching import known_values, listing_device
+
+# Birbirine benzeyen karakterler (0/O, 1/I/L) kullanılmaz; kod elle de yazılabilir
+_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+_CODE_LENGTH = 8
+
+
+@dataclass(frozen=True)
+class Product:
+    id: str
+    device: str
+    name: str
+    price_kurus: int
+    specs: dict = field(default_factory=dict)
+
+
+def _wheelchairs():
+    for power, label, capacity, price in (("manuel", "Manuel", 120, 850_000), ("akulu", "Akülü", 150, 4_500_000)):
+        for width in (41, 45, 49):
+            yield Product(
+                f"sandalye-{power}-{width}", "wheelchair", f"{label} tekerlekli sandalye, katlanır, {width} cm", price,
+                {"power": power, "size": "yetiskin", "width": width, "capacity": capacity, "folding": "evet"},
+            )
+    yield Product("sandalye-cocuk-33", "wheelchair", "Çocuk boyu manuel tekerlekli sandalye, katlanır, 33 cm", 780_000,
+                  {"power": "manuel", "size": "cocuk", "width": 33, "capacity": 60, "folding": "evet"})
+
+
+PRODUCTS = (
+    *_wheelchairs(),
+    Product("banyo-sandalyesi", "shower_chair", "Banyo sandalyesi", 180_000, {"capacity": 130}),
+    Product("yurutec", "walker", "Katlanır yürüteç", 160_000,
+            {"size": "yetiskin", "capacity": 120, "folding": "evet"}),
+    Product("koltuk-degnegi", "crutch", "Koltuk değneği, çift", 70_000, {"size": "yetiskin", "capacity": 120}),
+    Product("baston", "cane", "Katlanır, ayarlanabilir baston", 45_000, {"capacity": 110, "folding": "evet"}),
+    Product("beyaz-baston", "white_cane", "Katlanır beyaz baston", 60_000, {"folding": "evet"}),
+    Product("hasta-yatagi", "hospital_bed", "Akülü hasta yatağı", 3_200_000, {"power": "akulu", "capacity": 180}),
+    Product("havali-yatak", "air_mattress", "Havalı yatak ve motoru", 320_000),
+    Product("tansiyon", "blood_pressure", "Konuşan tansiyon aleti", 150_000),
+    Product("konusan-saat", "talking_watch", "Konuşan kol saati", 90_000),
+    *(Product(f"isitme-pili-{n}", "hearing_battery", f"İşitme cihazı pili, {n} numara, 60 adet", 75_000, {"battery": n})
+      for n in ("10", "13", "312", "675")),
+)
+
+
+def is_enabled():
+    return bool(current_app.config.get("DEMO_SHOP_ENABLED"))
+
+
+def format_price(kurus):
+    lira, rest = divmod(kurus, 100)
+    text = f"{lira:,}".replace(",", ".")
+    return f"{text},{rest:02d} TL" if rest else f"{text} TL"
+
+
+def products_for(listing):
+    """İhtiyacın şart koştuğu bütün özelliklere uyan ürünler; cihaz tanınmıyorsa yanlış ürün seçtirmemek için boş."""
+    device = listing_device(listing)
+    if device is None:
+        return []
+    wanted = known_values(listing, device)
+    return [p for p in PRODUCTS if p.device == device.key and not any(device_specs.compare(device.key, wanted, p.specs))]
+
+
+def normalize_code(value):
+    """Elle yazılan kodu ('ub 7k4m9p2x' gibi) kayıtlı biçime getirir; biçime uymuyorsa None."""
+    compact = re.sub(r"[\s-]+", "", value or "").upper()
+    if not re.fullmatch(rf"UB[{_CODE_ALPHABET}]{{{_CODE_LENGTH}}}", compact):
+        return None
+    return f"UB-{compact[2:]}"
+
+
+def find_shipment(code):
+    normalized = normalize_code(code)
+    return Shipment.query.filter_by(code=normalized).first() if normalized else None
+
+
+def create_shipment(listing_id, source, item=None):
+    """Gönderiyi açıp rastgele kodunu üretir (commit çağıran işleme aittir)."""
+    while True:
+        code = "UB-" + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_LENGTH))
+        if not Shipment.query.filter_by(code=code).first():
+            break
+    shipment = Shipment(listing_id=listing_id, code=code, source=source, item=item[:255] if item else None)
+    db.session.add(shipment)
+    return shipment
+
+
+def lock_shipment(listing):
+    """İlanın gönderisini güncel hâliyle ve (PostgreSQL'de) satırı kilitleyerek okur; yoksa None."""
+    return (
+        Shipment.query.filter_by(listing_id=listing.id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+
+
+def _advance(shipment, allowed, **values):
+    """Aşamayı yalnızca beklenen durumdan ilerletir; aynı işlem iki kez yapılamaz."""
+    return bool(
+        Shipment.query.filter(Shipment.id == shipment.id, Shipment.status.in_(allowed))
+        .update(values, synchronize_session=False)
+    )
+
+
+def mark_paid(shipment, product, payment_ref=None):
+    return shipment.source == 'shop' and _advance(
+        shipment, ('created',), status='paid', item=product.name, price_kurus=product.price_kurus,
+        payment_ref=payment_ref, paid_at=utc_now(),
+    )
+
+
+def mark_picked_up(shipment):
+    now = utc_now()
+    updated = _advance(
+        shipment, ('paid',) if shipment.source == 'shop' else ('created',), status='in_transit', picked_up_at=now
+    )
+    if updated:
+        # Adresin en geç ne zaman silineceği bu tarihten sayılır (report_service)
+        Listing.query.filter_by(id=shipment.listing_id).update({'cargo_code_at': now}, synchronize_session=False)
+    return updated
+
+
+def mark_arrived(shipment):
+    return _advance(shipment, ('in_transit',), status='arrived', arrived_at=utc_now())

@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+
+{% block title %}Paket etiketi {{ code }}{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    <h1 class="no-print">Paket etiketi</h1>
+    <p class="no-print">Yazdırıp paketin üzerine yapıştırın. Yazıcınız yoksa kodu paketin üzerine okunaklı yazın. Adres yazmayın.</p>
+    <section class="label" aria-label="Etiket">
+        <img src="{{ qr }}" alt="{{ code }} kodunun karekodu" class="qr">
+        <div>
+            <strong>Umut Bağı</strong>
+            <code>{{ code }}</code>
+            <p>Alıcı bilgileri gizlidir.</p>
+        </div>
+    </section>
+    <p class="no-print"><button type="button" class="btn btn--donate" onclick="window.print()">Yazdır</button></p>
+</div>
+{% endblock %}

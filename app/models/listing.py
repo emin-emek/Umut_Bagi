@@ -1,3 +1,5 @@
+import json
+
 from app import db
 
 
@@ -32,9 +34,9 @@ class Listing(db.Model):
 
     # Yabancı Anahtarlar (Foreign Keys)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
-    # İhtiyaç sahibi bağışçıyı kabul edene kadar boştur; iletişim bilgileri ancak dolunca açılır
+    # Bağışçının ihtiyacı üstlendiği an
     match_confirmed_at = db.Column(db.DateTime, nullable=True)
-    # Teklifin veya talebin yapıldığı an; cevapsız teklifler buna göre düşer
+    # Üstlenmenin veya talebin yapıldığı an; gönderilmeyen üstlenmeler buna göre düşer
     match_requested_at = db.Column(db.DateTime, nullable=True)
     # Reddedilen bağışçılar aynı ilana yeniden teklif gönderemez (virgülle ayrılmış kimlikler)
     declined_donor_ids = db.Column(db.Text, nullable=True)
@@ -46,6 +48,9 @@ class Listing(db.Model):
     # Bağışın sırayla sorulduğu ihtiyaç ilanları (virgülle ayrılmış, sonuncusu şu an sorulan) ve son sorunun zamanı
     offered_need_ids = db.Column(db.Text, nullable=True)
     offered_at = db.Column(db.DateTime, nullable=True)
+    # Seçilen cihaz türü ve sorulara verilen cevaplar (JSON); sorular app/services/device_specs.py içindedir
+    device = db.Column(db.String(40), nullable=True)
+    specs = db.Column(db.Text, nullable=True)
     # Bağışlanan ürünün etiketinde yazan taşıma sınırı
     max_weight_kg = db.Column(db.Integer, nullable=True)
 
@@ -88,19 +93,22 @@ class Listing(db.Model):
         lazy=True,
     )
 
-    @property
-    def awaits_owner_approval(self):
-        """Bir bağışçı ihtiyacı üstlenmek istedi, ihtiyaç sahibi henüz karar vermedi."""
-        return self.listing_type == 'need' and self.status == 'matched' and self.match_confirmed_at is None
+    # Alıcısı gizli paketi (kod ve aşaması)
+    shipment = db.relationship(
+        'Shipment',
+        back_populates='listing',
+        uselist=False,
+        cascade='all, delete-orphan',
+    )
 
     @property
-    def is_match_active(self):
-        """İki taraf da belli ve (ihtiyaç ilanında) bağışçı kabul edilmiş."""
-        return self.status == 'matched' and not self.awaits_owner_approval
+    def spec_values(self):
+        """Cihaz sorularına verilen cevaplar."""
+        return json.loads(self.specs) if self.specs else {}
 
     @property
     def needs_cargo_code(self):
-        return self.is_match_active and not self.cargo_code
+        return self.status == 'matched' and not self.cargo_code and self.shipment is None
 
     @property
     def recipient_id(self):
@@ -121,6 +129,14 @@ class Listing(db.Model):
         self.claimer_name = None
         self.claimer_phone = None
         self.claimer_address = None
+
+    def close_delivery(self):
+        """Teslimatı tamamlar; bağlı ihtiyaç ilanlarıyla birlikte kapatıp iletişim bilgilerini siler."""
+        if self.shipment is not None:
+            self.shipment.status = 'delivered'
+        for listing in (self, *self.linked_needs()):
+            listing.status = 'closed'
+            listing.erase_contact()
 
     def has_declined(self, user_id):
         return str(user_id) in (self.declined_donor_ids or '').split(',')
@@ -156,6 +172,7 @@ class Listing(db.Model):
         self.cargo_company = None
         self.cargo_code = None
         self.cargo_code_at = None
+        self.shipment = None
         self.claimer_name = None
         self.claimer_phone = None
         self.claimer_address = None
@@ -175,7 +192,6 @@ class Listing(db.Model):
             "image_url": self.image_url,
             "created_by": self.created_by,
             "matched_donor_id": self.matched_donor_id,
-            "awaits_owner_approval": self.awaits_owner_approval,
             "max_weight_kg": self.max_weight_kg,
         }
         if include_moderation:

@@ -10,7 +10,7 @@
     <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=2.0">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6.4">
 </head>
 <body>
     <div class="settings" role="group" aria-label="Görünüm ayarları">
@@ -20,6 +20,7 @@
             <button type="button" data-a11y-action="a11y-tts">Sesli okuma</button>
         </div>
     </div>
+    {% block header %}
     <header class="site-header">
         <nav class="wrap" aria-label="Ana menü">
             <a href="{{ url_for('pages.index') }}" class="logo">
@@ -48,6 +49,7 @@
             </ul>
         </nav>
     </header>
+    {% endblock %}
 
     <main class="main-content" id="main-content" tabindex="-1">
         <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
@@ -85,6 +87,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=22.0"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=26.0"></script>
 </body>
 </html>

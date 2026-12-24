@@ -1,12 +1,14 @@
+import json
 import os
 import re
 from datetime import date
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, url_for
 from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
+from app.models.shipment import Shipment
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.security import (
@@ -17,13 +19,17 @@ from app.security import (
     login_required,
     rate_limit,
 )
+from app.services import device_specs
 from app.services.listing_images import random_filename, sanitize_image
 from app.services.masking import mask_name
 from app.services.matching import (
+    DEVICE_TYPES,
     check_suitability,
     find_suggestions,
     hold_ends_at,
     holding_need,
+    known_values,
+    listing_device,
     open_donations,
     open_needs,
     refresh_offers,
@@ -37,6 +43,15 @@ from app.services.report_service import (
     has_verified_record_for_listing,
     record_audit_log,
     utc_now,
+)
+from app.services.shipping import (
+    create_shipment,
+    format_price,
+    is_enabled as shop_enabled,
+    lock_shipment,
+    mark_arrived,
+    mark_picked_up,
+    products_for,
 )
 
 listings_bp = Blueprint('listings', __name__, url_prefix='/listings')
@@ -154,10 +169,11 @@ def _match_limit_error(actor, listing_type):
     active = Listing.query.filter_by(matched_donor_id=actor.id, listing_type=listing_type, status='matched')
     if listing_type == 'need':
         limit = current_app.config['MAX_PENDING_OFFERS']
-        if active.filter(Listing.match_confirmed_at.is_(None)).count() >= limit:
+        # Kargoya verilen paket sınırdan düşer
+        if active.filter(Listing.cargo_code_at.is_(None)).count() >= limit:
             return (
-                f"Aynı anda en fazla {limit} cevap bekleyen teklifiniz olabilir. "
-                "Yeni teklif için birinin cevaplanmasını bekleyin veya birini geri çekin."
+                f"Aynı anda en fazla {limit} ihtiyacı üstlenebilirsiniz. "
+                "Yenisi için önce birini gönderin veya birinden vazgeçin."
             )
         return None
     limit = current_app.config['MAX_ACTIVE_CLAIMS']
@@ -198,6 +214,30 @@ def _serialize_listing(listing, current_user):
             "cargo_company": listing.cargo_company,
             "cargo_code": listing.cargo_code,
         })
+        shipment = listing.shipment
+        if shipment is not None:
+            ldict["shipment"] = {"source": shipment.source, "status": shipment.status, "item": shipment.item}
+            is_sender = is_matched if listing.listing_type == 'need' else is_owner
+            if is_sender or is_admin:
+                # Kod adres içermez ve bağışçıya adresi açmaz
+                ldict["shipment"].update({
+                    "code": shipment.code,
+                    "price": format_price(shipment.price_kurus) if shipment.price_kurus else None,
+                    "opens_address": shipment.opens_address,
+                })
+    device = listing_device(listing)
+    ldict["device_label"] = device.label if device else None
+    ldict["specs"] = device_specs.describe(
+        device.key, listing.spec_values, listing.listing_type == 'need', include_private=can_view_health_detail
+    ) if device else []
+    if current_user and current_user.role == 'donor' and listing.listing_type == 'need' and listing.status == 'open':
+        # Yalnızca hangi soruların sorulacağı bildirilir, ihtiyaç sahibinin cevabı değil
+        wanted = known_values(listing, device) if device else {}
+        ldict["own_questions"] = [
+            f.key for f in device_specs.fields_for(device.key) if device_specs.is_required(f, wanted)
+        ] if device else []
+        ldict["device"] = device.key if device else None
+        ldict["can_buy"] = shop_enabled() and bool(products_for(listing))
     creator_is_recipient = listing.listing_type == 'need'
     can_view_creator_name = can_view_recipient_name if creator_is_recipient else (is_admin or is_party)
     can_view_partner_name = (is_admin or is_party) if creator_is_recipient else can_view_recipient_name
@@ -216,15 +256,6 @@ def _serialize_listing(listing, current_user):
         else None
     )
     if listing.matched_donor:
-        if is_owner and listing.awaits_owner_approval:
-            # Karar verirken yardımcı olması için: bağışçının daha önce tamamladığı teslimat sayısı
-            ldict['matched_donor_completed'] = Listing.query.filter(
-                Listing.status == 'closed',
-                db.or_(
-                    db.and_(Listing.listing_type == 'need', Listing.matched_donor_id == listing.matched_donor_id),
-                    db.and_(Listing.listing_type == 'donation', Listing.created_by == listing.matched_donor_id),
-                ),
-            ).count()
         ldict['matched_donor_name'] = (
             listing.matched_donor.name
             if can_view_partner_name
@@ -282,12 +313,21 @@ def create_listing():
     contact_phone = clean_text(data.get('contact_phone')) or None
     contact_address = clean_text(data.get('contact_address')) or None
 
+    device_key = clean_text(data.get('device')) or None
+    if device_key not in (None, device_specs.OTHER_DEVICE, *(device.key for device in DEVICE_TYPES)):
+        return jsonify({"error": "Geçersiz cihaz türü."}), 400
+    specs, specs_error = device_specs.parse_specs(device_key, data.get('specs') or {})
+    if specs_error:
+        return jsonify({"error": specs_error}), 400
+
     raw_max_weight = clean_text(data.get('max_weight_kg'))
     max_weight_kg = None
     if listing_type == 'donation' and raw_max_weight:
         if not re.fullmatch(r"[0-9]{1,3}", raw_max_weight) or int(raw_max_weight) == 0:
             return jsonify({"error": "Taşıma sınırını kilo olarak, yalnızca rakamla yazın (örneğin 120)."}), 400
         max_weight_kg = int(raw_max_weight)
+    if listing_type == 'donation' and 'capacity' in specs:
+        max_weight_kg = specs['capacity']
 
     if not title or not description or not category:
         return jsonify({"error": "Eksik parametre. 'title', 'description' ve 'category' zorunludur."}), 400
@@ -350,6 +390,8 @@ def create_listing():
             created_by=user.id,
             image_url=image_url,
             max_weight_kg=max_weight_kg,
+            device=device_key,
+            specs=json.dumps(specs) if specs else None,
         )
         db.session.add(new_listing)
         db.session.commit()
@@ -463,6 +505,12 @@ def admin_delete_user(user_id):
         return jsonify({"error": "Kullanıcı bulunamadı."}), 404
     if user.role == 'admin':
         return jsonify({"error": "Yönetici hesapları silinemez."}), 403
+    open_shipment = Shipment.query.join(Listing).filter(
+        db.or_(Listing.created_by == user.id, Listing.matched_donor_id == user.id),
+        Shipment.status.in_(('paid', 'in_transit', 'arrived')),
+    ).first()
+    if open_shipment:
+        return jsonify({"error": "Kullanıcının yolda olan bir paketi var. Önce teslimatı tamamlayın."}), 409
 
     deleted_user_id = user.id
     deleted_user_role = user.role
@@ -621,6 +669,9 @@ def admin_reset_listing(listing_id):
 
     if listing.status != 'matched':
         return jsonify({"error": "Bozulabilecek aktif bir eşleşme bulunmuyor."}), 400
+    order_error = _shipment_lock_error(listing)
+    if order_error:
+        return order_error
 
     try:
         listing.clear_match()
@@ -631,12 +682,20 @@ def admin_reset_listing(listing_id):
         return jsonify({"error": "Eşleşme sıfırlanırken hata oluştu."}), 500
 
 
+def _shipment_lock_error(listing):
+    """Ödenmiş veya kargoya verilmiş paket varken eşleşmenin bozulmasını önler; engel yoksa None."""
+    shipment = lock_shipment(listing)
+    if shipment is None or not shipment.is_in_progress:
+        return None
+    return jsonify({"error": "Bu ilanın paketi hazırlanıyor veya yolda. Teslimat tamamlanmadan bu işlem yapılamaz."}), 409
+
+
 def _get_cargo_listing(listing_id):
     """Kargo işlemi yapılabilecek ilanı veya hata yanıtını döndürür."""
     listing = db.session.get(Listing, listing_id)
     if not listing:
         return None, (jsonify({"error": "İlan bulunamadı."}), 404)
-    if not listing.is_match_active:
+    if listing.status != 'matched':
         return None, (jsonify({"error": "Bu ilan için bekleyen bir kargo gönderisi yok."}), 409)
     return listing, None
 
@@ -649,6 +708,8 @@ def admin_view_recipient(listing_id):
     listing, error = _get_cargo_listing(listing_id)
     if error:
         return error
+    if listing.shipment is not None and not listing.shipment.opens_address:
+        return jsonify({"error": "Bu paket için adres şu an açılamaz: ödenmemiş veya teslim edilmiş."}), 409
     record_audit_log(
         actor_user_id=g.current_user.id,
         actor_role=g.current_user.role,
@@ -670,6 +731,8 @@ def admin_set_cargo_code(listing_id):
     listing, error = _get_cargo_listing(listing_id)
     if error:
         return error
+    if listing.shipment is not None:
+        return jsonify({"error": "Bu paket kendi koduyla gönderiliyor, ayrıca kargo kodu gerekmez."}), 409
 
     data = get_json_dict()
     company = clean_text(data.get('company'))[:60]
@@ -705,6 +768,47 @@ def admin_set_cargo_code(listing_id):
     }), 200
 
 
+@listings_bp.route('/admin/listings/<int:listing_id>/shipment', methods=['POST'])
+@login_required
+@admin_required
+def admin_advance_shipment(listing_id):
+    """Kodlu paketi ilerletir: kargoya verildi, teslim edildi veya (ürün gönderilemiyorsa) sipariş iptali."""
+    listing, error = _get_cargo_listing(listing_id)
+    if error:
+        return error
+    shipment = lock_shipment(listing)
+    if shipment is None:
+        return jsonify({"error": "Bu ilanın kodlu paketi yok."}), 404
+    step = clean_text(get_json_dict().get('step'))
+    code = shipment.code
+    try:
+        if step == 'picked_up':
+            done, message = mark_picked_up(shipment), f"{code} kargoya verildi."
+        elif step == 'arrived':
+            done, message = mark_arrived(shipment), f"{code} teslim edildi. Alıcının onayı bekleniyor."
+        elif step == 'cancel':
+            done, message = shipment.status == 'paid', f"{code} iptal edildi, ihtiyaç ilanı yeniden yayında."
+            if done:
+                listing.clear_match()
+        else:
+            return jsonify({"error": "Geçersiz işlem."}), 400
+        if not done:
+            db.session.rollback()
+            return jsonify({"error": "Paketin aşaması bu işleme uygun değil. Sayfayı yenileyin."}), 409
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action=f'shipment_{step}',
+            listing_id=listing.id,
+            details=message,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Paket güncellenirken bir sunucu hatası oluştu."}), 500
+    return jsonify({"message": message}), 200
+
+
 @listings_bp.route('/admin/listings/<int:listing_id>', methods=['DELETE'])
 @login_required
 @admin_required
@@ -713,6 +817,9 @@ def admin_delete_listing(listing_id):
     listing = db.session.get(Listing, listing_id)
     if not listing:
         return jsonify({"error": "İlan bulunamadı."}), 404
+    order_error = _shipment_lock_error(listing)
+    if order_error:
+        return order_error
 
     image_url = listing.image_url
     try:
@@ -786,7 +893,21 @@ def match_listing(listing_id):
         if listing.fulfilled_by_id is not None:
             return jsonify({"error": "Bu ihtiyaç için bir bağış bulundu."}), 400
         if listing.has_declined(actor.id):
-            return jsonify({"error": "İhtiyaç sahibi bu ilan için teklifinizi daha önce kabul etmedi."}), 403
+            return jsonify({"error": "İhtiyaç sahibi bu ilan için gönderinizi daha önce istemedi."}), 403
+        if not (listing.contact_phone or listing.creator.phone) or not (
+            listing.contact_address or listing.creator.address
+        ):
+            return jsonify({"error": "Bu ilanda teslimat bilgisi eksik olduğu için şu an gönderim yapılamıyor."}), 409
+        method = clean_text(data.get('method')) or 'own'
+        if method == 'buy':
+            if not shop_enabled() or not products_for(listing):
+                return jsonify({"error": "Anlaşmalı firmada bu ihtiyaca uyan ürün yok."}), 409
+        elif method == 'own':
+            own_item, item_error = _describe_own_item(listing, data.get('specs') or {})
+            if item_error:
+                return item_error
+        else:
+            return jsonify({"error": "Geçersiz seçim."}), 400
 
     try:
         limit_error = _match_limit_error(actor, listing.listing_type)
@@ -800,6 +921,16 @@ def match_listing(listing_id):
             'match_confirmed_at': None,
             'match_requested_at': utc_now(),
         }
+        if listing.listing_type == 'need':
+            # İhtiyaç sahibi ilanı açarken onay verdi; adresi gizli kaldığı için ayrıca kabul istenmez
+            update_values.update(
+                {
+                    'match_confirmed_at': utc_now(),
+                    'delivery_method': 'cargo',
+                    'contact_phone': (listing.contact_phone or listing.creator.phone)[:20],
+                    'contact_address': listing.contact_address or listing.creator.address,
+                }
+            )
         if listing.listing_type == 'donation':
             update_values.update(
                 {
@@ -825,26 +956,56 @@ def match_listing(listing_id):
             if own_need:
                 _reserve_need(own_need.id, listing.id)
 
+        shipment = None
+        if shop_enabled():
+            if listing.listing_type == 'need':
+                shipment = create_shipment(listing_id, 'shop' if method == 'buy' else 'donor',
+                                           None if method == 'buy' else own_item)
+            else:
+                shipment = create_shipment(listing_id, 'donor')
         db.session.commit()
         db.session.refresh(listing)
 
-        msg = (
-            "Talebiniz alındı. Kargo kodu hazırlanınca bağışçı paketi gönderecek."
-            if listing.listing_type == 'donation'
-            else "Teklifiniz iletildi. İhtiyaç sahibi kabul edince teslimat bilgisi burada görünecek."
-        )
-        return (
-            jsonify(
-                {
-                    "message": msg,
-                    "listing": _serialize_listing(listing, actor),
-                }
-            ),
-            200,
-        )
+        if listing.listing_type == 'need':
+            if shipment is None:
+                msg = "Teşekkürler! Kargo kodunuz hazırlanınca burada görünecek."
+            elif shipment.source == 'shop':
+                msg = "Anlaşmalı firmaya yönlendiriliyorsunuz."
+            else:
+                msg = "Kargo kodunuz hazır. Paketi kargoya bu kodla verin."
+        else:
+            msg = "Talebiniz alındı. Bağışçı paketi adresinizi görmeden kargoya verecek."
+        body = {"message": msg, "listing": _serialize_listing(listing, actor)}
+        if shipment is not None and shipment.source == 'shop':
+            body["shop_url"] = url_for('shipments.shop_view', code=shipment.code)
+        return jsonify(body), 200
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Eşleşme sırasında bir sunucu hatası oluştu."}), 500
+
+
+def _describe_own_item(need, raw_specs):
+    """
+    Bağışçının elindeki eşyayı ihtiyaçla karşılaştırır; (ilana yazılacak özet, hata yanıtı) döndürür.
+    Hata metni hangi özelliğin uymadığını söyler, ihtiyaç sahibinin cevabını söylemez.
+    """
+    device = listing_device(need)
+    if device is None:
+        return None, None
+    values, error = device_specs.parse_specs(device.key, raw_specs)
+    if error:
+        return None, (jsonify({"error": error}), 400)
+    conflicts, unknown = device_specs.compare(device.key, known_values(need, device), values)
+    if unknown:
+        questions = " ".join(field.offer_question for field in unknown)
+        return None, (jsonify({"error": f"Uyup uymadığını anlayabilmemiz için cevaplayın: {questions}"}), 400)
+    if conflicts:
+        names = ", ".join(field.short for field in conflicts)
+        return None, (jsonify({
+            "error": f"Elinizdeki eşya bu ihtiyaca uymuyor ({names}). "
+                     "Bağış ilanı açarsanız uyan birine biz sorarız."
+        }), 409)
+    return ", ".join(device_specs.describe(device.key, values, is_need=False)) or None, None
 
 
 HELD_MESSAGE = "Bu bağış önce daha uzun süredir bekleyen birine soruldu. Cevap gelmezse sıra ilerler."
@@ -955,6 +1116,8 @@ def answer_suggestion(need_id):
         if not claimed or not _reserve_need(need_id, donation_id):
             db.session.rollback()
             return jsonify({"error": "Bu bağış az önce başkasına ayrıldı. Yenisi çıkınca size soracağız."}), 409
+        if shop_enabled():
+            create_shipment(donation_id, 'donor')
         record_audit_log(
             actor_user_id=user.id,
             actor_role=user.role,
@@ -967,98 +1130,54 @@ def answer_suggestion(need_id):
         db.session.rollback()
         return jsonify({"error": "Cevabınız kaydedilirken bir sunucu hatası oluştu."}), 500
     return jsonify({
-        "message": "Harika, bağış sizin için ayrıldı. Kargo kodu hazırlanınca bağışçı paketi gönderecek."
+        "message": "Harika, bağış sizin için ayrıldı. Bağışçı paketi adresinizi görmeden kargoya verecek."
     }), 200
 
 
 CARGO_CODE_PATTERN = re.compile(r"^[A-Za-z0-9-]{4,64}$")
 
 
-def _decide_match(listing_id, accept):
-    """İhtiyaç sahibinin, ilanını üstlenmek isteyen bağışçı hakkındaki kararını atomik olarak uygular."""
-    listing = db.session.get(Listing, listing_id)
-    if not listing:
-        return jsonify({"error": "İlan bulunamadı."}), 404
-    if listing.created_by != g.current_user.id:
-        return jsonify({"error": "Bu kararı yalnızca ilanın sahibi verebilir."}), 403
-    if not listing.awaits_owner_approval:
-        return jsonify({"error": "Karar bekleyen bir teklif yok."}), 400
-
-    # Ekranda görülen bağışçı ile karar verilen bağışçının aynı olduğundan emin ol
-    donor_id = listing.matched_donor_id
-    if clean_text(get_json_dict().get('donor_id')) != str(donor_id):
-        return jsonify({"error": "Teklif değişmiş. Sayfayı yenileyip tekrar bakın."}), 409
-
-    data = get_json_dict()
-    # Alıcı, kabul ederken teslimat bilgilerini düzeltebilir
-    contact_phone = clean_text(data.get('contact_phone'))[:20] or listing.contact_phone
-    contact_address = clean_text(data.get('contact_address')) or listing.contact_address
-    if accept:
-        if not contact_phone or not contact_address:
-            return jsonify({"error": "Teslimat için telefon ve adres gerekiyor."}), 400
-
-    pending = Listing.query.filter_by(
-        id=listing_id, status='matched', matched_donor_id=donor_id, match_confirmed_at=None
-    )
-    try:
-        if accept:
-            updated = pending.update(
-                {
-                    'match_confirmed_at': utc_now(),
-                    'contact_phone': contact_phone,
-                    'contact_address': contact_address,
-                },
-                synchronize_session=False,
-            )
-        else:
-            declined = ','.join(filter(None, [listing.declined_donor_ids, str(donor_id)]))
-            updated = pending.update(
-                {
-                    'status': 'open',
-                    'matched_donor_id': None,
-                    'match_requested_at': None,
-                    'declined_donor_ids': declined,
-                },
-                synchronize_session=False,
-            )
-        if not updated:
-            db.session.rollback()
-            return jsonify({"error": "Teklif değişmiş. Sayfayı yenileyip tekrar bakın."}), 409
-        record_audit_log(
-            actor_user_id=g.current_user.id,
-            actor_role=g.current_user.role,
-            action='match_accepted' if accept else 'match_declined',
-            listing_id=listing_id,
-            details=f"Bağışçı #{donor_id} için karar verildi.",
-        )
-        db.session.commit()
-        db.session.refresh(listing)
-    except Exception:
-        db.session.rollback()
-        return jsonify({"error": "Karar kaydedilirken bir sunucu hatası oluştu."}), 500
-
-    if not accept:
-        message = "Teklifi kabul etmediniz. İlanınız yeniden yayında."
-    else:
-        message = "Bağışçıyı kabul ettiniz. Kargo kodu hazırlanıyor, adresiniz bağışçıya gösterilmiyor."
-    return jsonify({
-        "message": message,
-        "listing": _serialize_listing(listing, g.current_user),
-    }), 200
-
-
-@listings_bp.route('/<int:listing_id>/accept-match', methods=['POST'])
-@login_required
-def accept_match(listing_id):
-    """İhtiyaç sahibi bağışçıyı kabul eder; gönderi kodu bu andan sonra hazırlanır."""
-    return _decide_match(listing_id, accept=True)
 
 
 @listings_bp.route('/<int:listing_id>/decline-match', methods=['POST'])
 @login_required
 def decline_match(listing_id):
-    """İhtiyaç sahibi bağışçıyı kabul etmez; ilan yeniden açılır."""
-    return _decide_match(listing_id, accept=False)
+    """İhtiyaç sahibi, paket ödenmeden veya kargoya verilmeden önce "bu bana uygun değil" diyebilir."""
+    listing = db.session.get(Listing, listing_id)
+    if not listing:
+        return jsonify({"error": "İlan bulunamadı."}), 404
+    if listing.created_by != g.current_user.id or listing.listing_type != 'need':
+        return jsonify({"error": "Bu kararı yalnızca ilanın sahibi verebilir."}), 403
+    if listing.status != 'matched':
+        return jsonify({"error": "Bu ilanı üstlenen biri yok."}), 400
+    # Ekranda görülen bağışçı ile vazgeçilen bağışçının aynı olduğundan emin ol
+    donor_id = listing.matched_donor_id
+    if clean_text(get_json_dict().get('donor_id')) != str(donor_id):
+        return jsonify({"error": "Bağışçı değişmiş. Sayfayı yenileyip tekrar bakın."}), 409
+    lock_error = _shipment_lock_error(listing)
+    if lock_error:
+        return lock_error
+    if listing.cargo_code:
+        return jsonify({"error": "Kargo kodu verildi, paket yola çıkmış olabilir. Yöneticiye yazın."}), 409
+
+    try:
+        listing.declined_donor_ids = ','.join(filter(None, [listing.declined_donor_ids, str(donor_id)]))
+        listing.clear_match()
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action='match_declined',
+            listing_id=listing_id,
+            details=f"İhtiyaç sahibi, bağışçı #{donor_id} gönderisini istemedi.",
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Karar kaydedilirken bir sunucu hatası oluştu."}), 500
+    return jsonify({
+        "message": "Tamam, bu gönderiyi iptal ettik. İlanınız yeniden yayında.",
+        "listing": _serialize_listing(listing, g.current_user),
+    }), 200
 
 
 @listings_bp.route('/<int:listing_id>/cancel', methods=['POST'])
@@ -1074,6 +1193,9 @@ def cancel_match(listing_id):
 
     if listing.matched_donor_id != g.current_user.id:
         return jsonify({"error": "Sadece eşleşen kişi iptal edebilir."}), 403
+    order_error = _shipment_lock_error(listing)
+    if order_error:
+        return order_error
 
     try:
         # Vazgeçtiği bağış aynı kişiye yeniden sorulmaz, sıradakine geçer
@@ -1103,18 +1225,15 @@ def close_listing(listing_id):
     actor = g.current_user
     if actor.role != 'admin' and actor.id not in (listing.created_by, listing.matched_donor_id):
         return jsonify({"error": "Bu ilanı tamamlama yetkiniz bulunmuyor."}), 403
-    if listing.awaits_owner_approval:
-        return jsonify({"error": "Bağışçı henüz kabul edilmediği için teslimat tamamlanamaz."}), 400
     # Kapanınca adres silinir; kargodaki paketin teslim alındığını yalnızca alıcı bilebilir
     if actor.role != 'admin' and actor.id != listing.recipient_id:
         return jsonify({"error": "Kargoyla gönderilen eşyanın teslimini yalnızca alıcı onaylayabilir."}), 403
+    shipment = lock_shipment(listing)
+    if shipment is not None and shipment.status not in ('in_transit', 'arrived'):
+        return jsonify({"error": "Paket henüz kargoya verilmedi."}), 409
 
     try:
-        listing.status = 'closed'
-        listing.erase_contact()
-        for need in listing.linked_needs():
-            need.status = 'closed'
-            need.erase_contact()
+        listing.close_delivery()
         db.session.commit()
         return jsonify({
             "message": "Dayanışma tamamlandı olarak işaretlendi. Katkınız için teşekkür ederiz!",
@@ -1135,6 +1254,9 @@ def delete_listing(listing_id):
 
     if listing.created_by != g.current_user.id:
         return jsonify({"error": "Sadece ilanı oluşturan kişi silebilir."}), 403
+    order_error = _shipment_lock_error(listing)
+    if order_error:
+        return order_error
 
     image_url = listing.image_url
     try:

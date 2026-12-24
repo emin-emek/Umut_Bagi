@@ -599,13 +599,45 @@ function cargoCodeMarkup(l, note) {
 // Eşyayı alacak engelli bireyin gördüğü teslimat bilgisi
 function recipientDeliveryMarkup(l, button) {
     const id = Number(l.id);
-    const status = l.cargo_code
-        ? cargoCodeMarkup(l, "Bağışçı paketi bu kodla gönderecek.")
-        : "<p>Kargo kodunuz hazırlanıyor. Bağışçı adresinizi görmüyor.</p>";
+    const isNeed = l.listing_type === "need";
+    const senderName = escapeHtml((isNeed ? l.matched_donor_name : l.creator_name) || "Bağışçı");
+    const received = button(`closeListing(${id})`, "Teslim aldım", "btn--donate");
+    // Paket yola çıkmadan: ihtiyaç sahibi gönderiyi istemeyebilir, bağışı isteyen talebini geri çekebilir
+    const refuse = isNeed
+        ? button(`declineMatch(${id}, ${Number(l.matched_donor_id)})`, "Bu bana uygun değil", "btn--danger btn--sm")
+        : button(`cancelMatch(${id})`, "Talebimi geri çek", "btn--danger btn--sm");
+
+    if (l.shipment) {
+        const item = l.shipment.item ? `<strong>${escapeHtml(l.shipment.item)}</strong>` : "";
+        const isShop = l.shipment.source === "shop";
+        return {
+            created: isShop
+                ? `<p>${senderName} ihtiyacınızı üstlendi, yenisini alıyor.</p>${refuse}`
+                : `<p>${senderName} elindekini size gönderecek.${item ? ` Yazdığı özellikler: ${item}.` : ""}</p>${refuse}`,
+            paid: `<p>${senderName} sizin için ${item} aldı. Firma paketi hazırlıyor.</p>`,
+            in_transit: `<p>Paketiniz yolda.</p>${received}`,
+            arrived: `<p>Kargo, paketi teslim ettiğini bildirdi. Aldınız mı?</p>${received}`
+        }[l.shipment.status] || "";
+    }
     // Kargo kodu çıkmadan "Teslim aldım" denirse adres silinir ve paket gönderilemez
-    return `${status}
-        ${l.cargo_code ? button(`closeListing(${id})`, "Teslim aldım", "btn--donate") : ""}
-        ${l.listing_type === "donation" ? button(`cancelMatch(${id})`, "Talebimi geri çek", "btn--danger btn--sm") : ""}`;
+    return l.cargo_code
+        ? `${cargoCodeMarkup(l, "Bağışçı paketi bu kodla gönderecek.")}${received}`
+        : `<p>${senderName} eşyayı size gönderecek. Kargo kodu hazırlanıyor, adresinizi görmüyor.</p>${refuse}`;
+}
+
+// Gönderenin (bağışçının) gördüğü paket aşamaları; alıcının bilgileri hiç gelmez
+function shipmentStepsMarkup(l) {
+    const s = l.shipment;
+    const isShop = s.source === "shop";
+    const steps = isShop
+        ? ["Ödeme yapıldı", "Ürün hazırlanıp kargoya veriliyor", "Paket yolda", "Alıcı teslim aldığını onaylar"]
+        : [l.listing_type === "need" ? "İhtiyacı üstlendiniz" : "Bağışınız talep edildi",
+            "Paketi bu kodla kargoya verin", "Paket yolda", "Alıcı teslim aldığını onaylar"];
+    const current = { created: isShop ? 0 : 1, paid: 1, in_transit: 2, arrived: 3 }[s.status] ?? steps.length;
+    return `
+        ${isShop && s.item ? `<p><strong>${escapeHtml(s.item)}</strong>, ${escapeHtml(s.price)}</p>` : ""}
+        ${donorStepsMarkup(steps, current)}
+        <p><i class="fa-solid fa-lock" aria-hidden="true"></i> Teslimat adresi gizli</p>`;
 }
 
 // Bağışçının nerede olduğunu ve sırada ne yapacağını gösteren kısa liste
@@ -621,7 +653,23 @@ function donorStepsMarkup(steps, current) {
 function senderDeliveryMarkup(l, button) {
     const id = Number(l.id);
     const isNeed = l.listing_type === "need";
-    const first = isNeed ? "Teklifiniz kabul edildi" : "Bağışınız talep edildi";
+    const first = isNeed ? "İhtiyacı üstlendiniz" : "Bağışınız talep edildi";
+    const giveUp = isNeed ? button(`cancelMatch(${id})`, "Vazgeç", "btn--danger btn--sm") : "";
+    if (l.shipment) {
+        const code = encodeURIComponent(l.shipment.code);
+        if (l.shipment.status !== "created") return shipmentStepsMarkup(l);
+        if (l.shipment.source === "shop") {
+            return `<p>Siparişiniz ödeme bekliyor.</p><a href="/deneme-magaza/${code}" class="btn btn--need">Ödemeyi tamamla</a>${giveUp}`;
+        }
+        return `
+            ${shipmentStepsMarkup(l)}
+            <div class="cargo">
+                <strong>Kargo kodunuz</strong>
+                <code>${escapeHtml(l.shipment.code)}</code>
+                Üzerine adres yazmayın. Kargo ücretini siz ödersiniz.
+            </div>
+            <a href="/paket-etiketi/${code}" class="btn btn--donate">Paket etiketini aç</a>${giveUp}`;
+    }
     const parts = [];
     if (l.cargo_code) {
         parts.push(donorStepsMarkup([first, "Kargo kodunuz hazır", "Eşyayı paketleyip bu kodla şubeye bırakın", "Alıcı teslim aldığını onaylar"], 2));
@@ -630,14 +678,126 @@ function senderDeliveryMarkup(l, button) {
         parts.push(donorStepsMarkup([first, "Kargo kodunuz hazırlanıyor, burada görünecek", "Eşyayı paketleyip bu kodla şubeye bırakın", "Alıcı teslim aldığını onaylar"], 1));
         parts.push("<p>Şimdilik eşyayı paketleyip hazır tutabilirsiniz.</p>");
     }
-    if (isNeed) {
-        if (!l.cargo_code) {
-            const query = encodeURIComponent(l.title);
-            parts.push(`<a href="https://www.google.com/search?tbm=shop&q=${query}" target="_blank" rel="noopener noreferrer" class="btn btn--sm">Mağazalarda ara</a>`);
-        }
-        parts.push(button(`cancelMatch(${id})`, "Vazgeç", "btn--danger btn--sm"));
+    if (isNeed && !l.cargo_code) {
+        const query = encodeURIComponent(l.title);
+        parts.push(`<a href="https://www.google.com/search?tbm=shop&q=${query}" target="_blank" rel="noopener noreferrer" class="btn btn--sm">Mağazalarda ara</a>`);
     }
-    return parts.join("");
+    return parts.join("") + giveUp;
+}
+
+// --- "ELİMDE VAR" VE "ÜSTLEN" ---
+function openOwnModal(listingId) {
+    const listing = allListings.find(l => l.id === listingId);
+    if (!listing) return;
+    document.getElementById("form-own").reset();
+    document.getElementById("own-listing-id").value = listingId;
+    document.getElementById("own-need-title").textContent = listing.title;
+    document.getElementById("own-error").hidden = true;
+    renderDeviceQuestions(document.getElementById("own-specs"), listing.device, "offer", "own", listing.own_questions || []);
+    document.getElementById("own-modal").style.display = "flex";
+}
+
+function closeOwnModal() {
+    document.getElementById("own-modal").style.display = "none";
+}
+
+async function claimNeed(listingId, payload) {
+    const response = await fetch(`/api/listings/${listingId}/match`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+        body: JSON.stringify(payload)
+    });
+    return { ok: response.ok, data: await response.json() };
+}
+
+async function buyForNeed(listingId) {
+    try {
+        const { ok, data } = await claimNeed(listingId, { method: "buy" });
+        if (ok && data.shop_url) {
+            window.location.href = data.shop_url;
+            return;
+        }
+        showToast(data.error || "İşlem tamamlanamadı.", "danger");
+        loadListings();
+    } catch (err) {
+        showToast("Sunucu ile bağlantı hatası.", "danger");
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("form-own");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errorBox = document.getElementById("own-error");
+        errorBox.hidden = true;
+        try {
+            const listingId = Number(document.getElementById("own-listing-id").value);
+            const { ok, data } = await claimNeed(listingId,
+                { method: "own", specs: readDeviceAnswers(document.getElementById("own-specs")) });
+            if (ok) {
+                closeOwnModal();
+                showToast(data.message);
+                await loadListings();
+                showOwnListing(listingId);
+            } else {
+                errorBox.textContent = data.error || "İşlem tamamlanamadı.";
+                errorBox.hidden = false;
+                errorBox.scrollIntoView({ block: "center" });
+            }
+        } catch (err) {
+            showToast("Sunucu ile bağlantı hatası.", "danger");
+        }
+    });
+});
+
+// --- CİHAZ SORULARI: cihaz seçilince iki tarafa da aynı kısa sorular sorulur ---
+function deviceSchema() {
+    const source = document.getElementById("device-schema");
+    return source ? JSON.parse(source.textContent) : {};
+}
+
+// `only` verilirse yalnızca bu sorular ve hepsi zorunlu olarak gösterilir
+function renderDeviceQuestions(box, deviceKey, side, prefix, only = null) {
+    const fields = (deviceSchema()[deviceKey]?.fields || []).filter(f => !only || only.includes(f.key));
+    const required = only ? "required" : "";
+    box.innerHTML = fields.map(f => {
+        const id = `${prefix}-spec-${f.key}`;
+        const hint = side === "need" && f.key === "capacity" ? "" : f.hint; // Etiket yalnızca eşyası olanda var
+        const hints = [hint, side === "need" && f.private ? "İlanda görünmez, yalnızca eşleştirmede kullanılır." : ""].filter(Boolean).join(" ");
+        const describedBy = hints ? `aria-describedby="${id}-hint"` : "";
+        const control = f.options.length
+            ? `<select id="${id}" data-spec="${f.key}" ${required} ${describedBy}>
+                <option value="">${only ? "Seçin" : (side === "need" ? "Fark etmez veya bilmiyorum" : "Bilmiyorum")}</option>
+                ${f.options.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("")}</select>`
+            : `<input type="number" id="${id}" data-spec="${f.key}" min="${f.min}" max="${f.max}" step="1" inputmode="numeric" placeholder="${only ? "" : "Bilmiyorsanız boş bırakın"}" ${required} ${describedBy}>`;
+        return `<div class="field"><label for="${id}">${escapeHtml(f[side])}</label>${control}
+            ${hints ? `<span id="${id}-hint" class="hint">${escapeHtml(hints)}</span>` : ""}</div>`;
+    }).join("");
+}
+
+function readDeviceAnswers(box) {
+    return Object.fromEntries([...box.querySelectorAll("[data-spec]")].map(el => [el.dataset.spec, el.value.trim()]));
+}
+
+function setupDeviceQuestions(prefix, side) {
+    const select = document.getElementById(`${prefix}-device`);
+    const title = document.getElementById(`${prefix}-title`);
+    if (!select || !title) return;
+    let suggested = "";
+    select.addEventListener("change", () => {
+        renderDeviceQuestions(document.getElementById(`${prefix}-specs`), select.value, side, prefix);
+        // Başlık boşsa veya hâlâ bizim önerimizse cihazın adıyla doldurulur
+        if (!title.value.trim() || title.value === suggested) {
+            suggested = select.value === "other" ? "" : select.selectedOptions[0].textContent;
+            title.value = suggested;
+        }
+    });
+}
+
+function appendDevice(formData, prefix) {
+    formData.append("device", document.getElementById(`${prefix}-device`).value);
+    formData.append("specs", JSON.stringify(readDeviceAnswers(document.getElementById(`${prefix}-specs`))));
 }
 
 // İlanın durumuna ve bakan kişiye göre sağ sütunda gösterilecek bilgi ve düğmeler
@@ -650,25 +810,10 @@ function listingActionsMarkup(l, user) {
     const button = (action, label, variant = "") =>
         `<button type="button" onclick="${action}" class="btn ${variant}">${label}</button>`;
 
-    if (l.status === "closed") return "<p>Teslim edildi, ilan tamamlandı.</p>";
-
-    if (l.awaits_owner_approval) {
-        if (isOwner) {
-            const completed = Number(l.matched_donor_completed || 0);
-            return `
-                <div class="note note--warn">
-                    <strong>${partnerName}</strong> ihtiyacınızı karşılamak istiyor.
-                    ${completed ? `Daha önce ${completed} teslimat tamamladı.` : "Sitede henüz tamamladığı bir teslimat yok."}
-                </div>
-                ${button(`openAcceptModal(${id})`, "Kabul et", "btn--donate")}
-                ${button(`declineMatch(${id}, ${Number(l.matched_donor_id)})`, "Reddet")}`;
-        }
-        if (isPartner) {
-            return `${donorStepsMarkup(["Teklifiniz iletildi", "İhtiyaç sahibinin cevabı bekleniyor", "Kabul edince teslimat bilgisi burada görünecek"], 1)}
-                <p>Şu an yapmanız gereken bir şey yok. Cevap gelmeden eşya almayın veya göndermeyin.</p>
-                ${button(`cancelMatch(${id})`, "Teklifimi geri çek", "btn--danger btn--sm")}`;
-        }
-        return "<p>Bir bağışçının teklifi değerlendiriliyor.</p>";
+    if (l.status === "closed") {
+        return l.shipment && l.shipment.code
+            ? `<p><strong>Yardımınız ulaştı.</strong></p>${shipmentStepsMarkup(l)}`
+            : "<p>Teslim edildi, ilan tamamlandı.</p>";
     }
 
     if (l.status !== "open") {
@@ -704,8 +849,11 @@ function listingActionsMarkup(l, user) {
             : "<p>Talep edebilmek için önce raporunuzun onaylanması gerekiyor.</p>";
     }
     if (isNeed && user.role === "donor" && l.approval_status === "approved") {
-        return button(`matchListing(${id})`, "Bu ihtiyacı karşıla", "btn--donate")
-            + "<p>Elinizdeki eşyayı verebilir veya yenisini alabilirsiniz.</p>";
+        return button(`openOwnModal(${id})`, "Elimde var", "btn--donate")
+            + "<p>Elinizdekini kargoyla gönderirsiniz.</p>"
+            + (l.can_buy
+                ? button(`buyForNeed(${id})`, "Üstlen", "btn--need") + "<p>Yenisini anlaşmalı firmadan alırsınız.</p>"
+                : "");
     }
     return `<p>${isNeed ? "Bir bağışçı bekleniyor." : "Bir talep bekleniyor."}</p>`;
 }
@@ -732,7 +880,8 @@ function listingMarkup(l, user, index) {
                 <p class="listing-text">${escapeHtml(l.description)}</p>
                 <div class="listing-meta">
                     ${place ? `<span>${escapeHtml(place)}</span>` : ""}
-                    ${l.max_weight_kg ? `<span>En fazla ${Number(l.max_weight_kg)} kg taşır</span>` : ""}
+                    ${(l.specs || []).map(text => `<span>${escapeHtml(text)}</span>`).join("")}
+                    ${l.max_weight_kg && !(l.specs || []).length ? `<span>En fazla ${Number(l.max_weight_kg)} kg taşır</span>` : ""}
                     <span>${escapeHtml(l.creator_name)}</span>
                     ${l.creator_is_verified && l.listing_type === "need" ? `<span class="verified"><i class="fa-solid fa-check" aria-hidden="true"></i> ${report}</span>` : ""}
                 </div>
@@ -760,7 +909,9 @@ function displayListings(listings) {
     // Karşılık verilebilecek ilanlar üstte, tamamlananlar en altta
     const statusRank = { open: 0, matched: 1, closed: 2 };
     // Kullanıcının kararını bekleyen teklifler her zaman en üstte
-    const rank = l => (l.awaits_owner_approval && user && l.created_by === user.id ? -1 : statusRank[l.status] ?? 1);
+    // Kullanıcının kendi süren teslimatları her zaman en üstte
+    const isMine = l => user && (l.created_by === user.id || l.matched_donor_id === user.id);
+    const rank = l => (l.status === "matched" && isMine(l) ? -1 : statusRank[l.status] ?? 1);
     grid.innerHTML = [...listings]
         .sort((a, b) => rank(a) - rank(b))
         .map((l, index) => listingMarkup(l, user, index))
@@ -906,37 +1057,8 @@ async function matchListing(listingId) {
             }, 10);
         }
         return;
-    } else if (listing.listing_type === "need") {
-        if (!user || user.role !== "donor") {
-            showToast("İhtiyaç ilanlarına destek olabilmek için bağışçı girişi yapmanız gerekmektedir.", "danger");
-            return;
-        }
-
-        document.getElementById("offer-listing-id").value = listing.id;
-        document.getElementById("offer-title").textContent = listing.title;
-        document.getElementById("offer-place").textContent = listingPlace(listing);
-        document.getElementById("offer-modal").style.display = "flex";
     }
 }
-
-function closeOfferModal() {
-    document.getElementById("offer-modal").style.display = "none";
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-    const form = document.getElementById("form-offer");
-    if (!form) return;
-    form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const listingId = Number(document.getElementById("offer-listing-id").value);
-        const button = form.querySelector('[type="submit"]');
-        button.disabled = true;
-        const sent = await submitMatchRequest(listingId, {});
-        button.disabled = false;
-        closeOfferModal();
-        if (sent) showOwnListing(listingId);
-    });
-});
 
 // İşlemden sonra kişi, sıradaki adımın yazdığı ilana götürülür
 function showOwnListing(listingId) {
@@ -992,39 +1114,9 @@ async function sendMatchDecision(listingId, action, payload) {
 }
 
 function declineMatch(listingId, donorId) {
+    if (!confirm("Bu gönderiyi istemediğinizden emin misiniz? İlanınız yeniden yayınlanır.")) return;
     sendMatchDecision(listingId, "decline-match", { donor_id: donorId });
 }
-
-function openAcceptModal(listingId) {
-    const listing = allListings.find(l => l.id === listingId);
-    if (!listing) return;
-    const user = getLoggedInUser() || {};
-    document.getElementById("form-accept-match").reset();
-    document.getElementById("accept-listing-id").value = listing.id;
-    document.getElementById("accept-donor-id").value = listing.matched_donor_id;
-    document.getElementById("accept-donor-name").textContent = listing.matched_donor_name;
-    document.getElementById("accept-phone").value = listing.contact_phone || user.phone || "";
-    document.getElementById("accept-address").value = listing.contact_address || user.address || "";
-    document.getElementById("accept-modal").style.display = "flex";
-}
-
-function closeAcceptModal() {
-    document.getElementById("accept-modal").style.display = "none";
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-    const form = document.getElementById("form-accept-match");
-    if (!form) return;
-    form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const accepted = await sendMatchDecision(document.getElementById("accept-listing-id").value, "accept-match", {
-            donor_id: document.getElementById("accept-donor-id").value,
-            contact_phone: document.getElementById("accept-phone").value,
-            contact_address: document.getElementById("accept-address").value
-        });
-        if (accepted) closeAcceptModal();
-    });
-});
 
 async function cancelMatch(listingId) {
     if (!confirm("Bu işlemi iptal etmek istediğinizden emin misiniz? İlan tekrar yayınlanacaktır.")) return;
@@ -1144,6 +1236,12 @@ function setupPhotoDraft(imageInput) {
 function applyPhotoDraft(draft) {
     const messages = [];
     if (draft.recognized) {
+        const device = Object.entries(deviceSchema()).find(([, item]) => item.label.toLocaleLowerCase("tr") === draft.title.toLocaleLowerCase("tr"));
+        const select = document.getElementById("listing-device");
+        if (device && select && !select.value) {
+            select.value = device[0];
+            select.dispatchEvent(new Event("change"));
+        }
         const values = { "listing-title": draft.title, "listing-description": draft.description, "listing-category": draft.category };
         Object.entries(values).forEach(([id, value]) => {
             const field = document.getElementById(id);
@@ -1181,6 +1279,9 @@ function setupListingForm() {
         openModalBtn.style.display = (user && user.role === "donor") ? "inline-flex" : "none";
     }
 
+    setupDeviceQuestions("listing", "offer");
+    setupDeviceQuestions("need", "need");
+
     const openNeedBtn = document.getElementById("btn-new-need");
     if (openNeedBtn) {
         openNeedBtn.style.display = (user && user.role === "disabled") ? "inline-flex" : "none";
@@ -1204,6 +1305,7 @@ function setupListingForm() {
         setTimeout(() => {
             modalBackdrop.style.display = "none";
             if (form) form.reset();
+            document.getElementById("listing-specs").replaceChildren();
             if (removeImgBtn) removeImgBtn.click();
         }, 300);
     };
@@ -1304,8 +1406,7 @@ function setupListingForm() {
             formData.append("category", category);
             formData.append("description", description);
             formData.append("listing_type", "donation");
-            const maxWeight = document.getElementById("listing-max-weight").value.trim();
-            if (maxWeight) formData.append("max_weight_kg", maxWeight);
+            appendDevice(formData, "listing");
             if (cityEl && cityEl.value.trim()) formData.append("city", cityEl.value.trim());
             if (districtEl && districtEl.value.trim()) formData.append("district", districtEl.value.trim());
 
@@ -1367,6 +1468,7 @@ function setupListingForm() {
         setTimeout(() => {
             needModalBackdrop.style.display = "none";
             if (needForm) needForm.reset();
+            document.getElementById("need-specs").replaceChildren();
         }, 300);
     };
 
@@ -1404,6 +1506,7 @@ function setupListingForm() {
             formData.append("category", category);
             formData.append("description", description);
             formData.append("listing_type", "need");
+            appendDevice(formData, "need");
             formData.append("city", city);
             formData.append("district", district);
             formData.append("contact_phone", phone);
@@ -1927,16 +2030,14 @@ document.addEventListener("DOMContentLoaded", () => {
         const newNeedModal = document.getElementById("new-need-modal");
         const newDonationModal = document.getElementById("new-listing-modal");
         const voiceModal = document.getElementById("voice-assistant-modal");
-        const offerModal = document.getElementById("offer-modal");
-        const acceptModal = document.getElementById("accept-modal");
+        const ownModal = document.getElementById("own-modal");
 
         const isAnyModalOpen =
             (claimModal && claimModal.style.display !== "none") ||
             (newNeedModal && newNeedModal.style.display !== "none") ||
             (newDonationModal && newDonationModal.style.display !== "none") ||
             (voiceModal && voiceModal.style.display !== "none") ||
-            (offerModal && offerModal.style.display !== "none") ||
-            (acceptModal && acceptModal.style.display !== "none");
+            (ownModal && ownModal.style.display !== "none");
 
         if (!isAnyModalOpen) {
             loadListings(true);

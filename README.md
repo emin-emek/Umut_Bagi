@@ -50,14 +50,14 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 - **Aydınlatma ve Açık Rıza Ayrı:** Aydınlatma metni `/aydinlatma` sayfasındadır ve yalnızca "okudum" bilgisi alınır. Açık rıza ayrı metin ve ayrı kutudur; kayıtta (ihtiyaç sahibi rolü) ve rapor başvurusunda istenir. İkisi de metin özeti ve zaman damgasıyla `consent_records` tablosuna yazılır. Metinler `app/privacy.py` içindedir ve canlıya geçmeden önce hukukçu incelemesi gerektirir.
 - **Veri Minimizasyonu:** Kimlik kartı görüntüsü istenmez ve kabul edilmez. Barkod ve T.C. kimlik numarası Fernet ile şifreli saklanır, karar verilince silinir.
 - **Telefonla Hesap:** Kayıt ve giriş cep telefonuyla yapılır, e-posta isteğe bağlıdır. Teslimat adresi yalnızca ihtiyaç sahibinden istenir. Numara henüz SMS ile doğrulanmaz.
-- **Kargo Kodlu Teslimat:** Tek teslim şekli kargodur. Kargo ücretini bağışçı öder. İhtiyaç sahibi bağışçıyı kabul edince (veya bir bağışı talep edince) yönetici, "Kargo" sekmesinden alıcı bilgilerini kargo firmasının kurumsal ekranına girer ve firmanın verdiği gönderi kodunu kaydeder. Bağışçı yalnızca bu kodu görür; alıcının tam adı, telefonu ve adresi ona hiç gönderilmez. Elden teslim, bu bilgileri bağışçıya açtığı için kaldırılmıştır. Bu düzen bir kargo firmasıyla kurumsal anlaşma gerektirir.
+- **Adresi Gizli Teslimat:** Tek teslim şekli kargodur. İhtiyaç sahibi ilanı açarken cihaz sorularını ve adresini bir kez girer, ayrıca kabul istenmez. Bağışçı "Elimde var" derse eşyasını aynı sorularla tarif eder; uyuyorsa rastgele bir `UB-...` kodu alır. "Üstlen" derse uygun ürünü anlaşmalı firmadan alır. İki yolda da adresi yalnızca yönetici, "Kargo" sekmesinde paketin koduyla ve kayda geçerek açar; paket teslim edilince adres açılmaz. Kodun kendisi adres içermez. Kargo ücretini bağışçı öder. Deneme mağazası kapalıysa yönetici "Kargo" sekmesinden alıcı bilgilerini kargo firmasının ekranına girer ve firmanın verdiği kodu yazar.
 - **Adresin Silinmesi:** Alıcı "Teslim aldım" deyince ilandaki telefon ve adres silinir; onay verilmezse kod girildikten 30 gün sonra temizlik görevi siler.
 - **Yöneticiye İki Adımlı Giriş:** Yönetici ilk girişinde telefonundaki doğrulama uygulamasını karekodla bağlar, sonraki girişlerde 6 haneli kod girer. Telefonunu kaybeden yönetici için: `flask reset-admin-2fa --email ornek@vakif.org`.
 - **Denetim Kaydı:** Barkod, rapor ve alıcı adresi görüntüleme, karar, eşleşme onayı ve temizleme işlemleri `audit_logs` tablosuna kaydedilir.
 - **Tek Kimlik, Tek Onaylı Hesap:** Onayda T.C. kimlik numarasının anahtarlı özeti (HMAC) `users.tc_hash` sütununa yazılır; aynı numarayla ikinci hesap onaylanamaz. Özetin anahtarı `REPORT_ENCRYPTION_KEY` değerinden türetilir; bu anahtar değişirse eski özetler eşleşmez.
 - **İptal Edilebilen Oturum:** Oturumlar `user_sessions` tablosundadır; çıkışta silinir ve çerezin kopyası çalışmaz. Yönetici oturumu 8 saatte veya 30 dakika hareketsizlikte kapanır.
 - **Temizlenen İlan Görselleri:** Görseller EXIF/GPS bilgisi olmadan ve rastgele adla kaydedilir. Önceki sürümden kalan görseller için bir kez `flask clean-listing-images` çalıştırın.
-- **Eşleşme Sınırı:** Bir bağışçının en çok 3 cevap bekleyen teklifi, bir ihtiyaç sahibinin en çok 3 açık talebi olabilir. Cevaplanmayan teklif 72 saat sonra düşer.
+- **Eşleşme Sınırı:** Bir bağışçı en çok 3 ihtiyacı göndermeden üstlenebilir, bir ihtiyaç sahibinin en çok 3 açık talebi olabilir. Üstlenilip 72 saatte ödenmeyen veya kargoya verilmeyen ihtiyaç yeniden yayınlanır.
 - **Süreli Saklama ve İmha:** Karar verilmeyen başvuruların verileri en geç `REPORT_RETENTION_DAYS` (varsayılan 30) gün sonunda silinir. Docker kapsayıcısı temizliği (`purge_expired_reports.py`) saatte bir kendisi çalıştırır; Docker dışında bu betiği zamanlayıcıyla çalıştırın.
 - **PII Maskeleme & CSRF:** Sesli asistan girişlerindeki 11 haneli T.C. kimlik numarası gibi hassas veriler işlenmeden önce maskelenir; tüm yazma (POST/PUT/PATCH/DELETE) istekleri CSRF belirteci ile korunur.
 
@@ -147,8 +147,9 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `REGISTER_RATE_LIMIT` / `REGISTER_RATE_WINDOW_SECONDS` | `10` / `3600` | Aynı ağdan pencere (sn) başına açılabilecek yeni hesap; kayıt denemesi sınırı 5 katıdır. |
 | `SESSION_MAX_HOURS` | `336` | Oturumun en uzun süresi (saat). |
 | `ADMIN_SESSION_MAX_HOURS` / `ADMIN_SESSION_IDLE_MINUTES` | `8` / `30` | Yönetici oturumunun en uzun süresi (saat) ve hareketsizlik sınırı (dakika). |
-| `MAX_PENDING_OFFERS` / `MAX_ACTIVE_CLAIMS` | `3` / `3` | Bağışçının cevap bekleyen teklif, ihtiyaç sahibinin açık talep sınırı. |
-| `MATCH_OFFER_EXPIRE_HOURS` | `72` | Cevaplanmayan teklifin düşme süresi (saat). |
+| `MAX_PENDING_OFFERS` / `MAX_ACTIVE_CLAIMS` | `3` / `3` | Bağışçının üstlenip henüz göndermediği ihtiyaç, ihtiyaç sahibinin açık talep sınırı. |
+| `MATCH_OFFER_EXPIRE_HOURS` | `72` | Üstlenilip ödenmeyen veya kargoya verilmeyen ihtiyacın yeniden yayınlanma süresi (saat). |
+| `DELIVERY_CONFIRM_HOURS` | `72` | Kargo teslim ettiğini bildirdikten sonra alıcı onaylamazsa ilanın kapanma süresi (saat). |
 | `TRUSTED_PROXIES` | *(canlıda `private,cloudflare`)* | `X-Forwarded-For` başlığına güvenilecek vekiller (`private`, `cloudflare`, `none` veya CIDR). |
 | `REPORT_ENCRYPTION_KEY` | *(Fernet anahtarı)* | Şifreli PDF depolama için zorunlu 32-bayt URL-safe base64 Fernet anahtarı. |
 | `REPORT_RETENTION_DAYS` | `30` | Yüklenen şifreli sağlık raporlarının saklama süresi (gün). |
@@ -160,6 +161,8 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `SEED_USER_PASSWORD` | *(boş)* | *(Opsiyonel)* `seed.py` örnek hesaplarına atanacak parola (en az 8 karakter). |
 | `REPORT_STORAGE_DIR` | `instance/encrypted_reports` | *(Opsiyonel)* Şifreli rapor dosyalarının yazılacağı kalıcı dizin (`app/static` dışında olmalı). |
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |
+| `DEMO_SHOP_ENABLED` | `false` | Deneme mağazasını ve `UB-...` kargo kodlarını açar. "Üstlen" diyen bağışçı `/deneme-magaza` sayfasında öder. Yönetici paketi "Kargo" sekmesinde kodundan bulur, adresi açar ve aşamasını günceller. Kapalıysa kargo firmasının verdiği kodu yönetici girer. |
+| `PAYCELL_TEST_ENABLED` | `false` | Deneme mağazasının ödemesini Paycell'in herkese açık test ortamından geçirir. Yayımlanmış test kartı kullanılır, gerçek para çekilmez. Kapalıysa örnek ekran gösterilir. |
 | `EVREN_API_KEY` | *(boş)* | *(Opsiyonel)* evren.ssyz.org.tr üzerinden alınan `evren_llm_...` anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
 | `EVREN_MODEL` | `auto` | Kullanılacak EVREN AI model adı (`EVREN_API_BASE_URL` ile birlikte). |
 | `EVREN_VISION_MODEL` | `qwen3-vl-30b` | Fotoğraftan ilan için görsel model. Denemek için: `flask test-photo foto.jpg` |

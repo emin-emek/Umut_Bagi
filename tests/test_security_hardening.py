@@ -10,6 +10,7 @@ from app import create_app, db
 from app.models import Listing, UploadedDocument, User, UserSession, VerificationApplication
 from app.models.report import AuditLog, utc_now
 from app.services.identity import hash_tc
+from app.services.shipping import mark_picked_up
 from app.services.report_service import purge_expired_reports
 from tests.synthetic_docs import generate_valid_tc
 
@@ -205,9 +206,9 @@ def test_donor_cannot_lock_every_need(env):
     donor = env["login"]("donor")
     codes = [donor.post(f"/api/listings/{i}/match", json={}).status_code for i in needs]
     assert codes == [200, 200, 200, 409, 409]
-    # Kabul edilen teklif sınırdan düşer, başka bağışçı etkilenmez
-    accept = env["login"]("ayse").post(f"/api/listings/{needs[0]}/accept-match", json={"donor_id": env["ids"]["donor"]})
-    assert accept.status_code == 200
+    # Kargoya verilen paket sınırdan düşer, başka bağışçı etkilenmez
+    _get(Listing, needs[0]).cargo_code_at = utc_now()
+    db.session.commit()
     assert donor.post(f"/api/listings/{needs[3]}/match", json={}).status_code == 200
     assert env["login"]("donor2").post(f"/api/listings/{needs[4]}/match", json={}).status_code == 200
 
@@ -223,20 +224,22 @@ def test_recipient_cannot_claim_every_donation(env):
     assert ayse.post(f"/api/listings/{donations[3]}/match", json=CLAIM).status_code == 200
 
 
-def test_unanswered_offer_expires_but_accepted_match_stays(env):
-    waiting, accepted = (_listing(env, "ayse", "need", contact_phone="1", contact_address="x") for _ in range(2))
+def test_idle_claim_expires_but_shipped_package_stays(env):
+    env["app"].config["DEMO_SHOP_ENABLED"] = True
+    idle, shipped = (_listing(env, "ayse", "need", contact_phone="1", contact_address="x") for _ in range(2))
     donor = env["login"]("donor")
-    for listing_id in (waiting, accepted):
+    for listing_id in (idle, shipped):
         assert donor.post(f"/api/listings/{listing_id}/match", json={}).status_code == 200
-    env["login"]("ayse").post(f"/api/listings/{accepted}/accept-match", json={"donor_id": env["ids"]["donor"]})
+    mark_picked_up(_get(Listing, shipped).shipment)
+    db.session.commit()
 
     purge_expired_reports(now=utc_now() + timedelta(hours=71))
-    assert _get(Listing, waiting).status == "matched"
+    assert _get(Listing, idle).status == "matched"
     purge_expired_reports(now=utc_now() + timedelta(hours=73))
-    listing = _get(Listing, waiting)
-    assert (listing.status, listing.matched_donor_id, listing.match_requested_at) == ("open", None, None)
-    assert _get(Listing, accepted).status == "matched"
-    assert AuditLog.query.filter_by(action="match_offer_expired", listing_id=waiting).count() == 1
+    listing = _get(Listing, idle)
+    assert (listing.status, listing.matched_donor_id, listing.shipment) == ("open", None, None)
+    assert _get(Listing, shipped).status == "matched"
+    assert AuditLog.query.filter_by(action="match_offer_expired", listing_id=idle).count() == 1
 
 
 # --- Oturum iptali ---
@@ -256,6 +259,18 @@ def test_copied_cookie_dies_with_logout_but_other_devices_stay(env):
     assert phone.post("/api/auth/logout").status_code == 200
     assert stolen.get("/api/auth/me").status_code == 401
     assert laptop.get("/api/auth/me").status_code == 200
+
+
+def test_late_request_of_the_old_session_does_not_log_out_the_new_one(env):
+    client = env["login"]("donor")
+    late = _copy(env, client)
+    login = client.post("/api/auth/login", json={"email": "ayse@example.com", "password": PASSWORD})
+    assert login.status_code == 200
+    response = late.get("/api/listings")
+    # Eski oturum tanınmaz, ama cevabı tarayıcıdaki yeni çerezi de ezmez
+    assert response.status_code == 200 and "Set-Cookie" not in response.headers
+    assert late.get("/api/auth/me").status_code == 401
+    assert client.get("/api/auth/me").status_code == 200
 
 
 def test_cookie_without_server_session_is_refused(env):

@@ -177,6 +177,8 @@ def ensure_schema_columns(app):
                 ("max_weight_kg", "INTEGER"),
                 ("offered_need_ids", "TEXT"),
                 ("offered_at", datetime_type),
+                ("device", "VARCHAR(40)"),
+                ("specs", "TEXT"),
             ):
                 if column not in existing_columns:
                     db.session.execute(text(f"ALTER TABLE listings ADD COLUMN {column} {sql_type}"))
@@ -199,6 +201,14 @@ def ensure_schema_columns(app):
                 db.session.execute(
                     text("ALTER TABLE verification_applications ADD COLUMN report_reference_encrypted TEXT")
                 )
+        # Kabul adımı kalktı: bekleyen eski teklifler, adres gizli kalacağı için kargoyla eşleşmiş sayılır
+        db.session.execute(
+            text(
+                "UPDATE listings SET match_confirmed_at = COALESCE(match_requested_at, CURRENT_TIMESTAMP), "
+                "delivery_method = 'cargo' "
+                "WHERE listing_type = 'need' AND status = 'matched' AND match_confirmed_at IS NULL"
+            )
+        )
         db.session.commit()
         if "users" in inspector.get_table_names():
             _update_user_rules(inspect(db.engine))
@@ -243,6 +253,10 @@ def create_app(test_config=None):
         DOC_CLASSIFIER_MEDIUM_THRESHOLD=float(os.environ.get("DOC_CLASSIFIER_MEDIUM_THRESHOLD", "0.70")),
         TESSERACT_CMD=os.environ.get("TESSERACT_CMD") or "",
         TESSDATA_DIR=os.environ.get("TESSDATA_DIR") or "",
+        # Deneme mağazası ve UB kargo kodları: gerçek ödeme almaz, gerçek ürün göndermez
+        DEMO_SHOP_ENABLED=os.environ.get("DEMO_SHOP_ENABLED", "false").strip().lower() == "true",
+        # Deneme mağazasındaki ödemeyi Paycell'in test ortamından geçirir (gerçek para çekilmez)
+        PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "false").strip().lower() == "true",
         ENABLE_DEMO_LOGIN=os.environ.get("ENABLE_DEMO_LOGIN", "false").lower() == "true",
         REPORT_STORAGE_DIR=os.environ.get("REPORT_STORAGE_DIR")
         or os.path.join(app.instance_path, "encrypted_reports"),
@@ -257,6 +271,7 @@ def create_app(test_config=None):
         SESSION_MAX_HOURS=int(os.environ.get("SESSION_MAX_HOURS", "336")),
         ADMIN_SESSION_MAX_HOURS=int(os.environ.get("ADMIN_SESSION_MAX_HOURS", "8")),
         ADMIN_SESSION_IDLE_MINUTES=int(os.environ.get("ADMIN_SESSION_IDLE_MINUTES", "30")),
+        DELIVERY_CONFIRM_HOURS=int(os.environ.get("DELIVERY_CONFIRM_HOURS", "72")),
         MAX_PENDING_OFFERS=int(os.environ.get("MAX_PENDING_OFFERS", "3")),
         MAX_ACTIVE_CLAIMS=int(os.environ.get("MAX_ACTIVE_CLAIMS", "3")),
         MATCH_OFFER_EXPIRE_HOURS=int(os.environ.get("MATCH_OFFER_EXPIRE_HOURS", "72")),
@@ -328,12 +343,14 @@ def create_app(test_config=None):
 
     from app.security import init_csrf
     from app.routes import api_bp
+    from app.routes.shipments import shipment_pages_bp
     from app.routes.pages import pages_bp
 
     init_csrf(app)
 
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(pages_bp)
+    app.register_blueprint(shipment_pages_bp)
 
     @app.errorhandler(413)
     @app.errorhandler(RequestEntityTooLarge)
