@@ -93,11 +93,10 @@ class User(db.Model):
         rewarded = Listing.status.in_(('matched', 'closed'))
         # 1. Kendi açtığı bağış ilanının eşleşmiş veya teslim edilmiş olması
         donations_matched = Listing.query.filter_by(created_by=self.id, listing_type='donation').filter(rewarded).count()
-        # 2. Başkasının açtığı ihtiyaç ilanını üstlenmiş veya teslim etmiş olması
-        # (ihtiyaç sahibinin henüz kabul etmediği teklifler puan kazandırmaz)
+        # 2. Başkasının açtığı ihtiyaç ilanını karşılamış olması (yalnızca üstlenmek puan kazandırmaz)
         needs_fulfilled = (
             Listing.query.filter_by(matched_donor_id=self.id, listing_type='need')
-            .filter(rewarded, Listing.match_confirmed_at.isnot(None))
+            .filter(db.or_(Listing.status == 'closed', Listing.cargo_code_at.isnot(None)))
             .count()
         )
         

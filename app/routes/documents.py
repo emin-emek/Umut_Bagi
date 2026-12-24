@@ -218,6 +218,20 @@ def get_document_config():
     )
 
 
+def _covered_needs(application, *statuses):
+    """
+    Başvurunun kapsadığı ihtiyaç ilanları. Rapor kişiye aittir: başvuru belirli bir ilana bağlanmadıysa
+    karar, kişinin verilen durumlardaki bütün ihtiyaç ilanlarına uygulanır.
+    """
+    if application.listing:
+        return [application.listing]
+    return Listing.query.filter(
+        Listing.created_by == application.user_id,
+        Listing.listing_type == "need",
+        Listing.approval_status.in_(statuses),
+    ).all()
+
+
 @documents_bp.route("/documents/applications", methods=["POST"])
 @login_required
 @rate_limit("doc_app_create", "DOC_UPLOAD_RATE_LIMIT", "DOC_UPLOAD_RATE_WINDOW_SECONDS", 30, 300)
@@ -283,9 +297,9 @@ def create_verification_application():
         )
         db.session.add(application)
         # Reddedilen ilan için yeni başvuru, tekil rapor akışında olduğu gibi ilanı yeniden incelemeye alır
-        if listing and listing.approval_status in ("rejected", "insufficient_document"):
-            listing.approval_status = "pending_verification"
-            listing.rejection_reason = None
+        for need in _covered_needs(application, "rejected", "insufficient_document"):
+            need.approval_status = "pending_verification"
+            need.rejection_reason = None
         db.session.flush()
 
         _sync_application_and_user_statuses(application)
@@ -461,6 +475,7 @@ def upload_application_document(application_id):
             validated=validated,
             slot=slot,
             max_pages=limits["max_pdf_pages"],
+            account_name=g.current_user.name,
         )
     except Exception as exc:
         current_app.logger.error(
@@ -836,6 +851,7 @@ def admin_review_document_application(application_id):
     try:
         if result == "verified":
             claim_identity(application.user, tc_no)
+        needs = _covered_needs(application, "pending_verification")
         application.official_verification_status = result
         application.verification_reviewed_at = reviewed_at
         application.verification_reviewer_id = g.current_user.id
@@ -849,26 +865,26 @@ def admin_review_document_application(application_id):
             application.user.is_verified = True
             # Boşsa rapor süreklidir; tarih geçince onay kendiliğinden düşer
             application.user.report_expiry_date = valid_until
-            if application.listing:
-                application.listing.approval_status = "approved"
-                application.listing.rejection_reason = None
+            for need in needs:
+                need.approval_status = "approved"
+                need.rejection_reason = None
         elif result == "unverified":
             application.disability_report_status = "officially_rejected"
             application.donation_eligibility_status = "rejected"
             safe_reason = public_reason or "Raporunuz doğrulanamadı."
             application.user_message = safe_reason[:500]
-            if application.listing:
-                application.listing.approval_status = "rejected"
-                application.listing.rejection_reason = application.user_message
+            for need in needs:
+                need.approval_status = "rejected"
+                need.rejection_reason = application.user_message
         else:
             application.disability_report_status = "insufficient_document"
             application.donation_eligibility_status = "insufficient_document"
             application.user_message = (
                 "Verdiğiniz bilgi veya belge yeterli olmadı. Barkodunuzu kontrol edip yeniden başvurun."
             )
-            if application.listing:
-                application.listing.approval_status = "insufficient_document"
-                application.listing.rejection_reason = application.user_message
+            for need in needs:
+                need.approval_status = "insufficient_document"
+                need.rejection_reason = application.user_message
 
         # Başka geçerli bir manuel onayı kalmayan kullanıcının onaylı durumu kaldırılır
         if result != "verified" and not user_has_active_verification(application.user_id):

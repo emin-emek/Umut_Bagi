@@ -6,7 +6,7 @@ from app.services.documents.classifier import (
     HybridDocumentClassifier,
     SLOT_EXPECTED_CLASS,
 )
-from app.services.documents.consistency import USER_MESSAGES
+from app.services.documents.consistency import USER_MESSAGES, account_name_in_text
 from app.services.documents.extractors import (
     build_non_pii_extraction_summary,
     extract_fields_for_class,
@@ -34,6 +34,21 @@ class DocumentAnalysisResult:
     steps: List[Dict[str, str]] = field(default_factory=list)
 
 
+# Ad ilk okumada bulunamazsa yeniden okunacak en fazla sayfa (kişi bilgisi ilk sayfalardadır)
+_REREAD_PAGES = 2
+
+
+def _find_account_name(name: str, pages: List[PreprocessedPage], ocr_result: OCRResult, engine: OCREngine) -> bool:
+    if account_name_in_text(ocr_result.full_text, name):
+        return True
+    reread = getattr(engine, "reread_images", None)
+    if reread is None:
+        return False
+    return any(
+        account_name_in_text(text, name) for text in reread(pages[:_REREAD_PAGES], ocr_result.orientation_angle)
+    )
+
+
 def analyze_document_bytes(
     raw_bytes: bytes,
     is_pdf: bool,
@@ -41,6 +56,7 @@ def analyze_document_bytes(
     max_pages: int = 10,
     ocr_engine: Optional[OCREngine] = None,
     classifier: Optional[HybridDocumentClassifier] = None,
+    account_name: Optional[str] = None,
 ) -> DocumentAnalysisResult:
     """
     Tek bir belge için uçtan uca gerçek backend işleme hattı:
@@ -88,6 +104,9 @@ def analyze_document_bytes(
     # 5. Belge alanlarını çıkarma (yalnızca okunabilir desteklenen belgelerde)
     expected_class = SLOT_EXPECTED_CLASS.get(slot, "")
     extracted = extract_fields_for_class(classification.predicted_class, ocr_result)
+    if account_name and classification.predicted_class == "DISABILITY_REPORT":
+        # Raporun metni saklanmaz; yalnızca hesaptaki adın içinde geçip geçmediği tutulur
+        extracted["account_name_in_text"] = _find_account_name(account_name, pages, ocr_result, engine)
     steps.append(
         {
             "step": 4,
@@ -145,6 +164,7 @@ def analyze_validated_upload(
     max_pages: int = 10,
     ocr_engine: Optional[OCREngine] = None,
     classifier: Optional[HybridDocumentClassifier] = None,
+    account_name: Optional[str] = None,
 ) -> DocumentAnalysisResult:
     return analyze_document_bytes(
         raw_bytes=validated.raw_bytes,
@@ -153,4 +173,5 @@ def analyze_validated_upload(
         max_pages=max_pages,
         ocr_engine=ocr_engine,
         classifier=classifier,
+        account_name=account_name,
     )

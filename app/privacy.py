@@ -13,7 +13,7 @@ from app import db
 from app.models.report import ConsentRecord
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v6"
+NOTICE_VERSION = "aydinlatma-v8"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -38,10 +38,16 @@ def notice_sections():
         "Kargoyla teslimde alıcının adı, telefonu ve adresi yalnızca kargo firmasına iletilir. Bağışçı "
         "telefon ve adresi görmez; ilandaki kısaltılmış adı ve kargo kodunu görür. Gönderiyi oluşturan yetkili yönetici bilgileri görür ve her "
         "görüntüleme kayda geçer.",
-        "Alıcı elden teslimi kendisi seçerse adı, telefonu ve adresi eşleştiği bağışçıya gösterilir.",
-        "Sesle doldurma özelliğini kullanırsanız konuşmanız, tarayıcınızın ses tanıma hizmeti tarafından yazıya "
+        "Sesle doldurma özelliğini kullanırsanız konuşmanız (parolanızı sesle söylerseniz o da), tarayıcınızın ses tanıma hizmeti tarafından yazıya "
         "çevrilir. Özelliği kullanmak zorunda değilsiniz; aynı bilgileri yazabilirsiniz.",
     ]
+    if config.get("DEMO_SHOP_ENABLED"):
+        transfer[0] = (
+            "Kargoyla teslimde alıcının adı, telefonu ve adresi yalnızca kargo firmasına iletilir. Yetkili yönetici "
+            "paketi kodundan bulup bilgileri açar; her görüntüleme kayda geçer ve paket teslim edilince bir daha "
+            "açılamaz. Bağışçı ve ürünü satan firma telefon ve adresi görmez; bağışçı ilandaki kısaltılmış adı ve "
+            "paketin aşamasını görür."
+        )
     if config.get("EVREN_API_KEY"):
         transfer.append(
             "Sesle ilan hazırlarken yazdığınız metin, ad, telefon, e-posta ve adres gibi bilgiler gizlendikten "
@@ -70,8 +76,8 @@ def notice_sections():
             "İhtiyaç sahibinin telefonu ve adresi: eşyanın size ulaştırılabilmesi için. Bağışçıdan adres istemiyoruz. Hukuki sebep: m. 5/2-c.",
             "Engelli birey olduğunuz bilgisi ve sağlık kurulu raporunuz: ihtiyaç ilanı açma ve bağış talep etme "
             "hakkınızı doğrulamak için. Hukuki sebep: açık rızanız (m. 6/3-a).",
-            "İlan metinleriniz: ihtiyacınıza uyan bağışları size önermek için otomatik karşılaştırılır; sırayı bekleme süreniz belirler. Sağlık "
-            "bilgileriniz kullanılmaz ve siz \"Evet\" demeden bağış ayrılmaz. Hukuki sebep: m. 5/2-c.",
+            "İlan metinleriniz ve cihaz sorularına verdiğiniz cevaplar: ihtiyacınıza uyan bağışları size önermek için otomatik karşılaştırılır; sırayı bekleme süreniz belirler. "
+            "Kilo ve genişlik cevaplarınız ilanda gösterilmez. Raporunuzdaki bilgiler kullanılmaz ve siz \"Evet\" demeden bağış ayrılmaz. Hukuki sebep: m. 5/2-c.",
             "İşlem kayıtları: güvenlik ve denetim için. Hukuki sebep: meşru menfaat (m. 5/2-f).",
             "Kimlik kartı görüntüsü istemiyoruz.",
         ]),

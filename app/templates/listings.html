@@ -10,20 +10,20 @@
 <option value="Diğer">Diğer</option>
 {% endmacro %}
 
-{% macro delivery_choice(name) %}
-<fieldset>
-    <legend>Eşyayı nasıl teslim almak istersiniz?</legend>
-    <div class="choices">
-        <label class="choice">
-            <input type="radio" name="{{ name }}" value="cargo" checked>
-            <span><strong>Kargoyla</strong> <small>Bağışçı telefonunuzu ve adresinizi görmez, yalnızca kargo kodu alır. Kargo ücretini bağışçı öder.</small></span>
-        </label>
-        <label class="choice">
-            <input type="radio" name="{{ name }}" value="hand">
-            <span><strong>Elden</strong> <small>Tam adınız, telefonunuz ve adresiniz bağışçıya gösterilir.</small></span>
-        </label>
-    </div>
-</fieldset>
+{% macro device_select(prefix, label) %}
+<div class="field">
+    <label for="{{ prefix }}-device">{{ label }}</label>
+    <select id="{{ prefix }}-device" required>
+        <option value="" disabled selected>Seçin</option>
+        {% for key, device in device_schema.items() %}<option value="{{ key }}">{{ device.label[0]|upper }}{{ device.label[1:] }}</option>
+        {% endfor %}<option value="other">Listede yok, başka bir şey</option>
+    </select>
+</div>
+<div id="{{ prefix }}-specs" class="specs" aria-live="polite"></div>
+{% endmacro %}
+
+{% macro delivery_note() %}
+<p class="note note--ok">Eşya kargoyla gelir, ücretini bağışçı öder. Bağışçı telefonunuzu ve adresinizi görmez.</p>
 {% endmacro %}
 
 {% block content %}
@@ -85,11 +85,6 @@
                         <span id="doc-disability-report-status" class="hint" aria-live="polite"></span>
                         <span id="doc-limits-hint" class="hint">JPEG, JPG, PNG (en fazla 10 MB) veya PDF (en fazla 20 MB, 10 sayfa).</span>
                     </div>
-                </div>
-
-                <div class="field">
-                    <label for="report-listing-select">Bu başvuru bir ilanınızla mı ilgili? <span class="optional">(isteğe bağlı)</span></label>
-                    <select id="report-listing-select"><option value="">Hayır, üyeliğim için</option></select>
                 </div>
 
                 <label class="check">
@@ -177,8 +172,9 @@
                 </div>
             </div>
             <div id="photo-draft-status" class="note" aria-live="polite" hidden></div>
+            {{ device_select('listing', 'Ne bağışlıyorsunuz?') }}
             <div class="field">
-                <label for="listing-title">Ne bağışlıyorsunuz?</label>
+                <label for="listing-title">İlan başlığı</label>
                 <input type="text" id="listing-title" placeholder="Örn: Katlanır tekerlekli sandalye" required>
             </div>
             <div class="field">
@@ -188,11 +184,6 @@
             <div class="field">
                 <label for="listing-category">Kategori</label>
                 <select id="listing-category" required><option value="" disabled selected>Seçin</option>{{ categories() }}</select>
-            </div>
-            <div class="field">
-                <label for="listing-max-weight">En fazla kaç kilo taşıyor? <span class="optional">(isteğe bağlı)</span></label>
-                <input type="text" id="listing-max-weight" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" aria-describedby="listing-max-weight-hint">
-                <span id="listing-max-weight-hint" class="hint">Tekerlekli sandalye, yürüteç ve yatak gibi ürünlerin etiketinde yazar. Bilmiyorsanız boş bırakın.</span>
             </div>
             <div class="field-row">
                 <div class="field">
@@ -222,9 +213,10 @@
             <button type="button" id="btn-close-need-modal" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <form id="form-new-need" class="modal-body form">
+            {{ device_select('need', 'Neye ihtiyacınız var?') }}
             <div class="field">
-                <label for="need-title">Neye ihtiyacınız var?</label>
-                <input type="text" id="need-title" placeholder="Örn: Katlanır tekerlekli sandalye">
+                <label for="need-title">İlan başlığı</label>
+                <input type="text" id="need-title" placeholder="Örn: Katlanır tekerlekli sandalye" required>
             </div>
             <div class="field">
                 <label for="need-description">Biraz anlatın</label>
@@ -252,7 +244,7 @@
                 <label for="need-address">Teslimat adresi</label>
                 <textarea id="need-address" rows="2" placeholder="Mahalle, sokak, numara, daire" required></textarea>
             </div>
-            <p class="note">İlanınız yönetici onayından sonra yayınlanır. Adınız kısaltılarak görünür; telefon ve adresiniz ilanda görünmez.</p>
+            <p class="note">Raporunuz onaylıysa ilanınız hemen yayınlanır, değilse onaylanınca yayınlanır. Adınız kısaltılarak görünür. Telefonunuzu, adresinizi, kilo ve genişlik cevaplarınızı bağışçı görmez. Bir bağışçı üstlenince ürün kargoyla adresinize gelir.</p>
             <div class="modal-actions">
                 <button type="button" id="btn-cancel-need-modal" class="btn">Vazgeç</button>
                 <button type="submit" class="btn btn--need">İlanı gönder</button>
@@ -269,7 +261,7 @@
             <button type="button" id="btn-close-claim-modal" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <form id="form-claim-listing" class="modal-body form">
-            {{ delivery_choice('claim-delivery') }}
+            {{ delivery_note() }}
             <input type="hidden" id="claim-listing-id">
             <div class="field">
                 <label for="claim-name">Ad soyad</label>
@@ -291,58 +283,29 @@
     </div>
 </div>
 
-<!-- Bağışçı bir ihtiyacı üstlenmeden önce ne olacağını görür -->
-<div class="modal" id="offer-modal" role="dialog" aria-modal="true" aria-labelledby="offer-modal-title" style="display: none;">
+<!-- Bağışçının elindeki eşya ihtiyaca uyuyor mu? -->
+<div class="modal" id="own-modal" role="dialog" aria-modal="true" aria-labelledby="own-modal-title" style="display: none;">
     <div class="modal-panel">
         <div class="modal-head">
-            <h2 id="offer-modal-title">Bu ihtiyacı karşılamak istiyor musunuz?</h2>
-            <button type="button" data-modal-close onclick="closeOfferModal()" class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <h2 id="own-modal-title">Elinizdeki eşyayı gönderin</h2>
+            <button type="button" data-modal-close onclick="closeOwnModal()" class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-        <form id="form-offer" class="modal-body form">
-            <p><strong id="offer-title"></strong> <span id="offer-place" class="muted"></span></p>
-            <input type="hidden" id="offer-listing-id">
-            <h3>Bundan sonra ne olacak?</h3>
-            <ol class="numbered">
-                <li>Teklifiniz ihtiyaç sahibine iletilir. {{ offer_expire_hours }} saat içinde kabul etmezse teklifiniz düşer.</li>
-                <li>Kabul ederse nasıl teslim almak istediğini seçer: kargoyla veya elden.</li>
-                <li>Kargoda size bir gönderi kodu veririz, paketi bu kodla şubeye bırakırsınız. <strong>Kargo ücretini siz ödersiniz.</strong> Elden teslimde alıcının telefonunu ve adresini görürsünüz.</li>
-            </ol>
-            <p class="hint">Elinizdeki eşyayı verebilir veya yenisini alabilirsiniz. Kabul edilmeden eşya almayın veya göndermeyin.</p>
+        <form id="form-own" class="modal-body form">
+            <p>İhtiyaç: <strong id="own-need-title"></strong></p>
+            <input type="hidden" id="own-listing-id">
+            <div id="own-specs" class="specs"></div>
+            <label class="check"><input type="checkbox" required> <span>Eşya sağlam, temiz ve kullanıma hazır.</span></label>
+            <p class="note">Uyuyorsa size bir kargo kodu vereceğiz, alıcının adresini görmezsiniz. <strong>Kargo ücretini siz ödersiniz.</strong> Paketi {{ offer_expire_hours }} saat içinde kargoya vermezseniz ihtiyaç başkalarına açılır.</p>
+            <p id="own-error" class="note note--danger" role="alert" hidden></p>
             <div class="modal-actions">
-                <button type="button" onclick="closeOfferModal()" class="btn">Vazgeç</button>
-                <button type="submit" class="btn btn--donate">Teklifi gönder</button>
+                <button type="button" onclick="closeOwnModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Kargo kodunu al</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Bağışçının kabulü ve teslim şekli -->
-<div class="modal" id="accept-modal" role="dialog" aria-modal="true" aria-labelledby="accept-modal-title" style="display: none;">
-    <div class="modal-panel">
-        <div class="modal-head">
-            <h2 id="accept-modal-title">Bağışçıyı kabul edin</h2>
-            <button type="button" data-modal-close onclick="closeAcceptModal()" class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-        </div>
-        <form id="form-accept-match" class="modal-body form">
-            <p><strong id="accept-donor-name"></strong> ihtiyacınızı karşılayacak.</p>
-            <input type="hidden" id="accept-listing-id">
-            <input type="hidden" id="accept-donor-id">
-            {{ delivery_choice('accept-delivery') }}
-            <div class="field">
-                <label for="accept-phone">Telefon</label>
-                <input type="tel" id="accept-phone" autocomplete="tel" maxlength="20" required>
-            </div>
-            <div class="field">
-                <label for="accept-address">Teslimat adresi</label>
-                <textarea id="accept-address" rows="3" placeholder="Mahalle, sokak, numara, daire, ilçe, il" required></textarea>
-            </div>
-            <div class="modal-actions">
-                <button type="button" onclick="closeAcceptModal()" class="btn">Vazgeç</button>
-                <button type="submit" class="btn btn--donate">Kabul et</button>
-            </div>
-        </form>
-    </div>
-</div>
+<script type="application/json" id="device-schema">{{ device_schema|tojson }}</script>
 
 <!-- Sesli ilan asistanı -->
 <div class="modal" id="voice-assistant-modal" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title" style="display: none; opacity: 0; pointer-events: none;">

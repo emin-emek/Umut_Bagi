@@ -3,7 +3,7 @@ import math
 import os
 import shutil
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -238,6 +238,14 @@ class TesseractOCREngine(OCREngine):
                     best_angle = angle
 
         return best_text, best_words, best_conf, False, best_angle
+
+    def reread_images(self, pages: List[PreprocessedPage], angle: int = 0) -> Iterator[str]:
+        """Sayfaları, PDF'in içindeki metne bakmadan ve farklı yerleşim varsayımlarıyla yeniden okur."""
+        if not self.is_available():
+            return
+        for page in pages:
+            for image, psm in ((page.enhanced_gray, 6), (page.enhanced_gray, 11), (page.binarized, 4)):
+                yield self._run_image_ocr(_rotate_90(image, angle), page.page_index, psm=psm)[0]
 
     def recognize_pages(self, pages: List[PreprocessedPage]) -> OCRResult:
         all_words: List[OCRWord] = []

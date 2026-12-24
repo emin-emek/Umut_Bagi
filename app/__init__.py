@@ -177,6 +177,8 @@ def ensure_schema_columns(app):
                 ("max_weight_kg", "INTEGER"),
                 ("offered_need_ids", "TEXT"),
                 ("offered_at", datetime_type),
+                ("device", "VARCHAR(40)"),
+                ("specs", "TEXT"),
             ):
                 if column not in existing_columns:
                     db.session.execute(text(f"ALTER TABLE listings ADD COLUMN {column} {sql_type}"))
@@ -184,8 +186,8 @@ def ensure_schema_columns(app):
                 db.session.execute(
                     text("ALTER TABLE listings ADD COLUMN delivery_method VARCHAR(10) NOT NULL DEFAULT 'cargo'")
                 )
-                # Eski eşleşmelerde taraflar birbirinin bilgisini zaten görüyordu; elden teslim olarak sürer
-                db.session.execute(text("UPDATE listings SET delivery_method = 'hand' WHERE status = 'matched'"))
+            else:
+                db.session.execute(text("UPDATE listings SET delivery_method = 'cargo' WHERE delivery_method = 'hand'"))
         if "verification_applications" in inspector.get_table_names():
             existing_columns = {col["name"] for col in inspector.get_columns("verification_applications")}
             if "verification_channel" not in existing_columns:
@@ -199,6 +201,14 @@ def ensure_schema_columns(app):
                 db.session.execute(
                     text("ALTER TABLE verification_applications ADD COLUMN report_reference_encrypted TEXT")
                 )
+        # Kabul adımı kalktı: bekleyen eski teklifler, adres gizli kalacağı için kargoyla eşleşmiş sayılır
+        db.session.execute(
+            text(
+                "UPDATE listings SET match_confirmed_at = COALESCE(match_requested_at, CURRENT_TIMESTAMP), "
+                "delivery_method = 'cargo' "
+                "WHERE listing_type = 'need' AND status = 'matched' AND match_confirmed_at IS NULL"
+            )
+        )
         db.session.commit()
         if "users" in inspector.get_table_names():
             _update_user_rules(inspect(db.engine))
@@ -243,6 +253,11 @@ def create_app(test_config=None):
         DOC_CLASSIFIER_MEDIUM_THRESHOLD=float(os.environ.get("DOC_CLASSIFIER_MEDIUM_THRESHOLD", "0.70")),
         TESSERACT_CMD=os.environ.get("TESSERACT_CMD") or "",
         TESSDATA_DIR=os.environ.get("TESSDATA_DIR") or "",
+        # Deneme mağazası ve UB kargo kodları: gerçek ödeme almaz, gerçek ürün göndermez.
+        # Gerçek kullanıcı alınmadan önce "false" yapılmalıdır.
+        DEMO_SHOP_ENABLED=os.environ.get("DEMO_SHOP_ENABLED", "true").strip().lower() == "true",
+        # Deneme mağazasındaki ödemeyi Paycell'in test ortamından geçirir (gerçek para çekilmez)
+        PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "true").strip().lower() == "true",
         ENABLE_DEMO_LOGIN=os.environ.get("ENABLE_DEMO_LOGIN", "false").lower() == "true",
         REPORT_STORAGE_DIR=os.environ.get("REPORT_STORAGE_DIR")
         or os.path.join(app.instance_path, "encrypted_reports"),
@@ -250,13 +265,14 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=False,
-        VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "20")),
+        VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "30")),
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
         LOGIN_RATE_LIMIT=int(os.environ.get("LOGIN_RATE_LIMIT", "10")),
         LOGIN_RATE_WINDOW_SECONDS=int(os.environ.get("LOGIN_RATE_WINDOW_SECONDS", "900")),
         SESSION_MAX_HOURS=int(os.environ.get("SESSION_MAX_HOURS", "336")),
         ADMIN_SESSION_MAX_HOURS=int(os.environ.get("ADMIN_SESSION_MAX_HOURS", "8")),
         ADMIN_SESSION_IDLE_MINUTES=int(os.environ.get("ADMIN_SESSION_IDLE_MINUTES", "30")),
+        DELIVERY_CONFIRM_HOURS=int(os.environ.get("DELIVERY_CONFIRM_HOURS", "72")),
         MAX_PENDING_OFFERS=int(os.environ.get("MAX_PENDING_OFFERS", "3")),
         MAX_ACTIVE_CLAIMS=int(os.environ.get("MAX_ACTIVE_CLAIMS", "3")),
         MATCH_OFFER_EXPIRE_HOURS=int(os.environ.get("MATCH_OFFER_EXPIRE_HOURS", "72")),
@@ -328,12 +344,14 @@ def create_app(test_config=None):
 
     from app.security import init_csrf
     from app.routes import api_bp
+    from app.routes.shipments import shipment_pages_bp
     from app.routes.pages import pages_bp
 
     init_csrf(app)
 
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(pages_bp)
+    app.register_blueprint(shipment_pages_bp)
 
     @app.errorhandler(413)
     @app.errorhandler(RequestEntityTooLarge)
@@ -382,6 +400,40 @@ def create_app(test_config=None):
             click.echo(f"  Durum: {draft['description'] or '-'}")
             click.echo(f"  Bağışçıya sorulacak: {' '.join(draft['questions']) or '-'}")
             click.echo(f"  Kişi görünüyor: {'evet' if draft['person_visible'] else 'hayır'}")
+
+    @app.cli.command("test-report")
+    @click.argument("path", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--name", prompt="Hesaptaki ad soyad")
+    def test_report_command(path, name):
+        """Raporun nasıl okunduğunu bilgisayarda dener; hiçbir şey kaydetmez, ad ve numarayı ekrana yazmaz."""
+        from app.services.documents.consistency import check_report_against_account
+        from app.services.documents.ocr_engine import get_default_ocr_engine
+        from app.services.documents.pipeline import analyze_document_bytes
+
+        engine = get_default_ocr_engine()
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        try:
+            analysis = analyze_document_bytes(raw, raw.startswith(b"%PDF"), "disability_report", account_name=name)
+        except (RuntimeError, ValueError) as exc:
+            raise click.ClickException(str(exc))
+        fields = analysis.extracted_fields.get("fields") or {}
+        read_name = (fields.get("full_name") or {}).get("value")
+        result = check_report_against_account({
+            "predicted_class": analysis.classification.predicted_class,
+            "confidence_tier": analysis.classification.confidence_tier,
+            "extracted": analysis.extracted_fields,
+        }, name)
+        yes_no = lambda value: "evet" if value else "hayır"
+        click.echo(f"Belge türü: {analysis.classification.predicted_class}")
+        click.echo(f"Yazının kaynağı: {'PDF içindeki metin' if analysis.ocr.used_embedded_text else 'görüntüden okuma'}")
+        click.echo(f"Okuma güveni: %{analysis.ocr.avg_confidence * 100:.0f}, kelime: {len(analysis.ocr.words)}")
+        click.echo(f"Tesseract kurulu: {yes_no(engine.is_available())}, Türkçe verisi: {yes_no(engine.has_turkish_data())}")
+        masked = " ".join(word[0] + "*" * (len(word) - 1) for word in (read_name or "").split())
+        click.echo(f"'Adı Soyadı' yanından okunan: {masked or 'okunamadı'}")
+        click.echo(f"Hesaptaki ad raporda bulundu: {yes_no(analysis.extracted_fields.get('account_name_in_text'))}")
+        click.echo(f"T.C. kimlik no bulundu: {yes_no((fields.get('tc_no') or {}).get('value'))}")
+        click.echo(f"Sonuç: {result.status} ({', '.join(result.reasons)})")
 
     @app.cli.command("create-admin")
     @click.option("--email", prompt="E-posta")

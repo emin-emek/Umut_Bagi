@@ -7,7 +7,7 @@ from app import create_app, db, ensure_schema_columns
 from app.models.listing import Listing
 from app.models.user import User
 from app.services.phone import normalize_mobile
-from app.services.voice_assistant import analyze_voice_registration, clean_spoken_address
+from app.services.voice_assistant import clean_spoken_address, parse_registration_answer
 
 PASSWORD = "GucluParola123!"
 ADDRESS = "Umut Mah. 5. Sok. No: 3, Konak/İzmir"
@@ -79,48 +79,37 @@ def test_invalid_mobile_numbers(value):
     assert normalize_mobile(value) is None
 
 
-def _converse(*sentences):
-    result, draft = None, None
-    for sentence in sentences:
-        result = analyze_voice_registration(sentence, draft)
-        draft = result["draft"]
-    return result
+@pytest.mark.parametrize("field,spoken,expected", [
+    ("role", "ihtiyacım var", "disabled"),
+    ("role", "destek ihtiyacım var", "disabled"),
+    ("role", "destek olacağım", "donor"),
+    ("role", "bir ihtiyacı karşılamak istiyorum", "donor"),
+    ("role", "bilmiyorum", None),
+    ("name", "benim adım ayşe nur demir", "Ayşe Nur Demir"),
+    ("name", "Umut Bağış", "Umut Bağış"),
+    ("name", "Ayşe", None),
+    ("phone", "sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi", "0532 123 45 67"),
+    ("phone", "0532 123", None),
+    ("place", "İzmir Konak'ta yaşıyorum", "Konak/İzmir"),
+    ("place", "kadirli osmaniye", "Kadirli/Osmaniye"),
+    ("place", "İzmir'de yaşıyorum", None),
+    ("street", "adresim Hastane Mahallesi 5. Sokak numara on iki daire dört", "Hastane Mahallesi 5. Sokak No: 12 Daire: 4"),
+])
+def test_voice_answer_fills_only_the_asked_field(field, spoken, expected):
+    value, message = parse_registration_answer(field, spoken)
+    assert value == expected
+    assert bool(message) is (expected is None)
 
 
-def test_voice_single_sentence_separates_address_from_other_fields():
-    draft = _converse(
-        "Ben Ayşe Demir ihtiyaç sahibiyim adresim İzmir Konak Umut Mahallesi Hastane Caddesi numara on iki "
-        "daire dört telefonum 0532 123 45 67"
-    )
-    assert draft["is_complete"]
-    assert draft["draft"]["address"] == "İzmir Konak Umut Mahallesi Hastane Caddesi No: 12 Daire: 4"
-    assert draft["draft"]["phone"] == "0532 123 45 67"
-    assert draft["draft"]["name"] == "Ayşe Demir"
+def test_password_is_never_accepted_by_the_voice_endpoint(app):
+    assert _post(app.test_client(), "/api/voice/register-parse", field="password", transcript="1 2 3").status_code == 400
 
 
-def test_voice_never_asks_for_email_and_asks_missing_address_parts():
-    first = _converse("Ben Ayşe Demir ihtiyacım var", "0532 123 45 67")
-    assert first["draft"]["awaiting_field"] == "adres"
-    result = _converse("Ben Ayşe Demir ihtiyacım var", "0532 123 45 67", "Hastane Mahallesi 5. Sokak numara üç")
-    assert result["draft"]["awaiting_field"] == "adres_il"
-    assert result["draft"]["role"] == "disabled"
-    result = _converse("Ben Ayşe Demir ihtiyacım var", "0532 123 45 67", "Hastane Mahallesi 5. Sokak numara üç", "Kadirli Osmaniye")
-    assert result["is_complete"]
-    assert result["draft"]["address"] == "Hastane Mahallesi 5. Sokak No: 3, Kadirli Osmaniye"
-    assert "eposta" not in result["missing_fields"]
-
-
-def test_voice_donor_is_not_asked_for_address():
-    result = _converse("Benim adım Ahmet Yılmaz bağış yapmak istiyorum telefonum 0532 123 45 67")
-    assert result["is_complete"]
-    assert result["draft"]["role"] == "donor" and result["draft"]["address"] is None
-
-
-def test_voice_can_correct_phone_after_completion():
-    result = _converse("Ben Ayşe Demir ihtiyaç sahibiyim telefonum 0532 123 45 67 adresim İzmir Konak Umut Mahallesi no 3",
-                       "telefonum 0533 111 22 33")
-    assert result["draft"]["phone"] == "0533 111 22 33"
-    assert "Umut" in result["draft"]["address"]
+@pytest.mark.parametrize("password,status", [
+    ("12345678", 400), ("98765432", 400), ("11111111", 400), ("32123456", 400), ("48151623", 201),
+])
+def test_guessable_numeric_passwords_are_refused(app, password, status):
+    assert _register(app, password=password).status_code == status
 
 
 def test_spoken_address_numbers():

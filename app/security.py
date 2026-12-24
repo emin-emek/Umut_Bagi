@@ -306,11 +306,13 @@ def get_current_user():
         if isinstance(token, str)
         else None
     )
-    user = db.session.get(User, user_id) if record is not None else None
+    if record is None:
+        # Çerez silinmez: hesap değiştirirken geç kalan eski bir istek, yeni açılan oturumun çerezini silebilir
+        return None
+    user = db.session.get(User, user_id)
     now = utc_now()
     if user is None or _session_is_expired(record, user, now):
-        if record is not None:
-            _revoke_current_session()
+        _revoke_current_session()
         session.clear()
         return None
 

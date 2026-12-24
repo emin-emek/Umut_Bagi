@@ -1,5 +1,6 @@
 import io
 import os
+import unicodedata
 from datetime import timedelta
 
 import pytest
@@ -12,7 +13,7 @@ from app.models.report import AuditLog
 from app.models.user import User
 from app.security import reset_rate_limits
 from app.services.documents.classifier import HybridDocumentClassifier
-from app.services.documents.consistency import USER_MESSAGES, check_report_against_account
+from app.services.documents.consistency import USER_MESSAGES, account_name_in_text, check_report_against_account
 from app.services.documents.extractors import (
     extract_disability_report,
     validate_tc_kimlik_no,
@@ -185,6 +186,13 @@ def test_report_is_compared_with_the_account_name():
     assert status(_doc()) == "MATCH"  # Türkçe/ASCII farkı eşleşmeyi bozmaz
     assert status(_doc(name="AYSE DEMIB")) == "MANUAL_REVIEW"  # Tek karakter OCR hatası ret değildir
     assert status(_doc(name="MEHMET YILMAZ")) == "MISMATCH"
+    assert status(_doc(name="DEMİR AYŞE")) == "MATCH"  # Soyadı önce yazılmış
+    assert status(_doc(), account="ayşe DEMİR") == "MATCH"
+    assert status(_doc(name="AYŞE NUR DEMİR")) == "MANUAL_REVIEW"
+    # Ad yanlış yerden okunmuş ama raporda geçiyorsa "eşleşmiyor" denmez
+    elsewhere = _doc(name="MEHMET YILMAZ")
+    elsewhere["extracted"]["account_name_in_text"] = True
+    assert status(elsewhere) == "MANUAL_REVIEW"
     assert status(_doc(valid=False)) == "MANUAL_REVIEW"
     assert status(_doc(tier="low")) == "MANUAL_REVIEW"
     assert status(_doc(tc_no=None)) == "INCOMPLETE"
@@ -192,6 +200,42 @@ def test_report_is_compared_with_the_account_name():
     assert status(None) == "INCOMPLETE"
     assert status(_doc(cls="UNREADABLE")) == "UNREADABLE"
     assert status(_doc(cls="PASSPORT")) == "MANUAL_REVIEW"
+
+
+@pytest.mark.parametrize("line", [
+    "Adı Soyadı: AYŞE DEMİR Baba Adı: MEHMET", "Adı Soyadı : AYŞE DEMİR Doğum Tarihi: 14.05.2016",
+    "Adı: AYŞE Soyadı: DEMİR", unicodedata.normalize("NFD", "Adı Soyadı: AYŞE DEMİR"),
+])
+def test_name_is_not_mixed_with_the_next_column(line):
+    words = [OCRWord(text=w, confidence=0.95, bbox=(0, 0, 1, 1)) for w in line.split()]
+    fields = extract_disability_report(OCRResult(full_text=line, words=words, avg_confidence=0.95))["fields"]
+    assert fields["full_name"]["value"] == "AYŞE DEMİR"
+
+
+def test_account_name_is_searched_in_the_whole_report():
+    text = "Hasta: DEMİR AYŞE\nBaba Adı: MEHMET"
+    assert account_name_in_text(text, "ayşe demir")
+    assert not account_name_in_text(text, "Zeynep Kaya")
+    assert not account_name_in_text(text, "Ayşe")
+    for written in ("A Y Ş E  D E M İ R", "AYŞEDEMİR", "AYŞE\nBaba Adı\nDEMİR"):
+        assert account_name_in_text(written, "Ayşe Demir")
+    assert not account_name_in_text("AYŞE " + "kelime " * 20 + "DEMİR", "Ayşe Demir")
+
+
+def test_page_image_is_read_when_pdf_text_layer_is_broken():
+    import pymupdf
+
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_image(page.rect, stream=make_png_bytes(make_disability_report_image(generate_valid_tc("123456789"), "AYŞE DEMİR")))
+    page.insert_text((50, 50), "ENGELLI SAGLIK KURULU RAPORU\nAdi Soyadi: AYxxE DExxR\nRapor No: 12345\nRapor Tarihi: 18.03.2025",
+                     render_mode=3)
+    raw = pdf.tobytes()
+    mine = analyze_document_bytes(raw, True, "disability_report", account_name="ayşe demir")
+    assert mine.ocr.used_embedded_text and mine.classification.predicted_class == "DISABILITY_REPORT"
+    assert mine.extracted_fields["account_name_in_text"] is True
+    other = analyze_document_bytes(raw, True, "disability_report", account_name="Zeynep Kaya")
+    assert other.extracted_fields["account_name_in_text"] is False
 
 
 # --- 4. Uçtan Uca API Akışı, Şifreleme, Bağımsız Durumlar ve KVKK ---

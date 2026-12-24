@@ -14,6 +14,7 @@ from sqlalchemy.orm import joinedload
 from app import db
 from app.models.listing import Listing
 from app.models.report import utc_now
+from app.services import device_specs
 from app.services.voice_assistant import tr_lower
 
 _ASCII = str.maketrans("çğıöşüâîû", "cgiosuaiu")
@@ -108,46 +109,68 @@ def _power(text):
     return "akülü" if powered else "manuel"
 
 
+def listing_device(listing):
+    """İlanda seçilen cihaz; seçilmemişse (eski veya sesle açılmış ilan) metinden anlaşılan cihaz."""
+    chosen = getattr(listing, "device", None)
+    if chosen:
+        return next((device for device in DEVICE_TYPES if device.key == chosen), None)
+    return detect_device(listing.title, listing.description)
+
+
+def known_values(listing, device):
+    """İlandaki cevaplar; sorulara cevap verilmemişse aynı bilgi ilan metninden okunur."""
+    values = dict(getattr(listing, "spec_values", None) or {})
+    text = _fold(f"{listing.title} {listing.description}")
+    if device.key == "wheelchair":
+        power = _power(text)
+        if "power" not in values and power:
+            values["power"] = _fold(power)
+        if "folding" not in values and _FOLDING.search(text):
+            values["folding"] = "evet"
+        if "size" not in values and _CHILD.search(text):
+            values["size"] = "cocuk"
+    if device.key == "hearing_battery" and "battery" not in values and _BATTERY_SIZE.search(text):
+        values["battery"] = set(_BATTERY_SIZE.findall(text))
+    if getattr(listing, "max_weight_kg", None):
+        values["capacity"] = listing.max_weight_kg
+    return values
+
+
 def check_suitability(need, donation):
     """Bağış ihtiyaca uyuyorsa gerekçeli sonucu, uymuyorsa None döndürür."""
-    device = detect_device(need.title, need.description)
-    offered = detect_device(donation.title, donation.description)
+    device = listing_device(need)
+    offered = listing_device(donation)
     if device is None or offered is None or device.key != offered.key:
         return None
 
-    need_text = _fold(f"{need.title} {need.description}")
-    donation_text = _fold(f"{donation.title} {donation.description}")
+    wanted, given = known_values(need, device), known_values(donation, device)
+    conflicts, unknown = device_specs.compare(device.key, wanted, given)
+    if conflicts:
+        return None
+    unknown = {item.key for item in unknown}
     result = Suitability(device=device)
 
-    if device.key == "wheelchair":
-        wanted, given = _power(need_text), _power(donation_text)
-        if wanted and given and wanted != given:
-            return None
-        if wanted and given:
-            result.reasons.append(f"İstediğiniz gibi {given}")
-            result.score += 3
-        elif wanted:
-            result.warnings.append("Akülü mü manuel mi olduğu ilanda yazmıyor.")
-        if _FOLDING.search(need_text):
-            if _FOLDING.search(donation_text):
-                result.reasons.append("Katlanabiliyor")
-                result.score += 2
-            else:
-                result.warnings.append("Katlanıp katlanmadığı ilanda yazmıyor.")
-        wants_child, is_child = bool(_CHILD.search(need_text)), bool(_CHILD.search(donation_text))
-        if wants_child and is_child:
-            result.reasons.append("Çocuk boyu")
-            result.score += 2
-        elif is_child:
-            result.warnings.append("Bu, çocuk boyu bir ürün.")
-        elif wants_child:
-            result.warnings.append("Çocuk boyu olup olmadığı ilanda yazmıyor.")
+    def confirm(key, reason, points, missing):
+        if key in unknown:
+            result.warnings.append(missing)
+        elif key in wanted:
+            result.reasons.append(reason)
+            result.score += points
+
+    confirm("power", f"İstediğiniz gibi {'akülü' if given.get('power') == 'akulu' else 'manuel'}", 3,
+            "Akülü mü manuel mi olduğu ilanda yazmıyor.")
+    if wanted.get("folding") == "evet":
+        confirm("folding", "Katlanabiliyor", 2, "Katlanıp katlanmadığı ilanda yazmıyor.")
+    if "size" in wanted:
+        is_child = wanted["size"] == "cocuk"
+        confirm("size", "Çocuk boyu" if is_child else "Yetişkin boyu", 2,
+                "Çocuk boyu olup olmadığı ilanda yazmıyor.")
+    elif given.get("size") == "cocuk":
+        result.warnings.append("Bu, çocuk boyu bir ürün.")
+    confirm("width", f"Oturma genişliği {given.get('width')} cm", 2, "Oturma genişliği ilanda yazmıyor.")
 
     if device.key == "hearing_battery":
-        wanted, given = set(_BATTERY_SIZE.findall(need_text)), set(_BATTERY_SIZE.findall(donation_text))
-        if wanted and given:
-            if not wanted & given:
-                return None
+        if "battery" in wanted and "battery" in given:
             result.reasons.append("Pil numarası aynı")
             result.score += 3
         else:
@@ -157,8 +180,8 @@ def check_suitability(need, donation):
         result.reasons.append(f"Sizinle aynı ilde: {donation.city}")
         result.score += 4
     if device.bears_weight:
-        if donation.max_weight_kg:
-            result.reasons.append(f"En fazla {donation.max_weight_kg} kilo taşıyor")
+        if given.get("capacity"):
+            result.reasons.append(f"En fazla {given['capacity']} kilo taşıyor")
             result.score += 1
         else:
             result.warnings.append("En fazla kaç kilo taşıdığı ilanda yazmıyor.")

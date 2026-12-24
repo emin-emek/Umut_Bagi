@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -118,9 +119,20 @@ def _normalize_date(raw: Optional[str]) -> Tuple[Optional[str], bool]:
     return None, False
 
 
+# Tablolu raporlarda ad ile aynı satırda duran diğer başlıklar; ad bu noktada biter
+_NEXT_LABEL_RE = re.compile(
+    r"\b(?:baba|anne|ana)\s+adi\b|\bsoyadi\b|\bdogum\b|\bcinsiyet|\bt\s*\.?\s*c\b|\bkimlik\b|\buyru|\byasi?\b|\brapor\b"
+    r"|\btarih|\btelefon|\badres|\bprotokol|\bdosya\b|\bveli\b|\bvasi\b|\bbasvuru"
+)
+
+
 def _clean_name_value(raw: Optional[str]) -> Optional[str]:
     if not raw:
         return None
+    raw = re.sub(r"\s+", " ", raw).strip()
+    next_label = _NEXT_LABEL_RE.search(normalize_for_matching(raw))
+    if next_label:
+        raw = raw[:next_label.start()]
     # Satır sonundaki etiket kalıntılarını ve gereksiz sembolleri temizle
     text = re.sub(r"[^A-Za-zÇĞİÖŞÜçğıöşü\s\-]", " ", raw)
     text = re.sub(r"\s+", " ", text).strip()
@@ -244,7 +256,8 @@ def extract_disability_report(ocr_result: OCRResult) -> Dict[str, Any]:
 
     Belgede bulunmayan hiçbir alanı üretmez veya tahmin etmez.
     """
-    text = ocr_result.full_text or ""
+    # PDF metninde "Ş", "İ" gibi harfler iki parçaya ayrılmış olabilir; birleştirilmezse ad bölünür
+    text = unicodedata.normalize("NFC", ocr_result.full_text or "")
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
 
     tc_field = _select_best_tc(text, ocr_result)
@@ -263,7 +276,7 @@ def extract_disability_report(ocr_result: OCRResult) -> Dict[str, Any]:
         first_val = " ".join(parts[:-1])
         surname_val = parts[-1]
     else:
-        raw_first = _extract_labeled_value(lines, [r"(?<!soy)\badi\b(?!\s*soyadi)"])
+        raw_first = _extract_labeled_value(lines, [r"(?<!soy)(?<!baba )(?<!anne )(?<!ana )(?<!hastane )\badi\b(?!\s*soyadi)"])
         raw_sur = _extract_labeled_value(lines, [r"\bsoyadi\b"])
         first_val = _clean_name_value(raw_first)
         surname_val = _clean_name_value(raw_sur)

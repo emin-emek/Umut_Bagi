@@ -985,101 +985,6 @@ def normalize_spoken_phone(text: str) -> Optional[str]:
     return None
 
 
-def normalize_spoken_email(text: str) -> Optional[str]:
-    """Konuşma metninden ('ayşe nokta demir et gmail nokta com' dahil) e-posta çıkarır."""
-    raw = (text or "").strip()
-    if not raw:
-        return None
-
-    direct = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", raw)
-    if direct:
-        # E-posta ASCII'dir; tr_lower "GMAIL" -> "gmaıl" dönüşümüyle adresi bozar
-        return direct.group(0).lower()
-
-    low = tr_lower(raw)
-    # Türkçe karakterleri e-posta adayı için sadeleştir
-    trans = str.maketrans("çğıöşü", "cgiosu")
-    norm = low.translate(trans)
-    norm = re.sub(r"\b(kuyruklu a|et isareti|at isareti|et|at)\b", "@", norm)
-    norm = re.sub(r"\b(nokta|dot)\b", ".", norm)
-    norm = re.sub(r"\b(alt tire|alttire|underscore)\b", "_", norm)
-    norm = re.sub(r"\b(tire|eksi)\b", "-", norm)
-    # @ ve . çevresindeki boşlukları birleştir
-    norm = re.sub(r"\s*@\s*", "@", norm)
-    norm = re.sub(r"\s*\.\s*", ".", norm)
-    norm = re.sub(r"\s*_\s*", "_", norm)
-    norm = re.sub(r"\s*-\s*", "-", norm)
-    # Kullanıcı adı içindeki olası boşlukları (örn: "ayse demir@gmail.com" -> "aysedemir@gmail.com" ya da son 1-2 parça)
-    match = re.search(r"([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})", norm)
-    if match:
-        return match.group(1)
-    return None
-
-
-_NAME_STOP_PREFIXES = (
-    "ihtiya", "bağış", "destek", "engel", "yardım", "hasta", "görme", "işitme", "ortopedik", "tekerlekli",
-    "kayıt", "kaydol", "hesap", "telefon", "numara", "adres", "mail", "posta", "bir", "ve", "olarak",
-)
-
-
-def _extract_name_from_registration(text: str) -> Optional[str]:
-    patterns = [
-        r"\b(?:benim\s+adım|adım|ismim)\s+([^\W\d_]+(?:\s+[^\W\d_]+){1,2})",
-        r"\bben\s+([^\W\d_]+(?:\s+[^\W\d_]+){1,2})",
-    ]
-    for pat in patterns:
-        m = re.search(pat, text or "", re.IGNORECASE)
-        if m:
-            filtered = []
-            for w in m.group(1).split():
-                if tr_lower(w).startswith(_NAME_STOP_PREFIXES):
-                    break
-                filtered.append(tr_capitalize(w))
-            if filtered:
-                return " ".join(filtered)
-    return None
-
-
-_ADDRESS_MARKER = re.compile(
-    r"(?<!posta )(?<!mail )\b(?:(?:açık|teslimat|ev|tam)\s+)*adres(?:im|imiz|i)?\b\s*(?:ise\b)?[\s:,]*", re.IGNORECASE
-)
-# Adresin ardından söylenen başka bir bilgi adrese karışmaz
-_NEXT_FIELD_MARKER = re.compile(
-    r"[\s,.;]*\b(?:ve\s+)?(?:cep\s+telefon|telefon|(?:cep\s+)?numaram\b|e[- ]?posta|e[- ]?mail|mail|benim\s+adım|adım\b|ismim\b)",
-    re.IGNORECASE,
-)
-_STREET_WORD = re.compile(
-    r"\b(?:mahalle\w*|mah\b|sokak|sokağı|sok\b|cadde\w*|cad\b|bulvar\w*|köy\w*|site\w*|apartman\w*|küme\s+ev\w*)",
-    re.IGNORECASE,
-)
-
-
-def _split_address(text: str) -> Tuple[Optional[str], str]:
-    """Konuşmadaki adresi ve adres dışında kalan metni ayırır."""
-    marker = _ADDRESS_MARKER.search(text)
-    if marker:
-        start, body = marker.start(), marker.end()
-    else:
-        street = _STREET_WORD.search(text)
-        if not street:
-            return None, text
-        # "adresim" denmediyse adres, il adıyla veya mahalle/sokak adından önceki kelimeyle başlar
-        words = [w for w in re.finditer(r"[^\s,]+", text[:street.start()])]
-        if not words:
-            start = street.start()
-        else:
-            start = words[-1].start()
-            for word in words:
-                if tr_lower(_clean_location_token(word.group(0))) in TURKISH_PROVINCES:
-                    start = word.start()
-                    break
-        body = start
-    following = _NEXT_FIELD_MARKER.search(text, body)
-    end = following.start() if following else len(text)
-    address = clean_spoken_address(text[body:end])
-    return (address or None), f"{text[:start]} {text[end:]}".strip()
-
-
 def _spoken_number(words: str) -> Optional[int]:
     """'yüz yirmi beş' gibi söylenen küçük sayıları rakama çevirir."""
     total = 0
@@ -1119,114 +1024,59 @@ def clean_spoken_address(text: str) -> str:
     return _ADDRESS_NUMBER.sub(write_number, cleaned)
 
 
-def _parse_mobile(text: str) -> Optional[str]:
-    return normalize_mobile(normalize_spoken_phone(text) or "")
+_NAME_FILLERS = {"ben", "benim", "adım", "ismim", "adim", "soyadım", "soyadim", "ve", "evet", "şey"}
+_PLACE_FILLERS = {
+    "ben", "biz", "yaşıyorum", "oturuyorum", "ikamet", "ediyorum", "ili", "ilinde", "ilçesi", "ilçesinde", "il", "ilçe",
+    "ve", "evet", "şey", "şehrinde",
+}
 
 
-def _detect_role(low: str, answering: bool) -> Optional[str]:
-    donor = ["bağışçı", "bagisci", "destekçi", "destekci", "bağış yap", "bagis yap", "bağışla", "yardım et",
-             "yardim et", "destek ol", "karşıla"]
-    needs = ["ihtiyaç", "ihtiyac", "engelli", "hasta", "tekerlekli", "görme", "işitme", "ortopedik"]
-    if answering:
-        donor += ["bağış", "bagis", "destek", "yardım"]
-    if any(k in low for k in donor):
+def _spoken_words(text: str, fillers) -> List[str]:
+    return [tr_capitalize(w) for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)?", text) if tr_lower(w) not in fillers]
+
+
+def _answer_role(text: str) -> Optional[str]:
+    low = tr_lower(text)
+    if any(k in low for k in ("karşıla", "bağış", "destek ol", "destekçi", "yardım et")):
         return "donor"
-    return "disabled" if any(k in low for k in needs) else None
+    if any(k in low for k in ("ihtiya", "engelli", "ihtiyac")):
+        return "disabled"
+    return "donor" if "destek" in low or "yardım" in low else None
 
 
-def analyze_voice_registration(transcript: str, current_draft: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _answer_name(text: str) -> Optional[str]:
+    words = _spoken_words(text, _NAME_FILLERS)
+    return " ".join(words) if 2 <= len(words) <= 5 else None
+
+
+def _answer_place(text: str) -> Optional[str]:
+    city, district = _extract_location(" ".join(_spoken_words(text, _PLACE_FILLERS)))
+    return f"{district}/{city}" if city and district else None
+
+
+def _answer_street(text: str) -> Optional[str]:
+    street = clean_spoken_address(re.sub(r"^\s*(?:(?:açık|ev)\s+)?adresim\b", "", text, flags=re.IGNORECASE))
+    return street if len(street) >= 5 else None
+
+
+# Sesli kayıtta sırayla sorulan alanlar: cevabı ayıklayan işlev ve anlaşılmadığında söylenecek cümle
+REGISTRATION_ANSWERS = {
+    "role": (_answer_role, "Anlayamadım. İhtiyacım var veya destek olacağım deyin."),
+    "name": (_answer_name, "Adınızı ve soyadınızı birlikte söyleyin."),
+    "phone": (
+        lambda text: normalize_mobile(normalize_spoken_phone(text) or ""),
+        "Numarayı tam duyamadım. Sıfır beş ile başlayan numarayı baştan söyleyin.",
+    ),
+    "place": (_answer_place, "İl ve ilçeyi anlayamadım. Önce ili, sonra ilçeyi söyleyin. Örneğin İzmir Konak."),
+    "street": (_answer_street, "Adresi anlayamadım. Mahalle, sokak ve kapı numarasını söyleyin."),
+}
+
+
+def parse_registration_answer(field: str, transcript: str) -> Tuple[Optional[str], Optional[str]]:
     """
-    Sesli kayıt asistanı: konuşma metninden ad soyad, rol, telefon ve (ihtiyaç sahibinde) adresi çıkarır,
-    eksik alan varsa sorusunu üretir. E-posta sorulmaz; kişi kendisi söylerse eklenir.
-    Ham kişisel veriler harici yapay zekâ hizmetine gönderilmez, ayrıştırma tamamen yereldir.
+    Sesli kayıtta tek bir sorunun cevabını ayıklar; (değer, hata cümlesi) döndürür. Cevap yalnızca sorulan
+    alana yazılır, böylece bilgiler birbirine karışmaz. Metin hiçbir dış hizmete gönderilmez.
     """
-    raw = (transcript or "").strip()
-    draft = {
-        key: value for key, value in (current_draft or {}).items() if value is None or isinstance(value, str)
-    }
-    awaiting = draft.get("awaiting_field")
-    name, role, email = draft.get("name"), draft.get("role"), draft.get("email")
-    phone, address = normalize_mobile(draft.get("phone")), draft.get("address")
-
-    if awaiting in ("adres", "adres_detay", "adres_il"):
-        # Adres sorulduysa cevabın tamamı adrestir; içindeki "Hastane" veya sayılar başka alana yazılmaz
-        spoken, _ = _split_address(raw) if _ADDRESS_MARKER.search(raw) else (clean_spoken_address(raw), "")
-        if awaiting == "adres" or not address or (_STREET_WORD.search(address) and _STREET_WORD.search(spoken or "")):
-            address = spoken
-        elif spoken:
-            address = f"{address}, {spoken}" if awaiting == "adres_il" else f"{spoken}, {address}"
-    else:
-        spoken_address, rest = _split_address(raw)
-        address = spoken_address or address
-        low = tr_lower(rest)
-
-        # Dolu bir alan, kişi onu açıkça yeniden söylemedikçe değişmez
-        if not name or re.search(r"\b(?:adım|ismim)\b", low):
-            name = _extract_name_from_registration(rest) or name
-        if not name and awaiting == "ad_soyad":
-            words = [w for w in re.findall(r"[^\W\d_]{2,}", rest) if tr_lower(w) not in ("ben", "benim", "adım", "ismim")]
-            if 1 <= len(words) <= 4:
-                name = " ".join(tr_capitalize(w) for w in words)
-
-        if not role or awaiting == "rol" or re.search(r"ihtiyaç sahibi|bağışçı", low):
-            role = _detect_role(low, awaiting == "rol") or role
-        email = normalize_spoken_email(rest) or email
-        if not phone or re.search(r"telefon|numara", low):
-            phone = _parse_mobile(rest) or phone
-
-    missing_fields: List[str] = []
-    if not name:
-        missing_fields.append("ad_soyad")
-    if not role:
-        missing_fields.append("rol")
-    if not phone:
-        missing_fields.append("telefon")
-    if role == "disabled":
-        if not address:
-            missing_fields.append("adres")
-        else:
-            # Eksik parça bir kez sorulur; tanıyamadığımız bir yazım kişiyi döngüye sokmaz
-            if awaiting not in ("adres_detay", "adres_il") and not _STREET_WORD.search(address):
-                missing_fields.append("adres_detay")
-            if awaiting != "adres_il" and not _extract_location(address)[0]:
-                missing_fields.append("adres_il")
-    else:
-        address = None if role == "donor" else address
-
-    awaiting_field = missing_fields[0] if missing_fields else None
-    follow_up_question = {
-        "ad_soyad": "Adınızı ve soyadınızı öğrenebilir miyim?",
-        "rol": "Platforma ihtiyaç sahibi olarak mı yoksa bağışçı olarak mı katılmak istiyorsunuz?",
-        "telefon": (
-            "Numarayı tam anlayamadım. 05 ile başlayan cep telefonunuzu tekrar söyler misiniz?"
-            if awaiting == "telefon"
-            else "Cep telefonu numaranızı söyler misiniz? Hesabınıza bu numarayla gireceksiniz."
-        ),
-        "adres": "Eşyanın geleceği adresi söyler misiniz? Mahalle, sokak, kapı numarası, ilçe ve il.",
-        "adres_detay": "Mahalle, sokak ve kapı numarasını da söyler misiniz?",
-        "adres_il": "Bu adres hangi il ve ilçede?",
-    }.get(awaiting_field)
-
-    role_label = {"disabled": "ihtiyaç sahibi", "donor": "bağışçı"}.get(role, "")
-    confirmation_speech = (
-        f"Sayın {name or 'kullanıcı'}, {role_label} olarak kaydınız hazırlandı. Telefonunuz {phone or ''}. "
-        + (f"Adresiniz {address}. " if address else "")
-        + "Yanlış varsa kutulardan düzeltebilirsiniz. Doğruysa parolanızı yazın ve Hesap aç düğmesine basın."
-    )
-
-    return {
-        "engine": "local",
-        "draft": {
-            "name": name,
-            "role": role,
-            "email": email,
-            "phone": phone,
-            "address": address,
-            "awaiting_field": awaiting_field,
-        },
-        "missing_fields": missing_fields,
-        "needs_follow_up": len(missing_fields) > 0,
-        "follow_up_question": follow_up_question,
-        "confirmation_speech": confirmation_speech,
-        "is_complete": len(missing_fields) == 0,
-    }
+    parse, retry_message = REGISTRATION_ANSWERS[field]
+    value = parse(transcript)
+    return (value, None) if value else (None, retry_message)

@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+
+{% block title %}Örnek Medikal - deneme mağazası{% endblock %}
+
+{% block header %}
+<header class="site-header shop-header">
+    <div class="wrap">
+        <span class="logo"><i class="fa-solid fa-store" aria-hidden="true"></i> Örnek Medikal</span>
+        <a href="{{ url_for('pages.listings_view') }}" class="btn btn--sm">Umut Bağı'na dön</a>
+    </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    <p class="note note--warn"><strong>Bu bir deneme mağazası.</strong> Para çekilmez, kart bilgisi istenmez, ürün gönderilmez. Ürünler ve fiyatlar örnektir.</p>
+    {% if error %}<p class="note note--danger" role="alert">{{ error }}</p>{% endif %}
+
+    {% if status == 'created' %}
+    <h1>Bu ihtiyaca uygun ürünler</h1>
+    <form method="get" action="{{ url_for('shipments.shop_checkout', code=code) }}" class="form">
+        <fieldset>
+            <legend>Ürünü seçin</legend>
+            <div class="products">
+                {% for id, name, price in products %}
+                <label class="choice">
+                    <input type="radio" name="product" value="{{ id }}" required{% if loop.first %} checked{% endif %}>
+                    <span><strong>{{ name }}</strong> <small>{{ price }}</small></span>
+                </label>
+                {% endfor %}
+            </div>
+        </fieldset>
+        <dl class="summary">
+            <div><dt>Umut Bağı kodu</dt><dd><code>{{ code }}</code></dd></div>
+            <div><dt>Teslimat adresi</dt><dd><i class="fa-solid fa-lock" aria-hidden="true"></i> Gizli. Yalnızca kargo için yetkili yönetici açar.</dd></div>
+        </dl>
+        <button type="submit" class="btn btn--donate btn--lg">Paycell ile öde (deneme)</button>
+    </form>
+    {% else %}
+    <h1>{{ {'paid': 'Siparişiniz alındı', 'in_transit': 'Siparişiniz kargoda', 'arrived': 'Yardımınız ulaştı', 'delivered': 'Yardımınız ulaştı'}[status] }}</h1>
+    <dl class="summary">
+        <div><dt>Umut Bağı kodu</dt><dd><code>{{ code }}</code></dd></div>
+        <div><dt>Ürün</dt><dd>{{ item }}</dd></div>
+        <div><dt>Tutar</dt><dd>{{ price }} (deneme, para çekilmedi)</dd></div>
+        <div><dt>Ödeme</dt><dd>{% if payment_ref %}Paycell test ortamı, işlem no <code>{{ payment_ref }}</code>{% else %}Örnek ödeme{% endif %}</dd></div>
+        <div><dt>Teslimat adresi</dt><dd><i class="fa-solid fa-lock" aria-hidden="true"></i> Gizli</dd></div>
+    </dl>
+    <p>Siparişin durumunu Umut Bağı'ndaki ilanda görebilirsiniz.</p>
+    <p><a href="{{ url_for('pages.listings_view') }}" class="btn btn--donate">İlana dön</a></p>
+    {% endif %}
+</div>
+{% endblock %}

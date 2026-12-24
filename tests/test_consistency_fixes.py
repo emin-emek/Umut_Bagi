@@ -119,8 +119,8 @@ def test_auth_pages_collect_the_password_the_api_requires(env):
 
 
 def test_goodness_points_survive_delivery(env):
-    listing = _listing(env, status="matched", matched_donor_id=env["ids"]["donor"], match_confirmed_at=utc_now())
-    # Kargodaki eşyanın teslimini alıcı onaylar; bağışçının puanı yine korunur
+    listing = _listing(env, status="matched", matched_donor_id=env["ids"]["donor"], cargo_code_at=utc_now())
+    # Kargoya verilen paket puan kazandırır; teslimden sonra puan korunur
     before = _user(env, "donor").get_goodness_points()
     assert env["client"]("disabled").post(f"/api/listings/{listing.id}/close").status_code == 200
     assert before == 50
@@ -324,7 +324,6 @@ def test_oversized_pdf_page_is_rendered_within_pixel_budget():
 
 
 def test_voice_helpers():
-    assert voice_assistant.normalize_spoken_email("INFO@GMAIL.COM") == "info@gmail.com"
     title = voice_assistant._parse_with_fallback("İzmir'den tekerlekli sandalye", "need")["draft"]["title"]
     assert title.startswith("İzmir'de Tekerlekli")
     assert voice_assistant._locative("Gaziantep") == "Gaziantep'te"
@@ -403,7 +402,7 @@ def test_every_dialog_is_labelled_and_closable_with_keyboard(env):
             assert "data-modal-close" in dialog
             label = re.search(r'aria-labelledby="([^"]+)"', dialog.split(">", 1)[0]).group(1)
             assert f'id="{label}"' in html
-    assert total == 9
+    assert total == 8
 
 
 def test_schema_upgrade_adds_indexes_to_existing_tables(tmp_path):

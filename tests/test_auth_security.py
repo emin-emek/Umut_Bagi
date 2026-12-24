@@ -357,7 +357,7 @@ def test_voice_register_parse_requires_valid_server_session(tmp_path):
     client_csrf = app_csrf.test_client()
     no_session_csrf = client_csrf.post(
         "/api/voice/register-parse",
-        json={"transcript": "Ben Ali Kaya, bağışçıyım."},
+        json={"field": "name", "transcript": "Ali Kaya"},
     )
     assert no_session_csrf.status_code in (401, 403)
 
@@ -374,7 +374,7 @@ def test_voice_register_parse_requires_valid_server_session(tmp_path):
     client_no_csrf = app_no_csrf.test_client()
     no_session = client_no_csrf.post(
         "/api/voice/register-parse",
-        json={"transcript": "Ben Ali Kaya, bağışçıyım."},
+        json={"field": "name", "transcript": "Ali Kaya"},
     )
     assert no_session.status_code in (401, 403)
 
@@ -382,7 +382,7 @@ def test_voice_register_parse_requires_valid_server_session(tmp_path):
     _get_csrf(client_no_csrf)
     with_session = client_no_csrf.post(
         "/api/voice/register-parse",
-        json={"transcript": "Ben Ali Kaya, bağışçıyım."},
+        json={"field": "name", "transcript": "Ali Kaya"},
     )
     assert with_session.status_code == 200
 
@@ -408,14 +408,14 @@ def test_voice_register_parse_rate_limiting_and_reset(tmp_path):
     for _ in range(3):
         ok_resp = client.post(
             "/api/voice/register-parse",
-            json={"transcript": "Ben Zeynep Yılmaz, ihtiyaç sahibiyim."},
+            json={"field": "name", "transcript": "Zeynep Yılmaz"},
             headers={"X-CSRF-Token": csrf},
         )
         assert ok_resp.status_code == 200
 
     limited = client.post(
         "/api/voice/register-parse",
-        json={"transcript": "Ben Zeynep Yılmaz, ihtiyaç sahibiyim."},
+        json={"field": "name", "transcript": "Zeynep Yılmaz"},
         headers={"X-CSRF-Token": csrf},
     )
     assert limited.status_code == 429
@@ -425,7 +425,7 @@ def test_voice_register_parse_rate_limiting_and_reset(tmp_path):
     reset_rate_limits(app)
     after_reset = client.post(
         "/api/voice/register-parse",
-        json={"transcript": "Ben Zeynep Yılmaz, ihtiyaç sahibiyim."},
+        json={"field": "name", "transcript": "Zeynep Yılmaz"},
         headers={"X-CSRF-Token": csrf},
     )
     assert after_reset.status_code == 200

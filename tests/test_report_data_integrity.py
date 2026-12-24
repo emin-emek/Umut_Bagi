@@ -527,7 +527,7 @@ def test_match_listing_atomic_race_condition_returns_400(client, integrity_env, 
 
     resp = client.post(
         f"/api/listings/{integrity_env['need_listing_id']}/match",
-        json={},
+        json={"specs": {"power": "akulu"}},
         headers={"X-CSRF-Token": csrf_donor},
     )
     assert resp.status_code == 400

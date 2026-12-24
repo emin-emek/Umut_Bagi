@@ -1,6 +1,8 @@
 from flask import Blueprint, current_app, render_template
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, login_required
+from app.services.device_specs import form_schema
+from app.services.matching import DEVICE_TYPES
 
 pages_bp = Blueprint('pages', __name__)
 
@@ -18,6 +20,7 @@ def listings_view():
         'listings.html',
         report_consent_text=REPORT_CONSENT_TEXT,
         offer_expire_hours=current_app.config['MATCH_OFFER_EXPIRE_HOURS'],
+        device_schema=form_schema(DEVICE_TYPES),
         photo_draft_enabled=bool(current_app.config.get('EVREN_API_KEY')),
     )
 

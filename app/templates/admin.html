@@ -61,7 +61,13 @@
 
     <section id="panel-cargo" hidden>
         <div class="section-head"><h2>Kargo gönderileri</h2></div>
-        <p class="note note--warn">Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>
+        {% if config.DEMO_SHOP_ENABLED %}
+        <div class="field">
+            <label for="cargo-search">Paket kodunu yazın</label>
+            <input type="text" id="cargo-search" class="code-input" value="{{ (request.args.get('kod') or '')[:20] }}" placeholder="UB-XXXXXXXX" maxlength="20" autocomplete="off" spellcheck="false">
+        </div>
+        {% endif %}
+        <p class="note note--warn">{% if config.DEMO_SHOP_ENABLED %}UB kodlu paketlerde "Alıcı bilgilerini göster" ile adresi açıp kargoya iletin, sonra "Kargoya verildi"ye basın. {% else %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>
         {{ table("cargo-tbody", ["İlan", "Eşya", "Alıcı", "Kargo kodu", "İşlem"]) }}
     </section>
 
@@ -346,14 +352,72 @@ async function loadDocumentApplicationQueue() {
     }
 }
 
+// Ödenmemiş siparişler henüz gönderilecek paket değildir
+function isListedPackage(l) {
+    return Boolean(l.shipment) && !(l.shipment.source === 'shop' && l.shipment.status === 'created');
+}
+
+function isWaitingForCargo(l) {
+    return l.needs_cargo_code || (l.status === 'matched' && isListedPackage(l) && ['created', 'paid'].includes(l.shipment.status));
+}
+
+function matchesCargoSearch(l) {
+    const plain = text => String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const query = plain(document.getElementById('cargo-search')?.value);
+    return !query || plain(l.shipment ? l.shipment.code : l.cargo_code).includes(query);
+}
+
+function packageRow(l) {
+    const s = l.shipment;
+    const id = Number(l.id);
+    const step = (name, label, variant) => `<button type="button" class="btn btn--sm ${variant}" onclick="advancePackage(${id}, '${name}')">${label}</button>`;
+    const actions = {
+        created: step('picked_up', 'Kargoya verildi', 'btn--donate'),
+        paid: step('picked_up', 'Kargoya verildi', 'btn--donate') + step('cancel', 'Siparişi iptal et', 'btn--danger'),
+        in_transit: step('arrived', 'Teslim edildi', 'btn--donate')
+    }[s.status] || 'Alıcının onayı bekleniyor';
+    return `
+        <tr>
+            <td>${esc(l.id)}</td>
+            <td><strong>${esc(s.source === 'shop' ? s.item : l.title)}</strong><br>${s.source === 'shop' ? `Firmadan alındı, ${esc(s.price)}` : 'Bağışçı gönderiyor'}</td>
+            <td id="recipient-${id}">${s.opens_address ? `<button type="button" class="btn btn--sm" onclick="showRecipient(${id})">Alıcı bilgilerini göster</button>` : '-'}</td>
+            <td><code>${esc(s.code)}</code>${s.opens_address ? `<br><a href="/paket-etiketi/${encodeURIComponent(s.code)}">Etiket</a>` : ''}</td>
+            <td><div class="row-actions">${actions}</div></td>
+        </tr>`;
+}
+
+async function advancePackage(listingId, step) {
+    if (step === 'cancel' && !confirm('Sipariş iptal edilsin mi? İhtiyaç ilanı yeniden yayınlanır.')) return;
+    try {
+        const res = await fetch(`/api/listings/admin/listings/${listingId}/shipment`, {
+            method: 'POST',
+            headers: getAdminCsrfHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ step })
+        });
+        const data = await res.json();
+        showToast(data.message || data.error, res.ok ? 'success' : 'danger');
+        loadAdminData();
+        loadAuditLogs();
+    } catch (err) {
+        showToast('Sunucu hatası.', 'danger');
+    }
+}
+
+document.getElementById('cargo-search')?.addEventListener('input', () => renderCargoQueue(adminDataCache?.listings || []));
+// Etiketteki karekod okutulunca doğrudan paketin satırı açılır
+if (document.getElementById('cargo-search')?.value) {
+    document.querySelector('[data-panel="panel-cargo"]').click();
+}
+
 function renderCargoQueue(listings) {
     // Kodu bekleyenler üstte; kodu girilmiş gönderiler alıcı teslim alana kadar altta kalır
     const shipments = listings
-        .filter(l => l.needs_cargo_code || (l.status === 'matched' && l.cargo_code))
-        .sort((a, b) => Number(b.needs_cargo_code) - Number(a.needs_cargo_code));
-    const waiting = shipments.filter(l => l.needs_cargo_code).length;
+        .filter(l => l.needs_cargo_code || (l.status === 'matched' && (l.cargo_code || isListedPackage(l))))
+        .filter(matchesCargoSearch)
+        .sort((a, b) => Number(isWaitingForCargo(b)) - Number(isWaitingForCargo(a)));
+    const waiting = listings.filter(isWaitingForCargo).length;
     document.getElementById('cargo-count').textContent = waiting ? `(${waiting})` : '';
-    document.getElementById('cargo-tbody').innerHTML = shipments.length ? shipments.map(l => `
+    document.getElementById('cargo-tbody').innerHTML = shipments.length ? shipments.map(l => l.shipment ? packageRow(l) : `
         <tr>
             <td>${esc(l.id)}</td>
             <td><strong>${esc(l.title)}</strong></td>
