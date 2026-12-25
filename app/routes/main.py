@@ -185,7 +185,44 @@ def _match_limit_error(actor, listing_type):
     return None
 
 
+def _serialize_for_guest(listing):
+    """
+    Giriş yapmamış ziyaretçiye gönderilen alanlar; listede olmayan hiçbir bilgi gitmez.
+    İhtiyaç ilanı sahibinin engelli olduğunu gösterir (KVKK m. 6). Kim olduğu anlaşılmasın diye yalnızca eşya,
+    kategori ve il verilir; bağışta da eşyayı alan kişiden söz edilmez.
+    """
+    device = listing_device(listing)
+    data = {
+        "id": listing.id,
+        "title": listing.title,
+        "category": listing.category,
+        "status": listing.status,
+        "approval_status": listing.approval_status,
+        "listing_type": listing.listing_type,
+        "city": listing.city,
+        "device": device.key if device else None,
+        "device_label": device.label if device else None,
+    }
+    if listing.listing_type == 'need':
+        if device:
+            # Başlığı kişi kendi yazar, içinde ad geçebilir; tanınan cihazda onun yerine cihazın adı gösterilir
+            data["title"] = device.label[0].replace("i", "İ").upper() + device.label[1:]
+        return data
+    data.update({
+        "description": listing.description,
+        "district": listing.district,
+        "image_url": listing.image_url,
+        "max_weight_kg": listing.max_weight_kg,
+        "is_held": holding_need(listing) is not None,
+        "specs": device_specs.describe(device.key, listing.spec_values, False) if device else [],
+        "creator_name": mask_name(listing.creator.name if listing.creator else None),
+    })
+    return data
+
+
 def _serialize_listing(listing, current_user):
+    if current_user is None:
+        return _serialize_for_guest(listing)
     is_owner = bool(current_user and current_user.id == listing.created_by)
     is_matched = bool(current_user and current_user.id == listing.matched_donor_id)
     is_admin = bool(current_user and current_user.role == 'admin')
@@ -271,7 +308,7 @@ def _serialize_listing(listing, current_user):
 
 @listings_bp.route('', methods=['GET'])
 def get_listings():
-    """İlanları listeler; iletişim bilgilerini yalnızca ilgili taraflara ve yöneticiye döndürür."""
+    """İlanları listeler; iletişim bilgilerini yalnızca ilgili taraflara, kişisel ayrıntıları yalnızca üyelere döndürür."""
     current_user = get_current_user()
     listings = (
         Listing.query.options(

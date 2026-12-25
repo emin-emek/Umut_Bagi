@@ -13,7 +13,7 @@ from app import db
 from app.models.report import ConsentRecord
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v8"
+NOTICE_VERSION = "aydinlatma-v9"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -35,6 +35,8 @@ def notice_sections():
     config = current_app.config
     report_days = int(config.get("REPORT_RETENTION_DAYS", 30))
     transfer = [
+        "Siteye giriş yapmamış kişiler ihtiyaç ilanınızda yalnızca eşyayı, kategoriyi ve ilinizi görür. Giriş yapan "
+        "üyeler ilandaki açıklamayı, cihaz özelliklerini, kısaltılmış adınızı, ilçenizi ve raporunuzun onaylı olduğunu da görür.",
         "Kargoyla teslimde alıcının adı, telefonu ve adresi yalnızca kargo firmasına iletilir. Bağışçı "
         "telefon ve adresi görmez; ilandaki kısaltılmış adı ve kargo kodunu görür. Gönderiyi oluşturan yetkili yönetici bilgileri görür ve her "
         "görüntüleme kayda geçer.",
@@ -42,7 +44,7 @@ def notice_sections():
         "çevrilir. Özelliği kullanmak zorunda değilsiniz; aynı bilgileri yazabilirsiniz.",
     ]
     if config.get("DEMO_SHOP_ENABLED"):
-        transfer[0] = (
+        transfer[1] = (
             "Kargoyla teslimde alıcının adı, telefonu ve adresi yalnızca kargo firmasına iletilir. Yetkili yönetici "
             "paketi kodundan bulup bilgileri açar; her görüntüleme kayda geçer ve paket teslim edilince bir daha "
             "açılamaz. Bağışçı ve ürünü satan firma telefon ve adresi görmez; bağışçı ilandaki kısaltılmış adı ve "

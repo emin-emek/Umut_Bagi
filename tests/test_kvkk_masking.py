@@ -64,8 +64,47 @@ def test_mask_helpers():
     assert mask_phone("0537 834 67 12") == "0537 *** ** 12"
 
 
-def test_public_listing_masks_name_contact_and_health_data(mask_ctx):
+def test_guest_cannot_tell_who_needs_the_item(mask_ctx):
+    """İhtiyaç ilanı sahibinin engelli olduğunu gösterir; giriş yapmayan kişi kim olduğunu anlayamamalı."""
+    listing = db.session.get(Listing, mask_ctx["listing_id"])
+    listing.title = "Ahmet için ses kayıt cihazı"
+    listing.image_url = "uploads/listings/ozel.png"
+    db.session.commit()
+    guest = mask_ctx["app"].test_client()
+    response = guest.get("/api/listings")
+    item = response.get_json()[0]
+    assert item == {
+        "id": listing.id, "title": "Ses kayıt cihazı", "category": "Eğitim", "status": "open",
+        "approval_status": "approved", "listing_type": "need", "city": "İstanbul",
+        "device": "voice_recorder", "device_label": "ses kayıt cihazı",
+    }
+    text = response.get_data(as_text=True)
+    assert not any(secret in text for secret in ("Ahmet", "Kadıköy", "Ders için", "ozel.png", "0532", "Moda"))
+
+    # Giriş yapan üye ilanın tamamını görür
+    member = mask_ctx["app"].test_client()
+    _login(member, "can.mask@example.com")
+    seen = _find(member, listing.id)
+    assert seen["description"] == "Ders için" and seen["district"] == "Kadıköy" and seen["creator_name"] == "Ahmet Y."
+
+
+def test_guest_does_not_see_who_receives_a_donation(mask_ctx):
+    owner = User.query.filter_by(role="disabled").one()
+    donor = User.query.filter_by(name="Zeynep Kaya").one()
+    donation = Listing(
+        title="Konuşan saat", description="Az kullanıldı", category="Teknoloji", listing_type="donation",
+        approval_status="approved", status="matched", created_by=donor.id, matched_donor_id=owner.id,
+    )
+    db.session.add(donation)
+    db.session.commit()
+    item = _find(mask_ctx["app"].test_client(), donation.id)
+    assert item["description"] == "Az kullanıldı" and item["creator_name"] == "Zeynep K."
+    assert not {"matched_donor_name", "matched_donor_id", "created_by", "claimer_name"} & item.keys()
+
+
+def test_member_sees_masked_name_without_contact_and_health_data(mask_ctx):
     client = mask_ctx["app"].test_client()
+    _login(client, "can.mask@example.com")
     item = _find(client, mask_ctx["listing_id"])
     assert item["creator_name"] == "Ahmet Y."
     assert item["creator_percentage"] is None
