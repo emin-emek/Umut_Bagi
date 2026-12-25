@@ -8,6 +8,7 @@ import secrets
 from dataclasses import dataclass, field
 
 from flask import current_app
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models.listing import Listing
@@ -102,6 +103,22 @@ def create_shipment(listing_id, source, item=None):
     shipment = Shipment(listing_id=listing_id, code=code, source=source, item=item[:255] if item else None)
     db.session.add(shipment)
     return shipment
+
+
+def issue_missing_codes():
+    """Kodlu gönderim açılmadan önce eşleşip kodsuz kalan ilanlara da kod üretir; üretilen sayıyı döndürür."""
+    waiting = Listing.query.filter(
+        Listing.status == 'matched', Listing.cargo_code.is_(None), ~Listing.shipment.has()
+    ).all()
+    for listing in waiting:
+        create_shipment(listing.id, 'donor')
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Aynı anda açılan başka bir süreç kodları vermiş; ilan başına tek gönderi kuralı ikincisini engeller
+        db.session.rollback()
+        return 0
+    return len(waiting)
 
 
 def lock_shipment(listing):

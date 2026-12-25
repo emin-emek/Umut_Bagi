@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 
-from app import create_app, db
+from app import create_app, db, ensure_schema_columns
 from app.models import Listing, Shipment, User
 from app.models.report import AuditLog, utc_now
 from app.security import create_user_session
@@ -386,6 +386,35 @@ def test_without_the_demo_shop_the_admin_cargo_queue_is_used(env):
     assert _claim(env, method="own", specs=FITTING).status_code == 200
     assert Shipment.query.count() == 0 and _view(env, "admin")["needs_cargo_code"] is True
     assert "cargo-search" not in env["c"]["admin"].get("/admin").get_data(as_text=True).split("<script")[0]
+
+
+def test_matches_left_without_a_code_get_one_at_startup(env):
+    env["app"].config["DEMO_SHOP_ENABLED"] = False
+    assert _claim(env, method="own", specs=FITTING).status_code == 200
+    with_company_code = Listing(
+        title="Baston", description="d", category="Medikal", listing_type="donation", status="matched",
+        created_by=env["ids"]["donor"], matched_donor_id=env["ids"]["disabled"],
+        cargo_company="PTT Kargo", cargo_code="KP123456",
+    )
+    db.session.add(with_company_code)
+    db.session.commit()
+
+    # Kodlu gönderim kapalıyken kodu yönetici girer
+    ensure_schema_columns(env["app"])
+    assert Shipment.query.count() == 0
+
+    env["app"].config["DEMO_SHOP_ENABLED"] = True
+    ensure_schema_columns(env["app"])
+    code = _shipment().code
+    assert _listing_id(code) == env["need"]
+    assert _view(env, "admin")["needs_cargo_code"] is False
+    assert _view(env, "donor")["shipment"]["code"] == code
+
+    # Yeniden başlatma kodu değiştirmez; paket normal akışla ilerler
+    ensure_schema_columns(env["app"])
+    assert _shipment().code == code
+    assert _open(env, code).get_json()["address"] == ADDRESS
+    assert _step(env, code, "picked_up").status_code == 200
 
 
 def test_forms_require_csrf_token(env):
