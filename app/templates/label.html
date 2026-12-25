@@ -14,6 +14,7 @@
             <p>Alıcı bilgileri gizlidir.</p>
         </div>
     </section>
-    <p class="no-print"><button type="button" class="btn btn--donate" onclick="window.print()">Yazdır</button></p>
+    <p class="no-print"><button type="button" class="btn btn--donate" onclick="window.print()">Yazdır</button>
+        {% if branch_open %}<a href="{{ url_for('shipments.demo_branch', kod=code) }}" class="btn" target="_blank" rel="noopener">Deneme kargo şubesini aç</a>{% endif %}</p>
 </div>
 {% endblock %}

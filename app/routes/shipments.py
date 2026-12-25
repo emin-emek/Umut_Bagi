@@ -1,14 +1,18 @@
-"""Alıcısı gizli paketlerin sayfaları: deneme mağazası (bağışçı) ve paket etiketi."""
+"""Alıcısı gizli paketlerin sayfaları: deneme mağazası (bağışçı), paket etiketi ve deneme kargo şubesi."""
 import functools
+import os
 
 import segno
 from flask import Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
 from app import db
-from app.security import login_required
+from app.security import get_current_user, login_required, rate_limit
 from app.services import paycell
 from app.services.report_service import record_audit_log
 from app.services.shipping import (
+    CARRIER_EVENTS,
+    apply_carrier_event,
+    codes_enabled,
     find_shipment,
     format_price,
     is_enabled,
@@ -27,6 +31,20 @@ def _shop_required(fn):
         return fn(*args, **kwargs)
 
     return wrapper
+
+
+def branch_is_open(user):
+    """
+    Deneme kargo şubesini kim açabilir? Yönetici; ayrıca parolasız demo girişi açık olan yerel denemede herkes.
+    Kodu bağışçı da bildiği için başka durumda kendi paketini "teslim edildi" gösterebilirdi.
+    """
+    if not is_enabled():
+        return False
+    local_demo = (
+        current_app.config.get("ENABLE_DEMO_LOGIN", False)
+        and os.environ.get("FLASK_ENV", "").strip().lower() != "production"
+    )
+    return local_demo or (user is not None and user.role == 'admin')
 
 
 def _no_store(body, status=200):
@@ -142,9 +160,10 @@ def shop_pay(code):
 
 @shipment_pages_bp.route('/paket-etiketi/<code>', methods=['GET'])
 @login_required
-@_shop_required
 def package_label(code):
     """Paketin üzerine yapıştırılacak etiket: yalnızca kod ve karekod, alıcı bilgisi yok."""
+    if not codes_enabled():
+        abort(404)
     shipment = find_shipment(code)
     sender_id = None
     if shipment is not None:
@@ -157,4 +176,43 @@ def package_label(code):
         abort(404)
     link = url_for('pages.admin_view', kod=shipment.code, _external=True)
     qr = segno.make(link, error="m").svg_data_uri(scale=6, border=2, light="#fff")
-    return _no_store(render_template('label.html', code=shipment.code, qr=qr))
+    return _no_store(render_template(
+        'label.html', code=shipment.code, qr=qr, branch_open=branch_is_open(g.current_user)
+    ))
+
+
+# --- Deneme kargo şubesi: gerçek firmanın bildirimlerini elle göndermek için ---
+
+
+def _render_branch(code='', shipment=None, error=None, status=200):
+    """Alıcıya ait hiçbir bilgi şablona verilmez."""
+    return _no_store(render_template(
+        'branch.html',
+        code=shipment.code if shipment else code,
+        status=shipment.status if shipment else None,
+        unpaid=bool(shipment) and shipment.source == 'shop' and shipment.status == 'created',
+        error=error,
+    ), status)
+
+
+@shipment_pages_bp.route('/deneme-kargo', methods=['GET', 'POST'])
+@rate_limit("demo_branch", "DEMO_BRANCH_RATE_LIMIT", "DEMO_BRANCH_RATE_WINDOW_SECONDS", 60, 60)
+def demo_branch():
+    """Kargo görevlisinin ekranı: kodu girilen paket için firmanın göndereceği bildirimi işler."""
+    if not branch_is_open(get_current_user()):
+        abort(404)
+    code = (request.values.get('kod') or '').strip()[:20]
+    shipment = find_shipment(code)
+    if request.method == 'GET':
+        if code and shipment is None:
+            return _render_branch(code, error="Bu kodla bir paket yok. Kodu etiketteki gibi yazın.", status=404)
+        return _render_branch(code, shipment)
+
+    event = request.form.get('event')
+    if shipment is None or event not in CARRIER_EVENTS:
+        return _render_branch(code, error="Bu kodla bir paket yok. Kodu etiketteki gibi yazın.", status=404)
+    result = apply_carrier_event(shipment.code, event, 'deneme kargo şubesi')
+    db.session.commit()
+    if result == 'rejected':
+        return _render_branch(code, find_shipment(code), "Bu paket şu an kargoya verilemez.", 409)
+    return redirect(url_for('shipments.demo_branch', kod=shipment.code))

@@ -161,7 +161,8 @@ Proje, geliştirme hızı ve veri bütünlüğü sağlamak amacıyla katmanlı *
 | `SEED_USER_PASSWORD` | *(boş)* | *(Opsiyonel)* `seed.py` örnek hesaplarına atanacak parola (en az 8 karakter). |
 | `REPORT_STORAGE_DIR` | `instance/encrypted_reports` | *(Opsiyonel)* Şifreli rapor dosyalarının yazılacağı kalıcı dizin (`app/static` dışında olmalı). |
 | `ENABLE_DEMO_LOGIN` | `false` | Demo giriş uç noktasını açar; canlı ortamda her zaman `false` olmalıdır. |
-| `DEMO_SHOP_ENABLED` | `true` | Deneme mağazasını ve `UB-...` kargo kodlarını açar. "Üstlen" diyen bağışçı `/deneme-magaza` sayfasında öder. Yönetici paketi "Kargo" sekmesinde kodundan bulur, adresi açar ve aşamasını günceller. Gerçek ürün göndermediği için gerçek kullanıcı alınmadan önce `false` yapılmalıdır; o zaman kargo firmasının verdiği kodu yönetici girer. |
+| `DEMO_SHOP_ENABLED` | `true` | Deneme mağazasını ve `UB-...` kargo kodlarını açar. "Üstlen" diyen bağışçı `/deneme-magaza` sayfasında öder. Paketin aşamasını deneme kargo şubesi (`/deneme-kargo`) bildirir; yönetici "Kargo" sekmesinden izler, gerekirse elle düzeltir. Gerçek ürün göndermediği için gerçek kullanıcı alınmadan önce `false` yapılmalıdır; o zaman kargo firmasının verdiği kodu yönetici girer. |
+| `CARGO_WEBHOOK_SECRET` | *(boş)* | Kargo firmasının paket durumunu bildirirken kullandığı imza anahtarı (en az 32 karakter). Tanımlıysa `UB-...` kodları deneme mağazası kapalıyken de üretilir. Bkz. [docs/kargo-baglantisi.md](docs/kargo-baglantisi.md) |
 | `PAYCELL_TEST_ENABLED` | `true` | Deneme mağazasının ödemesini Paycell'in herkese açık test ortamından geçirir. Yayımlanmış test kartı kullanılır, gerçek para çekilmez. Kapalıysa örnek ekran gösterilir. |
 | `EVREN_API_KEY` | *(boş)* | *(Opsiyonel)* evren.ssyz.org.tr üzerinden alınan `evren_llm_...` anahtarı. Boşsa yerel kural tabanlı ayrıştırıcı çalışır. |
 | `EVREN_MODEL` | `auto` | Kullanılacak EVREN AI model adı (`EVREN_API_BASE_URL` ile birlikte). |

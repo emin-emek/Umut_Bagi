@@ -45,6 +45,7 @@ from app.services.report_service import (
     utc_now,
 )
 from app.services.shipping import (
+    codes_enabled,
     create_shipment,
     format_price,
     is_enabled as shop_enabled,
@@ -253,7 +254,15 @@ def _serialize_listing(listing, current_user):
         })
         shipment = listing.shipment
         if shipment is not None:
-            ldict["shipment"] = {"source": shipment.source, "status": shipment.status, "item": shipment.item}
+            ldict["shipment"] = {
+                "source": shipment.source,
+                "status": shipment.status,
+                "item": shipment.item,
+                "picked_up_at": utc_iso(shipment.picked_up_at),
+                "arrived_at": utc_iso(shipment.arrived_at),
+            }
+            if is_admin:
+                ldict["shipment"]["waiting_since"] = utc_iso(shipment.paid_at or shipment.created_at)
             is_sender = is_matched if listing.listing_type == 'need' else is_owner
             if is_sender or is_admin:
                 # Kod adres içermez ve bağışçıya adresi açmaz
@@ -994,7 +1003,7 @@ def match_listing(listing_id):
                 _reserve_need(own_need.id, listing.id)
 
         shipment = None
-        if shop_enabled():
+        if codes_enabled():
             if listing.listing_type == 'need':
                 shipment = create_shipment(listing_id, 'shop' if method == 'buy' else 'donor',
                                            None if method == 'buy' else own_item)
@@ -1153,7 +1162,7 @@ def answer_suggestion(need_id):
         if not claimed or not _reserve_need(need_id, donation_id):
             db.session.rollback()
             return jsonify({"error": "Bu bağış az önce başkasına ayrıldı. Yenisi çıkınca size soracağız."}), 409
-        if shop_enabled():
+        if codes_enabled():
             create_shipment(donation_id, 'donor')
         record_audit_log(
             actor_user_id=user.id,

@@ -426,6 +426,10 @@ def init_csrf(app):
         if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
             return None
 
+        # Kargo firmasının sunucusu çerez kullanmaz; isteği imzasıyla doğrulanır (routes/carrier.py)
+        if request.endpoint == "api.carrier.carrier_event":
+            return None
+
         session_token = session.get("csrf_token")
         request_token = request.headers.get("X-CSRF-Token")
 

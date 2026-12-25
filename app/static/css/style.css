@@ -497,6 +497,9 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .data-table tbody tr:last-child td { border-bottom: 0; }
 .data-table tbody tr:hover { background: var(--pavement); }
 .data-table .none { padding: 2.75rem 1rem; color: var(--muted); text-align: center; }
+#panel-cargo .note + .note { margin-top: 0.75rem; }
+.manual summary { width: fit-content; color: var(--blue); font-weight: 650; text-decoration: underline; text-underline-offset: 0.18em; cursor: pointer; }
+.manual[open] > :not(summary) { margin-top: 0.65rem; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
 /* ---------- Dar ekranlar ---------- */
