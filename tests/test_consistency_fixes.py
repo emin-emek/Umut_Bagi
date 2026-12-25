@@ -389,6 +389,13 @@ def test_pages_load_no_third_party_assets(env):
         assert all((css.parent / url).resolve().is_file() for url in urls)
 
 
+def test_home_lists_open_listings_only_for_members(env):
+    guest = env["client"]().get("/").get_data(as_text=True)
+    assert "home-needs" not in guest and "İlanlara göz at" in guest and 'id="home-feature"' in guest
+    member = env["client"]("donor").get("/").get_data(as_text=True)
+    assert "home-needs" in member and "home-donations" in member
+
+
 def test_every_dialog_is_labelled_and_closable_with_keyboard(env):
     """Ortak klavye desteği (main.js) her pencerede ad ve kapatma düğmesi bulunmasına dayanır."""
     client = env["client"]("admin")

@@ -988,7 +988,8 @@ function displayListings(listings) {
 // Ana sayfadaki "Şu an açık ilanlar" listesi
 async function loadHomeListings() {
     const lists = { need: document.getElementById("home-needs"), donation: document.getElementById("home-donations") };
-    if (!lists.need || !lists.donation) return;
+    const feature = document.getElementById("home-feature");
+    if (!feature) return;
 
     const user = getLoggedInUser();
     const actions = document.getElementById("home-actions");
@@ -1009,7 +1010,8 @@ async function loadHomeListings() {
             .reverse(); // En yeni ilan önce
         const photoUrl = l => l.image_url.startsWith("http") ? l.image_url : `/static/${l.image_url}`;
         const emptyText = { need: "Şu an açık ihtiyaç ilanı yok.", donation: "Şu an açık bağış ilanı yok." };
-        for (const [type, list] of Object.entries(lists)) {
+        // İlan listeleri yalnızca giriş yapanın sayfasında vardır
+        for (const [type, list] of Object.entries(lists).filter(([, list]) => list)) {
             const items = open.filter(l => l.listing_type === type).slice(0, 4);
             list.innerHTML = items.length
                 ? items.map(l => `
@@ -1022,8 +1024,7 @@ async function loadHomeListings() {
                 : `<li class="home-empty">${emptyText[type]}</li>`;
         }
         const newest = open.find(l => l.listing_type === "donation" && l.image_url);
-        const feature = document.getElementById("home-feature");
-        if (newest && feature) {
+        if (newest) {
             const place = listingPlace(newest);
             feature.innerHTML = `
                 <img alt="${escapeHtml(newest.title)}" src="${escapeHtml(photoUrl(newest))}">
@@ -1031,7 +1032,7 @@ async function loadHomeListings() {
             feature.hidden = false;
         }
     } catch (err) {
-        Object.values(lists).forEach(list => {
+        Object.values(lists).filter(Boolean).forEach(list => {
             list.innerHTML = '<li class="home-empty">İlanlar yüklenemedi. Sayfayı yenileyip tekrar deneyin.</li>';
         });
     }
