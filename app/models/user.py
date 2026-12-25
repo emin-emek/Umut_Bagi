@@ -15,6 +15,8 @@ class User(db.Model):
     login_phone = db.Column(db.String(20), unique=True, nullable=True)
     # Numaranın kişiye ait olduğu Hızlı Giriş ile doğrulandıysa zamanı; elle yazılan numarada boştur
     phone_verified_at = db.Column(db.DateTime, nullable=True)
+    # Kişi SMS bildirimlerini kapatabilir; sitedeki bildirimler her durumda görünür
+    sms_enabled = db.Column(db.Boolean, default=True, server_default=db.true(), nullable=False)
     email = db.Column(db.String(255), unique=True, nullable=True)
     password_hash = db.Column(db.String(255), nullable=True)
     role = db.Column(db.String(50), nullable=False)
@@ -129,6 +131,9 @@ class User(db.Model):
             data["phone"] = self.phone
             data["address"] = self.address
             data["phone_verified"] = self.phone_verified_at is not None
+            from app.services.notifications import unread_count
+
+            data["unread_notifications"] = unread_count(self.id)
         return data
 
     def __repr__(self):

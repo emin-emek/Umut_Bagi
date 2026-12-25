@@ -177,9 +177,28 @@ function getLoggedInUser() {
     return userStr ? JSON.parse(userStr) : null;
 }
 
+// Menüdeki "Bildirimler" bağlantısı ve okunmamış sayısı; yöneticiye kişisel bildirim gelmez
+function updateNotificationsLink(user) {
+    const item = document.getElementById("notifications-nav-item");
+    const count = document.getElementById("notifications-count");
+    if (!item || !count) return;
+    item.style.display = user && user.role !== "admin" ? "block" : "none";
+    // Bildirim sayfası açılınca hepsi okunmuş sayılır
+    const unread = window.location.pathname === "/bildirimler" ? 0 : Number(user?.unread_notifications) || 0;
+    count.hidden = unread === 0;
+    count.innerHTML = unread ? `${unread}<span class="sr-only"> yeni</span>` : "";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("time[data-local-time]").forEach(element => {
+        element.textContent = new Date(element.dateTime).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    });
+});
+
 function updateAuthUI() {
     const user = getLoggedInUser();
     const authNavItem = document.getElementById("auth-nav-item");
+    updateNotificationsLink(user);
     const userNavItem = document.getElementById("user-nav-item");
     const adminNavItem = document.getElementById("admin-nav-item");
 
@@ -485,7 +504,10 @@ async function loadListings(silent = false) {
             return;
         }
 
-        if (silent) announceShipmentChanges(allListings, freshListings);
+        if (silent) {
+            announceShipmentChanges(allListings, freshListings);
+            syncServerSession().then(updateAuthUI); // Değişiklikle birlikte yeni bildirim gelmiş olabilir
+        }
         allListings = freshListings;
         populateCityFilter();
         if (typeof applyFilters === "function") {

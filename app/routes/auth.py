@@ -39,6 +39,8 @@ _EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+
 
 PHONE_ERROR = "Cep telefonunuzu 05 ile başlayarak 11 hane yazın."
 MIN_ADDRESS_LENGTH = 15
+# Demo hesaplarının örnek numaraları; giriş numarası değildir
+DEMO_PHONES = {"disabled": "0555 123 45 67", "donor": "0555 765 43 21"}
 
 
 def _is_guessable_number(password, phone):
@@ -341,24 +343,30 @@ def demo_login():
             email=email,
             role=role,
             is_verified=(role == 'admin'),
-            phone="0555 123 45 67" if role == 'disabled' else None,
+            phone=DEMO_PHONES.get(role),
             address="Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya" if role == 'disabled' else None,
         )
         user.set_password(secrets.token_urlsafe(24))
         db.session.add(user)
         db.session.commit()
     else:
+        # Eski demo hesabı da SMS denemesini gösterebilsin; numaralar örnektir
         changed = False
         if not user.password_hash:
             user.set_password(secrets.token_urlsafe(24))
             changed = True
-        if role == 'disabled' and (not user.phone or not user.address):
-            user.phone = user.phone or "0555 123 45 67"
+        if DEMO_PHONES.get(role) and not user.phone:
+            user.phone = DEMO_PHONES[role]
+            changed = True
+        if role == 'disabled' and not user.address:
             user.address = user.address or "Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya"
             changed = True
         if changed:
             db.session.commit()
 
+    if user.phone and user.phone_verified_at is None:
+        user.phone_verified_at = utc_now()
+        db.session.commit()
     login_user_session(user)
 
     return (

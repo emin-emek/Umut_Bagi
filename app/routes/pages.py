@@ -1,10 +1,15 @@
-from flask import Blueprint, current_app, g, make_response, render_template, request
+from flask import Blueprint, current_app, g, make_response, redirect, render_template, request, url_for
+
+from app import db
+from app.models.notification import Notification
+from app.models.report import utc_now
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, get_current_user, login_required
 from app.routes.shipments import branch_is_open
-from app.services import fast_login
+from app.services import fast_login, sms
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
+from app.services.notifications import can_receive_sms, sms_text
 from app.services.shipping import codes_enabled
 
 pages_bp = Blueprint('pages', __name__)
@@ -61,6 +66,49 @@ def auth_view():
 def privacy_notice_view():
     """Kişisel verilere ilişkin aydınlatma metnini döndürür."""
     return render_template('privacy.html', sections=notice_sections())
+
+
+@pages_bp.route('/bildirimler')
+@login_required
+def notifications_view():
+    """Kişinin bildirimlerini gösterir ve okundu sayar."""
+    user = g.current_user
+    items = (
+        Notification.query.filter_by(user_id=user.id).order_by(Notification.id.desc()).limit(50).all()
+    )
+    rows = [
+        {
+            "text": item.text,
+            "created_at": item.created_at.isoformat() + "Z",
+            "is_new": item.read_at is None,
+            "sms_status": item.sms_status,
+            "sms_text": sms_text(item.kind),
+        }
+        for item in items
+    ]
+    response = make_response(render_template(
+        'notifications.html',
+        rows=rows,
+        sms_mode=sms.mode(),
+        sms_enabled=user.sms_enabled,
+        phone_verified=user.phone_verified_at is not None,
+        can_receive_sms=can_receive_sms(user),
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    Notification.query.filter_by(user_id=user.id, read_at=None).update(
+        {"read_at": utc_now()}, synchronize_session=False
+    )
+    db.session.commit()
+    return response
+
+
+@pages_bp.route('/bildirimler/tercih', methods=['POST'])
+@login_required
+def notification_preference():
+    """SMS bildirimlerini açar veya kapatır; sitedeki bildirimler her durumda kalır."""
+    g.current_user.sms_enabled = request.form.get('sms') == 'on'
+    db.session.commit()
+    return redirect(url_for('pages.notifications_view'))
 
 
 @pages_bp.route('/admin')

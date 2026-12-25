@@ -115,6 +115,11 @@ class Listing(db.Model):
         """Eşyayı alacak engelli bireyin kimliği."""
         return self.created_by if self.listing_type == 'need' else self.matched_donor_id
 
+    @property
+    def sender_id(self):
+        """Eşyayı gönderecek bağışçının kimliği."""
+        return self.matched_donor_id if self.listing_type == 'need' else self.created_by
+
     def recipient_contact(self):
         """Eşyayı alacak kişinin teslimat bilgileri."""
         if self.listing_type == 'need':

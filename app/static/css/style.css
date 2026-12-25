@@ -137,6 +137,8 @@ strong { font-weight: 700; }
 .user-info :is(.badge, .badge-verified, .badge-points) { padding: 0; background: none; color: var(--muted); font-size: 0.95rem; font-weight: 500; }
 .user-info .badge-verified { color: var(--blue); font-weight: 650; }
 
+.nav-count { display: inline-block; min-width: 1.5rem; padding: 0 0.4rem; border-radius: 99px; background: var(--yellow); color: var(--ink); font-size: 0.9rem; font-weight: 700; line-height: 1.5rem; text-align: center; }
+
 /* ---------- İçerik ve alt bilgi ---------- */
 .main-content { flex: 1; }
 .page { padding-block: clamp(2rem, 5vw, 3.75rem) 6rem; }
@@ -461,6 +463,9 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .records { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
 .record { padding: 0.8rem 1rem; border-radius: var(--radius); background: var(--pavement); }
 .record-head { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; align-items: center; }
+
+.notification { display: grid; gap: 0.35rem; background: var(--paper); border: 1px solid var(--line); }
+.sms-preview { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.65rem 0.9rem; border-radius: 14px 14px 14px 4px; background: var(--blue-pale); }
 
 /* Fotoğraf seçimi */
 .dropzone { position: relative; display: grid; place-items: center; min-height: 8.5rem; padding: 1rem; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); text-align: center; }

@@ -10,7 +10,7 @@
     <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=3.0">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=13.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=14.0">
 </head>
 <body>
     <!-- Erişilebilirlik menüsü: pencereler açıkken de kullanılabilmesi için gövdenin doğrudan çocuğudur.
@@ -48,6 +48,7 @@
             <ul class="nav-links" id="nav-links">
                 <li><a href="{{ url_for('pages.index') }}" class="nav-link"{% if request.endpoint == 'pages.index' %} aria-current="page"{% endif %}>Ana sayfa</a></li>
                 <li><a href="{{ url_for('pages.listings_view') }}" class="nav-link"{% if request.endpoint == 'pages.listings_view' %} aria-current="page"{% endif %}>İlanlar</a></li>
+                <li id="notifications-nav-item" style="display: none;"><a href="{{ url_for('pages.notifications_view') }}" class="nav-link"{% if request.endpoint == 'pages.notifications_view' %} aria-current="page"{% endif %}>Bildirimler <span id="notifications-count" class="nav-count" hidden></span></a></li>
                 <li id="admin-nav-item" style="display: none;"><a href="{{ url_for('pages.admin_view') }}" class="nav-link"{% if request.endpoint == 'pages.admin_view' %} aria-current="page"{% endif %}>Yönetim</a></li>
                 <li id="auth-nav-item">
                     <a href="{{ url_for('pages.auth_view') }}" class="btn btn--sm btn--donate btn--block">Giriş yap veya kaydol</a>
@@ -80,6 +81,6 @@
         </div>
     </footer>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=35.0"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=36.0"></script>
 </body>
 </html>

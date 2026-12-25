@@ -7,6 +7,7 @@ from sqlalchemy.orm import joinedload
 from app import db
 from app.models.listing import Listing
 from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord, turkey_date, utc_iso
+from app.models.notification import Notification
 from app.models.shipment import Shipment
 from app.models.user import User
 from app.models.user_session import UserSession
@@ -33,6 +34,7 @@ from app.services.matching import (
     open_needs,
     refresh_offers,
 )
+from app.services.notifications import notify, notify_match_ended
 from app.services.photo_assistant import PhotoServiceError, draft_from_photo
 from app.services.report_service import (
     delete_stored_file,
@@ -595,6 +597,10 @@ def admin_delete_user(user_id):
         # Kullanıcının üstlendiği/talep ettiği ilanlarda kişisel veri bırakma; yarım kalan eşleşmeyi yeniden aç
         for matched_listing in Listing.query.filter_by(matched_donor_id=deleted_user_id).all():
             final_status = 'open' if matched_listing.status == 'matched' else matched_listing.status
+            if final_status == 'open':
+                notify_match_ended(
+                    matched_listing, "Eşleştiğiniz kişinin hesabı kapandı, ilanınız yeniden yayında.", deleted_user_id
+                )
             matched_listing.clear_match()
             matched_listing.status = final_status
 
@@ -610,6 +616,7 @@ def admin_delete_user(user_id):
         db.session.flush()
 
         UserSession.query.filter_by(user_id=deleted_user_id).delete(synchronize_session=False)
+        Notification.query.filter_by(user_id=deleted_user_id).delete(synchronize_session=False)
         db.session.delete(user)
         db.session.flush()
 
@@ -719,6 +726,7 @@ def admin_reset_listing(listing_id):
         return order_error
 
     try:
+        notify_match_ended(listing, "Yönetici eşleşmeyi kaldırdı, ilan yeniden yayında.")
         listing.clear_match()
         db.session.commit()
         return jsonify({"message": "Eşleşme başarıyla bozuldu ve ilan tekrar açıldı."}), 200
@@ -803,6 +811,7 @@ def admin_set_cargo_code(listing_id):
             listing_id=listing.id,
             details=f"Kargo kodu girildi ({company}).",
         )
+        notify(listing.sender_id, 'cargo_code_ready', f"{listing.title}: Kargo kodunuz hazır. Kod İlanlar sayfasında.")
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -834,6 +843,7 @@ def admin_advance_shipment(listing_id):
         elif step == 'cancel':
             done, message = shipment.status == 'paid', f"{code} iptal edildi, ihtiyaç ilanı yeniden yayında."
             if done:
+                notify_match_ended(listing, "Ürün gönderilemediği için sipariş iptal edildi, ilan yeniden yayında.")
                 listing.clear_match()
         else:
             return jsonify({"error": "Geçersiz işlem."}), 400
@@ -1008,6 +1018,10 @@ def match_listing(listing_id):
                                            None if method == 'buy' else own_item)
             else:
                 shipment = create_shipment(listing_id, 'donor')
+        if listing.listing_type == 'need':
+            notify(listing.created_by, 'need_claimed', f"{listing.title}: Bir bağışçı ihtiyacınızı üstlendi.")
+        else:
+            notify(listing.created_by, 'donation_requested', _requested_text(listing))
         db.session.commit()
         db.session.refresh(listing)
 
@@ -1027,6 +1041,13 @@ def match_listing(listing_id):
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Eşleşme sırasında bir sunucu hatası oluştu."}), 500
+
+
+def _requested_text(donation):
+    return (
+        f"{donation.title}: Bağışınız talep edildi. "
+        + ("Paketi, İlanlar sayfasındaki kodla kargoya verin." if codes_enabled() else "Kargo kodu hazırlanınca haber vereceğiz.")
+    )
 
 
 def _describe_own_item(need, raw_specs):
@@ -1163,6 +1184,7 @@ def answer_suggestion(need_id):
             return jsonify({"error": "Bu bağış az önce başkasına ayrıldı. Yenisi çıkınca size soracağız."}), 409
         if codes_enabled():
             create_shipment(donation_id, 'donor')
+        notify(donation.created_by, 'donation_requested', _requested_text(donation))
         record_audit_log(
             actor_user_id=user.id,
             actor_role=user.role,
@@ -1207,6 +1229,7 @@ def decline_match(listing_id):
 
     try:
         listing.declined_donor_ids = ','.join(filter(None, [listing.declined_donor_ids, str(donor_id)]))
+        notify_match_ended(listing, "İhtiyaç sahibi bu gönderiyi istemedi. Paketi göndermeyin.", g.current_user.id)
         listing.clear_match()
         record_audit_log(
             actor_user_id=g.current_user.id,
@@ -1246,6 +1269,12 @@ def cancel_match(listing_id):
         # Vazgeçtiği bağış aynı kişiye yeniden sorulmaz, sıradakine geçer
         for need in listing.linked_needs():
             need.dismiss_donation(listing.id)
+        notify_match_ended(
+            listing,
+            "Bağışçı vazgeçti, ilanınız yeniden yayında." if listing.listing_type == 'need'
+            else "Talep geri çekildi, ilanınız yeniden yayında. Paketi göndermeyin.",
+            g.current_user.id,
+        )
         listing.clear_match()
         db.session.flush()
         refresh_offers()
@@ -1278,6 +1307,7 @@ def close_listing(listing_id):
         return jsonify({"error": "Paket henüz kargoya verilmedi."}), 409
 
     try:
+        notify(listing.sender_id, 'package_received', f"{listing.title}: Gönderdiğiniz eşya alıcısına ulaştı. Teşekkür ederiz.")
         listing.close_delivery()
         db.session.commit()
         return jsonify({

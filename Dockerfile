@@ -23,4 +23,4 @@ EXPOSE 8080
 # Sıfır ortamda veritabanı tablolarını hazırlayıp Gunicorn ile uygulamayı ayağa kaldır
 # Süresi dolan rapor verileri saatte bir silinir; şifreli dosyalar bu servisin diskinde olduğu için
 # temizlik ayrı bir cron servisinde değil burada çalışmalıdır.
-CMD sh -c "python build.py && { (while true; do python purge_expired_reports.py; sleep 3600; done) & exec gunicorn --bind :$PORT --workers 1 --threads 8 --timeout 0 'app:create_app()'; }"
+CMD sh -c "python build.py && { (while true; do python purge_expired_reports.py; sleep 3600; done) & flask --app app:create_app send-sms --watch & exec gunicorn --bind :$PORT --workers 1 --threads 8 --timeout 0 'app:create_app()'; }"

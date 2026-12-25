@@ -11,10 +11,10 @@ from flask import current_app
 
 from app import db
 from app.models.report import ConsentRecord
-from app.services import fast_login
+from app.services import fast_login, sms
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v10"
+NOTICE_VERSION = "aydinlatma-v11"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -65,6 +65,11 @@ def notice_sections():
             "Hızlı Giriş'i kullanırsanız telefon numaranızı Turkcell doğrular ve bize yalnızca doğrulanmış numaranızı "
             "iletir. Bu yolu kullanmak zorunda değilsiniz; parolayla da hesap açabilirsiniz."
         )
+    if sms.mode():
+        transfer.append(
+            "Numaranız doğrulanmışsa rapor sonucu ve paket durumu gibi haberler Turkcell'in mesaj servisiyle SMS olarak "
+            "da gönderilir. Mesajda eşyanın adı, sağlık bilginiz ve adresiniz yazmaz. SMS'i Bildirimler sayfasından kapatabilirsiniz."
+        )
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])
 
@@ -98,6 +103,7 @@ def notice_sections():
             "İlandaki telefon ve adres, eşyayı teslim aldığınızı onayladığınızda silinir. Onaylamazsanız kargo "
             f"kodu girildikten en geç {DELIVERY_CONTACT_RETENTION_DAYS} gün sonra silinir. Hesabınıza kaydettiğiniz "
             "telefon ve adres, hesabınız açık kaldıkça durur.",
+            "Sitedeki bildirimler 90 gün sonra silinir.",
             *backup_note,
         ]),
         ("Verileriniz kimlerle paylaşılıyor?", transfer),
