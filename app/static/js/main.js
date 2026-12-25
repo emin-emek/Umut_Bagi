@@ -943,8 +943,8 @@ async function loadHomeListings() {
     const actions = document.getElementById("home-actions");
     if (user && actions) {
         const own = {
-            disabled: '<a href="/listings-view?yeni=1" class="btn btn--need btn--lg">İhtiyaç ilanı aç</a>',
-            donor: '<a href="/listings-view?yeni=1" class="btn btn--donate btn--lg">Bağış ilanı aç</a>',
+            disabled: '<a href="/listings-view?yeni=1" class="btn btn--need btn--lg"><i class="fa-solid fa-hand" aria-hidden="true"></i> İhtiyaç ilanı aç</a>',
+            donor: '<a href="/listings-view?yeni=1" class="btn btn--donate btn--lg"><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağış ilanı aç</a>',
             admin: '<a href="/admin" class="btn btn--donate btn--lg">Yönetim paneline git</a>'
         }[user.role] || "";
         actions.innerHTML = `${own}<a href="/listings-view" class="btn btn--lg">İlanlara göz at</a>`;
@@ -985,6 +985,24 @@ async function loadHomeListings() {
         });
     }
 }
+
+// Ana sayfadaki "Nasıl işliyor?": seçilen kişinin adımlarını gösterir
+function showJourney(kind, animate) {
+    document.querySelectorAll(".journey-btn").forEach(button => {
+        const active = button.dataset.journey === kind;
+        const panel = document.getElementById(`journey-${button.dataset.journey}`);
+        button.setAttribute("aria-pressed", String(active));
+        panel.hidden = !active;
+        panel.classList.toggle("is-entering", active && animate);
+    });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const buttons = document.querySelectorAll(".journey-btn");
+    if (!buttons.length) return;
+    buttons.forEach(button => button.addEventListener("click", () => showJourney(button.dataset.journey, true)));
+    if (getLoggedInUser()?.role === "donor") showJourney("donor", false);
+});
 
 let currentMainFilter = "all";
 

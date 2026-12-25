@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <meta name="theme-color" content="#0e5257">
+    <meta name="theme-color" content="#101b4d">
     <title>{% block title %}Umut Bağı{% endblock %}</title>
     <link rel="icon" href="{{ url_for('static', filename='img/mark.svg') }}" type="image/svg+xml">
     <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=3.0">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=9.0">
 </head>
 <body>
     <div class="settings" role="group" aria-label="Görünüm ayarları">
@@ -24,7 +24,7 @@
     <header class="site-header">
         <nav class="wrap" aria-label="Ana menü">
             <a href="{{ url_for('pages.index') }}" class="logo">
-                <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="5" fill="#f7c325"/><g fill="#14282b"><rect x="4" y="6" width="15" height="5" rx="2.5"/><rect x="4" y="14.5" width="15" height="5" rx="2.5"/><rect x="4" y="23" width="15" height="5" rx="2.5"/><circle cx="26.5" cy="8.5" r="3"/><circle cx="26.5" cy="17" r="3"/><circle cx="26.5" cy="25.5" r="3"/></g></svg>
+                <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="5" fill="#ffc933"/><g fill="#101b4d"><rect x="4" y="6" width="15" height="5" rx="2.5"/><rect x="4" y="14.5" width="15" height="5" rx="2.5"/><rect x="4" y="23" width="15" height="5" rx="2.5"/><circle cx="26.5" cy="8.5" r="3"/><circle cx="26.5" cy="17" r="3"/><circle cx="26.5" cy="25.5" r="3"/></g></svg>
                 Umut Bağı
             </a>
 
@@ -37,7 +37,7 @@
                 <li><a href="{{ url_for('pages.listings_view') }}" class="nav-link"{% if request.endpoint == 'pages.listings_view' %} aria-current="page"{% endif %}>İlanlar</a></li>
                 <li id="admin-nav-item" style="display: none;"><a href="{{ url_for('pages.admin_view') }}" class="nav-link"{% if request.endpoint == 'pages.admin_view' %} aria-current="page"{% endif %}>Yönetim</a></li>
                 <li id="auth-nav-item">
-                    <a href="{{ url_for('pages.auth_view') }}" class="btn btn--sm btn--block">Giriş yap veya kaydol</a>
+                    <a href="{{ url_for('pages.auth_view') }}" class="btn btn--sm btn--donate btn--block">Giriş yap veya kaydol</a>
                 </li>
                 <li id="user-nav-item" class="user-profile-menu" style="display: none;">
                     <div class="user-info">
@@ -87,6 +87,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=27.0"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=29.0"></script>
 </body>
 </html>
