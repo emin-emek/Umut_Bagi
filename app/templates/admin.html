@@ -34,7 +34,6 @@
 
     <div class="segments admin-tabs" role="group" aria-label="Yönetim bölümleri">
         <button type="button" class="segment" data-panel="panel-applications" aria-pressed="true">Belge başvuruları</button>
-        <button type="button" class="segment" data-panel="panel-reports" aria-pressed="false">Sağlık raporları</button>
         <button type="button" class="segment" data-panel="panel-cargo" aria-pressed="false">Kargo <span id="cargo-count"></span></button>
         <button type="button" class="segment" data-panel="panel-listings" aria-pressed="false">İlanlar</button>
         <button type="button" class="segment" data-panel="panel-users" aria-pressed="false">Kullanıcılar</button>
@@ -48,15 +47,6 @@
         </div>
         <p class="note note--warn">Barkodu e-Devlet'te sorgulayın ve rapordaki adın hesaptaki adla aynı olduğunu kontrol edin. Ön kontrol sonucu raporun gerçek olduğunu kanıtlamaz. Karar verince barkod, T.C. kimlik numarası ve dosya silinir.</p>
         {{ table("doc-apps-queue-tbody", ["Başvuru", "Kullanıcı", "Rapor", "Ön kontrol", "Karar", "İşlem"]) }}
-    </section>
-
-    <section id="panel-reports" hidden>
-        <div class="section-head">
-            <h2>Sağlık raporları</h2>
-            {{ status_filter("report-status-filter", "loadReportQueue", "pending") }}
-        </div>
-        <p class="note note--warn" id="manual-process-banner-text">Sistem devlet portallarına bağlanmaz ve raporu yapay zekâya göndermez. Belgeyi kendiniz kontrol edin (örneğin erapor.saglik.gov.tr üzerinden veya aslını görerek), sonucu buraya kaydedin.</p>
-        {{ table("reports-queue-tbody", ["Başvuru", "Yüklenme", "Karar", "Kullanıcı", "İlan", "İşlem"]) }}
     </section>
 
     <section id="panel-cargo" hidden>
@@ -122,8 +112,7 @@
         </div>
         <form id="form-manual-verify" class="modal-body form">
             <p>Belgeyi kendiniz kontrol ettikten sonra sonucu kaydedin.</p>
-            <input type="hidden" id="verify-report-id">
-            <input type="hidden" id="verify-target-type" value="report">
+            <input type="hidden" id="verify-application-id">
             <div class="field">
                 <label for="verify-result">Sonuç</label>
                 <select id="verify-result" required>
@@ -214,42 +203,6 @@ document.querySelectorAll('.admin-tabs .segment').forEach(tab => {
     });
 });
 
-async function loadReportQueue() {
-    const statusFilter = document.getElementById('report-status-filter')?.value || 'pending';
-    const tbody = document.getElementById('reports-queue-tbody');
-    if (!tbody) return;
-
-    try {
-        const res = await fetch(`/api/admin/reports?status=${encodeURIComponent(statusFilter)}`);
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Rapor kuyruğu yüklenemedi');
-
-        if (!data.reports || data.reports.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="none">Bu durumda sağlık raporu yok.</td></tr>';
-            return;
-        }
-
-        tbody.innerHTML = data.reports.map(r => `
-            <tr>
-                <td>${esc(r.id)}</td>
-                <td>${esc(formatDate(r.uploaded_at))}</td>
-                <td>${statusTag(r.status, REPORT_STATUS_LABELS[r.status] || r.status)}</td>
-                <td>No ${esc(r.user_id)}</td>
-                <td>${r.listing_id ? `No ${esc(r.listing_id)}` : '-'}</td>
-                <td><div class="row-actions">
-                    ${r.file_available ? `
-                        <a href="/api/admin/reports/${esc(r.id)}/view" target="_blank" rel="noopener" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm">Görüntüle</a>
-                        <a href="/api/admin/reports/${esc(r.id)}/download" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm">İndir</a>
-                    ` : '<span class="muted">Dosya silindi</span>'}
-                    <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(r.id)})">Karar ver</button>
-                </div></td>
-            </tr>
-        `).join('');
-    } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" class="none">${esc(err.message)}</td></tr>`;
-    }
-}
-
 async function loadAuditLogs() {
     const tbody = document.getElementById('audit-logs-tbody');
     if (!tbody) return;
@@ -288,15 +241,13 @@ function updateVerifyTcField() {
     document.getElementById('verify-tc').required = visible;
 }
 
-function openVerifyModal(reportId, targetType = 'report', needsTc = true) {
+function openVerifyModal(applicationId, needsTc) {
     verifyNeedsTc = needsTc;
-    document.getElementById('verify-report-id').value = reportId;
-    document.getElementById('verify-target-type').value = targetType;
+    document.getElementById('verify-application-id').value = applicationId;
     document.getElementById('verify-date').value = new Date().toISOString().split('T')[0];
     document.getElementById('verify-result').value = 'verified';
     document.getElementById('public-reason-group').style.display = 'none';
-    // Geçerlilik tarihi yalnızca belge başvurularında kaydedilir
-    document.getElementById('valid-until-group').style.display = targetType === 'document_application' ? 'grid' : 'none';
+    document.getElementById('valid-until-group').style.display = 'grid';
     updateVerifyTcField();
     document.getElementById('verify-decision-modal').style.display = 'flex';
 }
@@ -342,7 +293,7 @@ async function loadDocumentApplicationQueue() {
                     <td>${a.verification_channel === 'barcode' ? '-' : esc(CONSISTENCY_LABELS[a.document_consistency_status] || a.document_consistency_status)}</td>
                     <td>${statusTag(a.official_verification_status, REPORT_STATUS_LABELS[a.official_verification_status] || 'Karar bekliyor')}</td>
                     <td><div class="row-actions">
-                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, 'document_application', ${a.verification_channel !== 'barcode'})">Karar ver</button>
+                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, ${a.verification_channel !== 'barcode'})">Karar ver</button>
                     </div></td>
                 </tr>
             `;
@@ -515,8 +466,7 @@ document.getElementById('verify-result')?.addEventListener('change', (e) => {
 
 document.getElementById('form-manual-verify')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const targetId = document.getElementById('verify-report-id').value;
-    const targetType = document.getElementById('verify-target-type')?.value || 'report';
+    const applicationId = document.getElementById('verify-application-id').value;
     const payload = {
         result: document.getElementById('verify-result').value,
         verification_method: document.getElementById('verify-method').value,
@@ -527,12 +477,8 @@ document.getElementById('form-manual-verify')?.addEventListener('submit', async 
         report_valid_until: document.getElementById('verify-valid-until').value
     };
 
-    const endpoint = targetType === 'document_application'
-        ? `/api/admin/document-applications/${encodeURIComponent(targetId)}/review`
-        : `/api/admin/reports/${encodeURIComponent(targetId)}/verify`;
-
     try {
-        const res = await fetch(endpoint, {
+        const res = await fetch(`/api/admin/document-applications/${encodeURIComponent(applicationId)}/review`, {
             method: 'POST',
             headers: getAdminCsrfHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(payload)
@@ -542,7 +488,6 @@ document.getElementById('form-manual-verify')?.addEventListener('submit', async 
             showToast(result.message || 'Manuel doğrulama kararı kaydedildi.');
             closeVerifyModal();
             loadDocumentApplicationQueue();
-            loadReportQueue();
             loadAdminData();
             loadAuditLogs();
         } else {
@@ -772,7 +717,6 @@ function exportDataToCSV() {
 
 document.addEventListener('DOMContentLoaded', () => {
     loadDocumentApplicationQueue();
-    loadReportQueue();
     loadAdminData();
     loadAuditLogs();
 });
