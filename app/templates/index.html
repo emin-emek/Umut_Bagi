@@ -9,8 +9,8 @@
             <h1>İhtiyacı olanla, elinde olanı buluşturuyoruz</h1>
             <p>Engelli bireyler neye ihtiyacı olduğunu yazar. Bağışçılar tekerlekli sandalye, işitme cihazı pili, Braille kitap gibi ellerindeki ürünleri ücretsiz verir.</p>
             <div class="intro-actions" id="home-actions">
-                <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg">Bir ihtiyacım var</a>
-                <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--lg">Bağış yapmak istiyorum</a>
+                <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg"><i class="fa-solid fa-hand" aria-hidden="true"></i> Bir ihtiyacım var</a>
+                <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--donate btn--lg"><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağış yapmak istiyorum</a>
             </div>
         </div>
         <!-- Fotoğraflı en yeni bağış; yoksa gizli kalır (main.js) -->
@@ -24,40 +24,72 @@
     <div class="wrap">
         <div class="section-title">
             <h2 id="home-listings-title">Şu an açık ilanlar</h2>
-            <a href="{{ url_for('pages.listings_view') }}">Bütün ilanları gör</a>
+            <a href="{{ url_for('pages.listings_view') }}" class="btn">Bütün ilanları gör</a>
         </div>
         <div class="home-columns">
             <div class="home-group home-group--need">
-                <h3>İhtiyaçlar</h3>
+                <h3><i class="fa-solid fa-hand" aria-hidden="true"></i> İhtiyaçlar</h3>
                 <ul id="home-needs"><li class="home-empty">İlanlar yükleniyor.</li></ul>
             </div>
             <div class="home-group home-group--donation">
-                <h3>Bağışlar</h3>
+                <h3><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağışlar</h3>
                 <ul id="home-donations"><li class="home-empty">İlanlar yükleniyor.</li></ul>
             </div>
         </div>
     </div>
 </section>
 
-<section class="band band--pale" aria-labelledby="how-title">
+<section class="band band--steps" aria-labelledby="how-title">
     <div class="wrap">
-        <h2 id="how-title">Nasıl işliyor?</h2>
-        <ol class="how">
-            <li>
+        <div class="journey-head">
+            <h2 id="how-title">Nasıl işliyor?</h2>
+            <div class="journey-switch" role="group" aria-label="Kimin adımları gösterilsin?">
+                <button type="button" class="journey-btn" data-journey="need" aria-pressed="true" aria-controls="journey-need"><i class="fa-solid fa-hand" aria-hidden="true"></i> İhtiyacım var</button>
+                <button type="button" class="journey-btn" data-journey="donor" aria-pressed="false" aria-controls="journey-donor"><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağış yapacağım</button>
+            </div>
+        </div>
+        <ol class="journey journey--need" id="journey-need" aria-label="İhtiyaç sahibinin adımları">
+            <li style="--i: 0">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon mini-icon--round"><i class="fa-solid fa-microphone"></i></span><span>Adım Ayşe</span></div><span class="mini-line"></span><span class="mini-line mini-line--short"></span></div></div>
                 <h3>Kaydolun</h3>
-                <p>İhtiyaç sahibi veya bağışçı olarak hesap açın. Bilgilerinizi yazmak yerine söyleyebilirsiniz.</p>
+                <p>Telefon numaranızla hesap açın. Yazmak yerine konuşarak da doldurabilirsiniz.</p>
             </li>
-            <li>
-                <h3>İhtiyaç sahibiyseniz raporunuzu onaylatın</h3>
-                <p>Engelli sağlık kurulu raporunuzun e-Devlet barkodunu girin. Yetkili bir yönetici kontrol eder.</p>
+            <li style="--i: 1">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon"><i class="fa-solid fa-barcode"></i></span><strong>Sağlık raporu</strong></div><span class="mini-line"></span><span class="mini-ok"><i class="fa-solid fa-check"></i> Onaylandı</span></div></div>
+                <h3>Raporunuzu onaylatın</h3>
+                <p>Raporunuzun e-Devlet barkodunu girin. Yetkili bir yönetici kontrol eder.</p>
             </li>
-            <li>
-                <h3>İlan açın</h3>
-                <p>İhtiyacınızı ya da bağışınızı yazın. Uygun bir bağış çıkınca ihtiyaç sahibine sorarız. İsterseniz ilanlara kendiniz de bakabilirsiniz.</p>
+            <li style="--i: 2">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon"><i class="fa-solid fa-wheelchair"></i></span><strong>Tekerlekli sandalye</strong></div><span>Size uygun bir bağış var</span><span class="mini-btn">Evet, istiyorum</span></div></div>
+                <h3>İhtiyacınızı yazın</h3>
+                <p>Uygun bir bağış çıkınca size sorarız. İsterseniz ilanlara kendiniz de bakarsınız.</p>
             </li>
-            <li>
-                <h3>Kargoyla teslim edin</h3>
-                <p>Bağışçı paketi kargo koduyla gönderir ve kargo ücretini öder. Eşya gelince alıcı onaylar ve ilan kapanır.</p>
+            <li style="--i: 3">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon"><i class="fa-solid fa-truck-fast"></i></span><strong>Paketiniz yolda</strong></div><span class="mini-btn">Teslim aldım</span></div></div>
+                <h3>Paketinizi teslim alın</h3>
+                <p>Kargo ücretini bağışçı öder ve adresinizi görmez. Paket gelince onaylarsınız.</p>
+            </li>
+        </ol>
+        <ol class="journey journey--donor" id="journey-donor" aria-label="Bağışçının adımları" hidden>
+            <li style="--i: 0">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon mini-icon--round"><i class="fa-solid fa-check"></i></span><strong>Destek olacağım</strong></div><span class="mini-line"></span><span class="mini-line mini-line--short"></span></div></div>
+                <h3>Kaydolun</h3>
+                <p>Telefon numaranızla hesap açın. Bağışçıdan rapor istenmez.</p>
+            </li>
+            <li style="--i: 1">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon"><i class="fa-solid fa-person-walking-with-cane"></i></span><strong>Beyaz baston</strong></div><span class="mini-line"></span><span class="mini-btn">Elimde var</span></div></div>
+                <h3>Bir ihtiyaç seçin</h3>
+                <p>Uygun eşyanız varsa "Elimde var" deyin. Dilerseniz siz de bağış ilanı açabilirsiniz.</p>
+            </li>
+            <li style="--i: 2">
+                <div class="scene" aria-hidden="true"><div class="mini"><strong>Kargo kodunuz</strong><span class="mini-code">UB-7K4M9P2X</span><span><i class="fa-solid fa-lock"></i> Adres gizli</span></div></div>
+                <h3>Paketi kodla gönderin</h3>
+                <p>Size bir kargo kodu veririz. Adresi görmezsiniz, kargo ücretini siz ödersiniz.</p>
+            </li>
+            <li style="--i: 3">
+                <div class="scene" aria-hidden="true"><div class="mini"><div class="mini-row"><span class="mini-icon"><i class="fa-solid fa-box"></i></span><strong>Beyaz baston</strong></div><span class="mini-ok"><i class="fa-solid fa-check"></i> Yardımınız ulaştı</span></div></div>
+                <h3>Yardımınız ulaşsın</h3>
+                <p>Alıcı paketi aldığını onaylayınca ilan kapanır. Durumu ilanda görürsünüz.</p>
             </li>
         </ol>
     </div>
@@ -65,6 +97,7 @@
 
 <section class="band" aria-labelledby="privacy-title">
     <div class="wrap">
+        <div class="privacy-panel">
         <h2 id="privacy-title">Bilgileriniz nasıl korunuyor?</h2>
         <div class="privacy">
         <figure class="parcel">
@@ -95,6 +128,7 @@
         </dl>
         </div>
         <p class="home-note"><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metninin tamamını okuyun</a></p>
+        </div>
     </div>
 </section>
 {% endblock %}
