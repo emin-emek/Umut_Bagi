@@ -1,7 +1,7 @@
 """Barkodlu rapor onayı, ayrı rıza kayıtları, bağışçı kabulü ve iki adımlı yönetici girişi testleri."""
 import sqlite3
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pyotp
@@ -10,7 +10,7 @@ from cryptography.fernet import Fernet
 
 from app import create_app, db, ensure_schema_columns, two_factor
 from app.models import HealthReport, Listing, UploadedDocument, User, VerificationApplication
-from app.models.report import AuditLog, ConsentRecord, utc_now
+from app.models.report import AuditLog, ConsentRecord, turkey_date, utc_now
 from app.privacy import ACCOUNT_CONSENT_VERSION, NOTICE_VERSION, REPORT_CONSENT_VERSION
 from app.security import create_user_session
 from app.services.report_service import purge_expired_reports
@@ -108,7 +108,7 @@ def test_admin_times_are_marked_as_utc(env):
     assert logs and all(entry["created_at"].endswith("Z") for entry in logs)
 
     # Geçerlilik tarihi saat içermez, olduğu gibi kalır
-    until = date.today() + timedelta(days=30)
+    until = turkey_date() + timedelta(days=30)
     assert _review(env, app_id, report_valid_until=until.isoformat()).status_code == 200
     profile = env["client"]("disabled").get("/api/auth/me").get_json()["user"]
     assert profile["report_expiry_date"] == until.isoformat()
@@ -169,15 +169,15 @@ def test_barcode_decision_allows_listing_approval(env):
 
 def test_verification_ends_when_the_report_expires(env):
     app_id = _apply(env).get_json()["application"]["id"]
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (turkey_date() - timedelta(days=1)).isoformat()
     assert _review(env, app_id, report_valid_until=yesterday).status_code == 400
     assert _review(env, app_id, report_valid_until="bozuk").status_code == 400
-    assert _review(env, app_id, report_valid_until=date.today().isoformat()).status_code == 200
+    assert _review(env, app_id, report_valid_until=turkey_date().isoformat()).status_code == 200
     assert _user(env).has_current_verification is True
 
     # Süre geçtiğinde temizlik görevi beklenmeden talep engellenir
     user = _user(env)
-    user.report_expiry_date = date.today() - timedelta(days=1)
+    user.report_expiry_date = turkey_date() - timedelta(days=1)
     donation = Listing(title="Bağış", description="d", category="c", listing_type="donation",
                        approval_status="approved", created_by=env["ids"]["donor"])
     db.session.add(donation)
@@ -192,6 +192,26 @@ def test_verification_ends_when_the_report_expires(env):
     assert _user(env).donation_eligibility_status == "not_eligible"
     verify_url = f"/api/listings/admin/users/{env['ids']['disabled']}/verify"
     assert env["client"]("admin").post(verify_url).status_code == 400
+
+
+def test_report_validity_follows_the_date_in_turkey(env, monkeypatch):
+    """Rapor 10 Mart'a kadar geçerliyse Türkiye'de 11 Mart 00:00'da biter; UTC'de o sırada hâlâ 10 Mart'tır."""
+    user = _user(env)
+    user.is_verified, user.report_expiry_date = True, date(2026, 3, 10)
+    db.session.commit()
+    last_minute, midnight = datetime(2026, 3, 10, 20, 59), datetime(2026, 3, 10, 21, 0)
+
+    monkeypatch.setattr("app.models.report.utc_now", lambda: last_minute)
+    assert _user(env).has_current_verification is True
+    purge_expired_reports(now=last_minute)
+    assert _user(env).is_verified is True
+
+    monkeypatch.setattr("app.models.report.utc_now", lambda: midnight)
+    assert _user(env).has_current_verification is False
+    app_id = _apply(env).get_json()["application"]["id"]
+    assert _review(env, app_id, report_valid_until="2026-03-10").status_code == 400
+    purge_expired_reports(now=midnight)
+    assert _user(env).is_verified is False
 
 
 def test_purge_removes_undecided_references_and_legacy_identity_images(env):

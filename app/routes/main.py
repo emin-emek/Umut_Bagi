@@ -1,13 +1,12 @@
 import json
 import os
 import re
-from datetime import date
 from flask import Blueprint, current_app, g, jsonify, request, url_for
 from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.listing import Listing
-from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord, utc_iso
+from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord, turkey_date, utc_iso
 from app.models.shipment import Shipment
 from app.models.user import User
 from app.models.user_session import UserSession
@@ -655,7 +654,7 @@ def admin_verify_user(user_id):
             400,
         )
 
-    if user.report_expiry_date and user.report_expiry_date < date.today():
+    if user.report_expiry_date and user.report_expiry_date < turkey_date():
         return jsonify({"error": "Raporun süresi dolmuş. Kullanıcının yeni rapor bilgisiyle başvurması gerekiyor."}), 400
 
     try:

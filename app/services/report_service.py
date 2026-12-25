@@ -1,11 +1,11 @@
 import os
 import secrets
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app
 
 from app import db
-from app.models.report import AuditLog, HealthReport, ManualVerificationRecord
+from app.models.report import AuditLog, HealthReport, ManualVerificationRecord, turkey_date
 
 DELIVERY_CONTACT_RETENTION_DAYS = 30
 VALID_RESULTS = ("verified", "unverified", "insufficient_document")
@@ -138,7 +138,7 @@ def user_has_active_verification(user_id):
     from app.models.user import User
 
     user = db.session.get(User, user_id)
-    if user and user.report_expiry_date and user.report_expiry_date < date.today():
+    if user and user.report_expiry_date and user.report_expiry_date < turkey_date():
         return False
     return (
         get_latest_verified_record_for_user(user_id) is not None
@@ -324,7 +324,7 @@ def purge_expired_reports(now=None):
     from app.services.matching import refresh_offers
 
     current_time = now or utc_now()
-    changes = _expire_outdated_verifications(current_time.date())
+    changes = _expire_outdated_verifications(turkey_date(current_time))
     changes += _erase_finished_delivery_contacts(current_time)
     changes += _expire_idle_claims(current_time)
     changes += _close_arrived_shipments(current_time)

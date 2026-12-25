@@ -1,10 +1,22 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from app import db
 
 
 def utc_now():
     """SQLite ve PostgreSQL ile uyumlu UTC zaman damgası üretir."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# Türkiye 2016'dan beri yaz saati uygulamaz; sabit fark, saat dilimi verisi olmayan sistemde de çalışır
+_TURKEY_OFFSET = timedelta(hours=3)
+
+
+def turkey_date(utc_value=None):
+    """
+    Verilen UTC zamanının (boşsa şimdinin) Türkiye'deki tarihi. Rapor geçerliliği gibi gün hesaplarında kullanılır;
+    sunucunun saat dilimine bakılırsa gece 00:00-03:00 arasında bir önceki gün sayılabilir.
+    """
+    return ((utc_value or utc_now()) + _TURKEY_OFFSET).date()
 
 
 def utc_iso(value):
