@@ -11,9 +11,10 @@ from flask import current_app
 
 from app import db
 from app.models.report import ConsentRecord
+from app.services import fast_login
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v9"
+NOTICE_VERSION = "aydinlatma-v10"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -58,6 +59,11 @@ def notice_sections():
         transfer.append(
             "Bağış ilanında \"Fotoğraftan doldur\" düğmesine basarsanız seçtiğiniz fotoğraf, konum bilgisi silinerek "
             "Türkiye'deki EVREN AI hizmetine gönderilir. Bu düğmeyi kullanmak zorunda değilsiniz."
+        )
+    if fast_login.mode():
+        transfer.append(
+            "Hızlı Giriş'i kullanırsanız telefon numaranızı Turkcell doğrular ve bize yalnızca doğrulanmış numaranızı "
+            "iletir. Bu yolu kullanmak zorunda değilsiniz; parolayla da hesap açabilirsiniz."
         )
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])

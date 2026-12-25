@@ -92,6 +92,8 @@ def ensure_schema_columns(app):
                 # SQLite tekil sütun ekleyemez; orada kural aşağıdaki yeniden kurmayla gelir
                 unique = "" if db.engine.dialect.name == "sqlite" else " UNIQUE"
                 db.session.execute(text(f"ALTER TABLE users ADD COLUMN login_phone VARCHAR(20){unique}"))
+            if "phone_verified_at" not in existing_user_cols:
+                db.session.execute(text(f"ALTER TABLE users ADD COLUMN phone_verified_at {datetime_type}"))
             if "address" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN address TEXT"))
             if "identity_document_status" not in existing_user_cols:
@@ -264,6 +266,17 @@ def create_app(test_config=None):
         CARGO_WEBHOOK_SECRET=(os.environ.get("CARGO_WEBHOOK_SECRET") or "").strip(),
         # Deneme mağazasındaki ödemeyi Paycell'in test ortamından geçirir (gerçek para çekilmez)
         PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "true").strip().lower() == "true",
+        # Turkcell Hızlı Giriş; ilk dördü birlikte tanımlanınca gerçek servis kullanılır (docs/hizli-giris.md)
+        HIZLI_GIRIS_CLIENT_ID=(os.environ.get("HIZLI_GIRIS_CLIENT_ID") or "").strip(),
+        HIZLI_GIRIS_CLIENT_SECRET=(os.environ.get("HIZLI_GIRIS_CLIENT_SECRET") or "").strip(),
+        HIZLI_GIRIS_USERINFO_URL=(os.environ.get("HIZLI_GIRIS_USERINFO_URL") or "").strip(),
+        HIZLI_GIRIS_REDIRECT_URI=(os.environ.get("HIZLI_GIRIS_REDIRECT_URI") or "").strip(),
+        HIZLI_GIRIS_AUTHORIZE_URL=os.environ.get("HIZLI_GIRIS_AUTHORIZE_URL")
+        or "https://hizligiris.com.tr/hizligiris/oauth/authorize",
+        HIZLI_GIRIS_TOKEN_URL=os.environ.get("HIZLI_GIRIS_TOKEN_URL")
+        or "https://hizligiris.com.tr/hizligiris/oauth/token",
+        # Gerçek servise bağlanmayan deneme; yalnızca demo girişi açık yerel ortamda çalışır
+        HIZLI_GIRIS_DEMO_ENABLED=os.environ.get("HIZLI_GIRIS_DEMO_ENABLED", "true").strip().lower() == "true",
         ENABLE_DEMO_LOGIN=os.environ.get("ENABLE_DEMO_LOGIN", "false").lower() == "true",
         REPORT_STORAGE_DIR=os.environ.get("REPORT_STORAGE_DIR")
         or os.path.join(app.instance_path, "encrypted_reports"),
@@ -310,6 +323,12 @@ def create_app(test_config=None):
     if 0 < len(app.config["CARGO_WEBHOOK_SECRET"]) < 32:
         raise RuntimeError("CARGO_WEBHOOK_SECRET en az 32 karakter olmalıdır.")
 
+    from app.services.fast_login import REAL_SETTINGS
+
+    missing = [key for key in REAL_SETTINGS if not app.config[key]]
+    if missing and len(missing) < len(REAL_SETTINGS):
+        raise RuntimeError(f"Hızlı Giriş ayarı eksik: {', '.join(missing)}")
+
     is_testing = bool(app.config.get("TESTING", False))
     if flask_env == "production" and not is_testing:
         app.config["ADMIN_2FA_REQUIRED"] = True
@@ -353,6 +372,7 @@ def create_app(test_config=None):
 
     from app.security import init_csrf
     from app.routes import api_bp
+    from app.routes.fast_login import fast_login_bp
     from app.routes.shipments import shipment_pages_bp
     from app.routes.pages import pages_bp
 
@@ -361,6 +381,7 @@ def create_app(test_config=None):
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(pages_bp)
     app.register_blueprint(shipment_pages_bp)
+    app.register_blueprint(fast_login_bp)
 
     @app.errorhandler(413)
     @app.errorhandler(RequestEntityTooLarge)
