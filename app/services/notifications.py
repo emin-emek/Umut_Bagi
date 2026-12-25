@@ -22,6 +22,8 @@ SMS_TEXTS = {
     'package_arrived': "Paketiniz teslim edildi. Aldıysanız hesabınızdan onaylayın.",
     'package_received': "Gönderdiğiniz paket alıcısına ulaştı. Teşekkür ederiz.",
     'match_ended': "İlanınızda bir değişiklik oldu. Ayrıntılar hesabınızda.",
+    'listing_removed': "İlanınız hakkında bir karar verildi. Ayrıntılar hesabınızda.",
+    'complaint_decided': "Bildiriminiz incelendi. Sonucu hesabınızda görebilirsiniz.",
 }
 
 

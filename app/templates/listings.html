@@ -305,6 +305,37 @@
     </div>
 </div>
 
+<!-- Şikâyet penceresi -->
+<div class="modal" id="complaint-modal" role="dialog" aria-modal="true" aria-labelledby="complaint-modal-title" style="display: none;">
+    <div class="modal-panel">
+        <div class="modal-head">
+            <h2 id="complaint-modal-title">İlanı şikâyet edin</h2>
+            <button type="button" data-modal-close onclick="closeComplaintModal()" class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <form id="form-complaint" class="modal-body form">
+            <p>İlan: <strong id="complaint-title"></strong></p>
+            <fieldset>
+                <legend>Sorun nedir?</legend>
+                <div class="choices choices--list">
+                    {% for key, label in complaint_reasons.items() %}
+                    <label class="choice"><input type="radio" name="complaint-reason" value="{{ key }}" required> <span>{{ label }}</span></label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <div class="field">
+                <label for="complaint-detail">Açıklama <span class="optional" id="complaint-detail-optional">(isteğe bağlı)</span></label>
+                <textarea id="complaint-detail" rows="3" maxlength="500"></textarea>
+            </div>
+            <p class="note">Yönetici inceler ve sonucu size bildirir. İlan sahibi kimin şikâyet ettiğini görmez.</p>
+            <p id="complaint-error" class="form-error" role="alert" hidden></p>
+            <div class="modal-actions">
+                <button type="button" onclick="closeComplaintModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--donate">Şikâyeti gönder</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script type="application/json" id="device-schema">{{ device_schema|tojson }}</script>
 
 <!-- Sesli ilan asistanı -->

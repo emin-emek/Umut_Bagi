@@ -982,6 +982,73 @@ function listingActionsMarkup(l, user) {
     return `<p>${isNeed ? "Bir bağışçı bekleniyor." : "Bir talep bekleniyor."}</p>`;
 }
 
+// --- İLAN ŞİKÂYETİ ---
+function complaintMarkup(l, user) {
+    if (!user || user.role === "admin" || user.id === l.created_by) return "";
+    return l.complained
+        ? '<p class="complained"><i class="fa-solid fa-flag" aria-hidden="true"></i> Şikâyet ettiniz.</p>'
+        : `<button type="button" class="complain-btn" onclick="openComplaintModal(${Number(l.id)})"><i class="fa-regular fa-flag" aria-hidden="true"></i> Şikâyet et<span class="sr-only">: ${escapeHtml(l.title)}</span></button>`;
+}
+
+function openComplaintModal(listingId) {
+    const listing = allListings.find(l => l.id === listingId);
+    if (!listing) return;
+    const form = document.getElementById("form-complaint");
+    form.reset();
+    form.dataset.listingId = listingId;
+    document.getElementById("complaint-title").textContent = listing.title;
+    document.getElementById("complaint-error").hidden = true;
+    updateComplaintDetail();
+    document.getElementById("complaint-modal").style.display = "flex";
+}
+
+function closeComplaintModal() {
+    document.getElementById("complaint-modal").style.display = "none";
+}
+
+// "Başka bir neden" seçilince açıklama zorunlu olur
+function updateComplaintDetail() {
+    const isOther = document.querySelector("input[name=complaint-reason]:checked")?.value === "other";
+    document.getElementById("complaint-detail").required = isOther;
+    document.getElementById("complaint-detail-optional").hidden = isOther;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("form-complaint");
+    if (!form) return;
+    form.addEventListener("change", updateComplaintDetail);
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const errorBox = document.getElementById("complaint-error");
+        const button = form.querySelector("button[type=submit]");
+        errorBox.hidden = true;
+        button.disabled = true;
+        try {
+            const response = await fetch(`/api/listings/${form.dataset.listingId}/complaint`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+                body: JSON.stringify({
+                    reason: form.querySelector("input[name=complaint-reason]:checked")?.value,
+                    detail: document.getElementById("complaint-detail").value
+                })
+            });
+            const data = await response.json();
+            if (response.ok) {
+                closeComplaintModal();
+                showToast(data.message);
+                await loadListings();
+            } else {
+                errorBox.textContent = data.error || "Şikâyetiniz gönderilemedi.";
+                errorBox.hidden = false;
+            }
+        } catch (err) {
+            errorBox.textContent = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin.";
+            errorBox.hidden = false;
+        }
+        button.disabled = false;
+    });
+});
+
 // Fotoğrafı olmayan ilanda eşyanın türünü gösteren simge
 const DEVICE_ICONS = {
     wheelchair: "fa-wheelchair", shower_chair: "fa-shower", walker: "fa-person-walking-with-cane", crutch: "fa-crutch",
@@ -1026,7 +1093,7 @@ function listingMarkup(l, user, index) {
                 </div>
             </div>
             ${photo}
-            <div class="listing-actions">${listingActionsMarkup(l, user)}</div>
+            <div class="listing-actions">${listingActionsMarkup(l, user)}${complaintMarkup(l, user)}</div>
         </article>`;
 }
 
@@ -2226,13 +2293,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const newDonationModal = document.getElementById("new-listing-modal");
         const voiceModal = document.getElementById("voice-assistant-modal");
         const ownModal = document.getElementById("own-modal");
+        const complaintModal = document.getElementById("complaint-modal");
 
         const isAnyModalOpen =
             (claimModal && claimModal.style.display !== "none") ||
             (newNeedModal && newNeedModal.style.display !== "none") ||
             (newDonationModal && newDonationModal.style.display !== "none") ||
             (voiceModal && voiceModal.style.display !== "none") ||
-            (ownModal && ownModal.style.display !== "none");
+            (ownModal && ownModal.style.display !== "none") ||
+            (complaintModal && complaintModal.style.display !== "none");
 
         if (!isAnyModalOpen) {
             loadListings(true);

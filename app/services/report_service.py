@@ -151,12 +151,14 @@ def detach_listing_references(listing_ids):
     Silinecek ilanlara bağlı rapor, başvuru ve denetim kayıtlarının ilan bağlantısını kaldırır.
     SQLite yabancı anahtarları denetlemediği ve silinen kimlikleri yeniden kullanabildiği için gereklidir.
     """
+    from app.models.complaint import Complaint
     from app.models.document_verification import VerificationApplication
     from app.models.listing import Listing
     from app.models.shipment import Shipment
 
     if not listing_ids:
         return
+    Complaint.query.filter(Complaint.listing_id.in_(listing_ids)).delete(synchronize_session='fetch')
     Shipment.query.filter(Shipment.listing_id.in_(listing_ids)).delete(synchronize_session='fetch')
     Listing.query.filter(Listing.fulfilled_by_id.in_(listing_ids)).update(
         {"fulfilled_by_id": None}, synchronize_session=False

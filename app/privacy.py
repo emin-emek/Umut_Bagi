@@ -14,7 +14,7 @@ from app.models.report import ConsentRecord
 from app.services import fast_login, sms
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v12"
+NOTICE_VERSION = "aydinlatma-v13"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -70,6 +70,9 @@ def notice_sections():
             "Numaranız doğrulanmışsa rapor sonucu ve paket durumu gibi haberler Turkcell'in mesaj servisiyle SMS olarak "
             "da gönderilir. Mesajda eşyanın adı, sağlık bilginiz ve adresiniz yazmaz. SMS'i Bildirimler sayfasından kapatabilirsiniz."
         )
+    transfer.append(
+        "Bir ilanı şikâyet ederseniz adınızı ve yazdığınız açıklamayı yalnızca yönetici görür; ilan sahibine söylenmez."
+    )
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])
 
@@ -104,6 +107,7 @@ def notice_sections():
             f"kodu girildikten en geç {DELIVERY_CONTACT_RETENTION_DAYS} gün sonra silinir. Hesabınıza kaydettiğiniz "
             "telefon ve adres, hesabınız açık kaldıkça durur.",
             "Sitedeki bildirimler 90 gün sonra silinir.",
+            "Bir ilanı şikâyet ederseniz yazdığınız açıklama, yönetici karar verince silinir.",
             *backup_note,
         ]),
         ("Verileriniz kimlerle paylaşılıyor?", transfer),

@@ -38,6 +38,7 @@
     <div class="segments admin-tabs" role="group" aria-label="Yönetim bölümleri">
         <button type="button" class="segment" data-panel="panel-applications" aria-pressed="true">Belge başvuruları</button>
         <button type="button" class="segment" data-panel="panel-cargo" aria-pressed="false">{{ 'Takılan paketler' if only_stuck else 'Kargo' }} <span id="cargo-count"></span></button>
+        <button type="button" class="segment" data-panel="panel-complaints" aria-pressed="false">Şikâyetler <span id="complaints-count"></span></button>
         <button type="button" class="segment" data-panel="panel-listings" aria-pressed="false">İlanlar</button>
         <button type="button" class="segment" data-panel="panel-users" aria-pressed="false">Kullanıcılar</button>
         <button type="button" class="segment" data-panel="panel-audit" aria-pressed="false">Denetim kayıtları</button>
@@ -64,6 +65,12 @@
         {% endif %}
         {% if not only_stuck %}<p class="note note--warn">{% if not codes_enabled %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>{% endif %}
         {{ table("cargo-tbody", ["İlan", "Eşya", "Durum", "Kargo kodu", "İşlem"]) }}
+    </section>
+
+    <section id="panel-complaints" hidden>
+        <div class="section-head"><h2>Şikâyetler</h2></div>
+        <p class="note">Şikâyet gelince ilan kendiliğinden kalkmaz, kararı siz verirsiniz. Sonuç şikâyet edene bildirilir. İlan sahibine kimin şikâyet ettiğini söylemeyin.</p>
+        {{ table("complaints-tbody", ["İlan", "Şikâyetler", "İşlem"]) }}
     </section>
 
     <section id="panel-listings" hidden>
@@ -103,6 +110,32 @@
             <div class="modal-actions">
                 <button type="button" onclick="closeCargoModal()" class="btn">Vazgeç</button>
                 <button type="submit" class="btn btn--donate">Kodu kaydet</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- İlan kaldırma penceresi -->
+<div class="modal" id="remove-modal" role="dialog" aria-modal="true" aria-labelledby="remove-modal-title" style="display: none;">
+    <div class="modal-panel">
+        <div class="modal-head">
+            <h2 id="remove-modal-title">İlanı kaldırın</h2>
+            <button type="button" onclick="closeRemoveModal()" data-modal-close class="icon-btn" aria-label="Pencereyi kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <form id="form-remove" class="modal-body form">
+            <p>İlan: <strong id="remove-title"></strong></p>
+            <div class="field">
+                <label for="remove-reason">Neden kaldırıyorsunuz?</label>
+                <select id="remove-reason" required aria-describedby="remove-reason-hint">
+                    <option value="">Seçin</option>
+                    {% for key, label in complaint_reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </select>
+                <span class="hint" id="remove-reason-hint">İlan sahibi bu nedeni bildirimde görür. "Başka bir neden" seçerseniz yalnızca ilanın kaldırıldığını görür.</span>
+            </div>
+            <p class="note note--warn">İlan kalıcı olarak silinir. Eşleşen biri varsa ona da haber verilir.</p>
+            <div class="modal-actions">
+                <button type="button" onclick="closeRemoveModal()" class="btn">Vazgeç</button>
+                <button type="submit" class="btn btn--danger">İlanı kaldır</button>
             </div>
         </form>
     </div>
@@ -711,24 +744,88 @@ async function verifyUser(id) {
     }
 }
 
-async function deleteAdminListing(id) {
-    if (!confirm(`DİKKAT: İlan #${id} sistemden tamamen SİLİNECEKTİR! Onaylıyor musunuz?`)) return;
+function deleteAdminListing(id, reason = '') {
+    const listing = adminDataCache?.listings.find(l => l.id === id);
+    document.getElementById('form-remove').dataset.listingId = id;
+    document.getElementById('remove-title').textContent = listing ? listing.title : `No ${id}`;
+    document.getElementById('remove-reason').value = reason;
+    document.getElementById('remove-modal').style.display = 'flex';
+}
+
+function closeRemoveModal() {
+    document.getElementById('remove-modal').style.display = 'none';
+}
+
+document.getElementById('form-remove').addEventListener('submit', async (e) => {
+    e.preventDefault();
     try {
-        const res = await fetch(`/api/listings/admin/listings/${id}`, {
+        const res = await fetch(`/api/listings/admin/listings/${encodeURIComponent(e.target.dataset.listingId)}`, {
             method: 'DELETE',
-            headers: getAdminCsrfHeaders()
+            headers: getAdminCsrfHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ reason: document.getElementById('remove-reason').value })
         });
         const result = await res.json();
+        showToast(result.message || result.error, res.ok ? 'success' : 'danger');
         if (res.ok) {
-            showToast(result.message);
+            closeRemoveModal();
+            loadComplaints();
             loadAdminData();
-        } else {
-            showToast(result.error, 'danger');
+            loadAuditLogs();
         }
     } catch (err) {
         showToast('Sunucu hatası.', 'danger');
     }
+});
+
+let complaintCache = [];
+
+async function loadComplaints() {
+    const tbody = document.getElementById('complaints-tbody');
+    try {
+        const res = await fetch('/api/listings/admin/complaints');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Şikâyetler yüklenemedi');
+        complaintCache = data.listings;
+        document.getElementById('complaints-count').textContent = complaintCache.length ? `(${complaintCache.length})` : '';
+        tbody.innerHTML = complaintCache.length ? complaintCache.map(l => `
+            <tr>
+                <td><strong>${esc(l.title)}</strong>
+                    <div>${l.listing_type === 'donation' ? '<span class="tag tag--donation">Bağış</span>' : '<span class="tag tag--need">İhtiyaç</span>'} ${esc({ open: 'Açık', matched: 'Eşleşti', closed: 'Teslim edildi' }[l.status] || l.status)}</div>
+                    <p>${esc(l.description)}</p>
+                    ${l.image_url ? `<p><a href="${esc(l.image_url.startsWith('http') ? l.image_url : `/static/${l.image_url}`)}" target="_blank" rel="noopener">Fotoğrafı aç</a></p>` : ''}
+                    <div class="muted">Açan: ${esc(l.creator_name)} (no ${Number(l.creator_id)})</div></td>
+                <td><ul class="complaint-list">${l.complaints.map(c => `
+                    <li><strong>${esc(c.reason_label)}</strong>${c.detail ? `<div>${esc(c.detail)}</div>` : ''}
+                        <div class="muted">${esc(c.user_name)} (no ${Number(c.user_id)}), ${esc(formatDate(c.created_at))}</div></li>`).join('')}</ul></td>
+                <td><div class="row-actions">
+                    <button type="button" class="btn btn--sm" onclick="dismissComplaints(${Number(l.listing_id)})">Sorun yok, kapat</button>
+                    <button type="button" class="btn btn--sm btn--danger" onclick="deleteAdminListing(${Number(l.listing_id)}, '${esc(l.complaints[0].reason)}')">İlanı kaldır</button>
+                </div></td>
+            </tr>`).join('') : '<tr><td colspan="3" class="none">Bekleyen şikâyet yok.</td></tr>';
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="3" class="none">${esc(err.message)}</td></tr>`;
+    }
 }
+
+async function dismissComplaints(listingId) {
+    const listing = complaintCache.find(l => l.listing_id === listingId);
+    if (!listing || !confirm(`"${listing.title}" ilanı yayında kalsın ve şikâyet kapatılsın mı?`)) return;
+    try {
+        const res = await fetch(`/api/listings/admin/listings/${listingId}/complaints/dismiss`, {
+            method: 'POST',
+            headers: getAdminCsrfHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ complaint_ids: listing.complaints.map(c => c.id) })
+        });
+        const result = await res.json();
+        showToast(result.message || result.error, res.ok ? 'success' : 'danger');
+        loadComplaints();
+        loadAuditLogs();
+    } catch (err) {
+        showToast('Sunucu hatası.', 'danger');
+    }
+}
+
+document.querySelector('[data-panel="panel-complaints"]').addEventListener('click', loadComplaints);
 
 function csvCell(value) {
     let str = String(value ?? '').replace(/"/g, '""');
@@ -782,6 +879,7 @@ function exportDataToCSV() {
 document.addEventListener('DOMContentLoaded', () => {
     loadDocumentApplicationQueue();
     loadAdminData();
+    loadComplaints();
     loadAuditLogs();
 });
 </script>

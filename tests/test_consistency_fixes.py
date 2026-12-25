@@ -409,7 +409,7 @@ def test_every_dialog_is_labelled_and_closable_with_keyboard(env):
             assert "data-modal-close" in dialog
             label = re.search(r'aria-labelledby="([^"]+)"', dialog.split(">", 1)[0]).group(1)
             assert f'id="{label}"' in html
-    assert total == 8
+    assert total == 10
 
 
 def test_schema_upgrade_adds_indexes_to_existing_tables(tmp_path):

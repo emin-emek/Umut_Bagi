@@ -9,6 +9,7 @@ from app.routes.auth import is_demo_account
 from app.routes.shipments import branch_is_open
 from app.services import fast_login, sms
 from app.services.account import has_package_on_the_way
+from app.services.complaints import REASONS
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
 from app.services.notifications import can_receive_sms, sms_text
@@ -53,6 +54,7 @@ def listings_view():
         report_consent_text=REPORT_CONSENT_TEXT,
         offer_expire_hours=current_app.config['MATCH_OFFER_EXPIRE_HOURS'],
         device_schema=form_schema(DEVICE_TYPES),
+        complaint_reasons=REASONS,
         photo_draft_enabled=bool(current_app.config.get('EVREN_API_KEY')),
     )
 
@@ -153,4 +155,9 @@ def account_view():
 @admin_required
 def admin_view():
     """Vakıf Yönetim Paneli (admin.html) arayüzünü döndürür."""
-    return render_template('admin.html', codes_enabled=codes_enabled(), branch_open=branch_is_open(g.current_user))
+    return render_template(
+        'admin.html',
+        codes_enabled=codes_enabled(),
+        branch_open=branch_is_open(g.current_user),
+        complaint_reasons=REASONS,
+    )

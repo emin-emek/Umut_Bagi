@@ -18,6 +18,7 @@ from app.security import (
 )
 from app.services import device_specs
 from app.services.account import delete_account, has_package_on_the_way
+from app.services.complaints import REASONS, announce_removal, complained_listing_ids
 from app.services.listing_images import delete_uploaded_image, listing_upload_dir, random_filename, sanitize_image
 from app.services.masking import mask_name
 from app.services.matching import (
@@ -273,6 +274,16 @@ def _serialize_listing(listing, current_user):
     return ldict
 
 
+def is_visible_to(listing, user):
+    """Onaysız veya bağışı bulunmuş ihtiyaç ilanı yalnızca ilgililere ve yöneticiye görünür."""
+    if listing.listing_type != 'need':
+        return True
+    is_waiting_for_donation = listing.fulfilled_by_id is not None and listing.status == 'open'
+    if listing.approval_status == 'approved' and not is_waiting_for_donation:
+        return True
+    return user is not None and (user.role == 'admin' or user.id in (listing.created_by, listing.matched_donor_id))
+
+
 # --- API (JSON) UÇ NOKTALARI ---
 
 
@@ -288,17 +299,15 @@ def get_listings():
         .all()
     )
 
+    complained = complained_listing_ids(current_user)
     result = []
     for listing in listings:
-        # Bağışı bulunmuş ihtiyaç da onaysız ilan gibi yalnızca ilgililere görünür
-        is_waiting_for_donation = listing.fulfilled_by_id is not None and listing.status == 'open'
-        if listing.listing_type == 'need' and (listing.approval_status != 'approved' or is_waiting_for_donation):
-            is_owner = bool(current_user and current_user.id == listing.created_by)
-            is_matched = bool(current_user and current_user.id == listing.matched_donor_id)
-            is_admin = bool(current_user and current_user.role == 'admin')
-            if not (is_owner or is_matched or is_admin):
-                continue
-        result.append(_serialize_listing(listing, current_user))
+        if not is_visible_to(listing, current_user):
+            continue
+        data = _serialize_listing(listing, current_user)
+        if listing.id in complained:
+            data["complained"] = True
+        result.append(data)
     return jsonify(result), 200
 
 
@@ -760,7 +769,15 @@ def admin_delete_listing(listing_id):
         return order_error
 
     image_url = listing.image_url
+    reason = clean_text(get_json_dict().get('reason'))
     try:
+        announce_removal(listing, reason)
+        record_audit_log(
+            actor_user_id=g.current_user.id,
+            actor_role=g.current_user.role,
+            action='listing_removed',
+            details=f"İlan #{listing.id} kaldırıldı. Neden: {REASONS.get(reason, 'belirtilmedi')}.",
+        )
         detach_listing_references([listing.id])
         db.session.delete(listing)
         db.session.commit()
@@ -769,7 +786,7 @@ def admin_delete_listing(listing_id):
         return jsonify({"error": "İlan silinirken hata oluştu."}), 500
 
     delete_uploaded_image(image_url)
-    return jsonify({"message": "İlan sistemden tamamen kaldırıldı."}), 200
+    return jsonify({"message": "İlan kaldırıldı, sahibine haber verildi."}), 200
 
 
 @listings_bp.route('/<int:listing_id>/match', methods=['POST'])
