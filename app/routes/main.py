@@ -7,7 +7,7 @@ from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.listing import Listing
-from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord
+from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord, utc_iso
 from app.models.shipment import Shipment
 from app.models.user import User
 from app.models.user_session import UserSession
@@ -1036,7 +1036,7 @@ def get_suggestions():
             available.append(donation)
         elif held_for.created_by == user.id:
             available.append(donation)
-            held_until[donation.id] = hold_ends_at(donation).isoformat() + "Z"
+            held_until[donation.id] = utc_iso(hold_ends_at(donation))
     return jsonify([
         {
             "need_id": need.id,

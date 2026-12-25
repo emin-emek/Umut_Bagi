@@ -95,6 +95,26 @@ def _need(env, **kwargs):
 # --- Barkodlu rapor onayı ---
 
 
+def test_admin_times_are_marked_as_utc(env):
+    """Ek olmadan gönderilen UTC saati tarayıcı yerel sanıyor ve panel 3 saat geri gösteriyordu."""
+    app_id = _apply(env).get_json()["application"]["id"]
+    admin = env["client"]("admin")
+    application = db.session.get(VerificationApplication, app_id)
+    queued = admin.get("/api/admin/document-applications").get_json()["applications"][0]
+    assert queued["verification_submitted_at"] == application.verification_submitted_at.isoformat() + "Z"
+    assert queued["verification_reviewed_at"] is None
+
+    logs = admin.get("/api/admin/audit-logs").get_json()["logs"]
+    assert logs and all(entry["created_at"].endswith("Z") for entry in logs)
+
+    # Geçerlilik tarihi saat içermez, olduğu gibi kalır
+    until = date.today() + timedelta(days=30)
+    assert _review(env, app_id, report_valid_until=until.isoformat()).status_code == 200
+    profile = env["client"]("disabled").get("/api/auth/me").get_json()["user"]
+    assert profile["report_expiry_date"] == until.isoformat()
+    assert profile["verification_submitted_at"].endswith("Z")
+
+
 def test_barcode_application_is_encrypted_audited_and_erased_after_decision(env):
     resp = _apply(env, barcode=" sb01-ab12 -cd34 ")
     assert resp.status_code == 201

@@ -2,6 +2,7 @@ from datetime import date
 
 from werkzeug.security import check_password_hash, generate_password_hash
 from app import db
+from app.models.report import utc_iso
 
 class User(db.Model):
     """
@@ -119,12 +120,8 @@ class User(db.Model):
             "disability_report_status": self.disability_report_status,
             "document_classification_status": self.document_classification_status,
             "document_consistency_status": self.document_consistency_status,
-            "verification_submitted_at": (
-                self.verification_submitted_at.isoformat() if self.verification_submitted_at else None
-            ),
-            "verification_reviewed_at": (
-                self.verification_reviewed_at.isoformat() if self.verification_reviewed_at else None
-            ),
+            "verification_submitted_at": utc_iso(self.verification_submitted_at),
+            "verification_reviewed_at": utc_iso(self.verification_reviewed_at),
             "verification_reviewer_id": self.verification_reviewer_id,
             "donation_eligibility_status": self.donation_eligibility_status,
         }
