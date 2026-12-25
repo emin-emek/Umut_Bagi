@@ -1,0 +1,38 @@
+# Her pull request'te ve main'e her birleştirmede bütün testleri çalıştırır
+name: Testler
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Aynı dala yeni commit gelince süren eski çalışma durdurulur
+concurrency:
+  group: testler-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Belge okuma araçlarını kur (Dockerfile ile aynı) ve test belgelerinin yazı tipini ekle
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-tur fonts-dejavu-core
+      - name: Python paketlerini kur
+        run: pip install -r requirements.txt pytest-xdist
+      - name: JavaScript yazımını denetle
+        run: node --check app/static/js/main.js
+      - name: Testleri çalıştır
+        run: python -m pytest tests -q -n auto

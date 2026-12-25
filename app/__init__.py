@@ -384,13 +384,17 @@ def create_app(test_config=None):
 
     db.init_app(app)
 
-    from app.security import init_csrf
+    from app.errors import init_errors
+    from app.security import init_csrf, init_security_headers
     from app.routes import api_bp
     from app.routes.fast_login import fast_login_bp
     from app.routes.shipments import shipment_pages_bp
     from app.routes.pages import pages_bp
 
+    # CSRF denetiminin ve hata sayfalarının yanıtları da güvenlik başlıklarını alır
+    init_security_headers(app)
     init_csrf(app)
+    init_errors(app)
 
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(pages_bp)
