@@ -11,6 +11,7 @@
             <div class="intro-actions" id="home-actions">
                 <a href="{{ url_for('pages.auth_view') }}?rol=disabled" class="btn btn--need btn--lg"><i class="fa-solid fa-hand" aria-hidden="true"></i> Bir ihtiyacım var</a>
                 <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--donate btn--lg"><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağış yapmak istiyorum</a>
+                {% if not is_member %}<a href="{{ url_for('pages.listings_view') }}" class="intro-link">İlanlara göz at</a>{% endif %}
             </div>
         </div>
         <!-- Fotoğraflı en yeni bağış; yoksa gizli kalır (main.js) -->
@@ -20,6 +21,7 @@
     </div>
 </section>
 
+{% if is_member %}
 <section class="band" aria-labelledby="home-listings-title">
     <div class="wrap">
         <div class="section-title">
@@ -39,6 +41,7 @@
     </div>
 </section>
 
+{% endif %}
 <section class="band band--steps" aria-labelledby="how-title">
     <div class="wrap">
         <div class="journey-head">

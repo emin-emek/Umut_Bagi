@@ -1,6 +1,6 @@
 from flask import Blueprint, current_app, g, render_template
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
-from app.security import admin_required, login_required
+from app.security import admin_required, get_current_user, login_required
 from app.routes.shipments import branch_is_open
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
@@ -12,7 +12,8 @@ pages_bp = Blueprint('pages', __name__)
 @pages_bp.route('/')
 def index():
     """Ana sayfa / Dashboard arayüzünü döndürür."""
-    return render_template('index.html')
+    # Açık ilanlar yalnızca üyelere gösterilir; ziyaretçi önce sitenin nasıl işlediğini görür
+    return render_template('index.html', is_member=get_current_user() is not None)
 
 
 @pages_bp.route('/listings-view')
