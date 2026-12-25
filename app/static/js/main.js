@@ -896,12 +896,12 @@ function listingMarkup(l, user, index) {
                     ${statusTag ? `<span class="tag ${statusTag[0]}">${statusTag[1]}</span>` : ""}
                 </div>
                 <h2>${escapeHtml(l.title)}</h2>
-                <p class="listing-text">${escapeHtml(l.description)}</p>
+                <p class="listing-text">${l.description ? escapeHtml(l.description) : "Ayrıntılar giriş yapınca görünür."}</p>
                 <div class="listing-meta">
                     ${place ? `<span>${escapeHtml(place)}</span>` : ""}
                     ${(l.specs || []).map(text => `<span>${escapeHtml(text)}</span>`).join("")}
                     ${l.max_weight_kg && !(l.specs || []).length ? `<span>En fazla ${Number(l.max_weight_kg)} kg taşır</span>` : ""}
-                    <span>${escapeHtml(l.creator_name)}</span>
+                    ${l.creator_name ? `<span>${escapeHtml(l.creator_name)}</span>` : ""}
                     ${l.creator_is_verified && l.listing_type === "need" ? `<span class="verified"><i class="fa-solid fa-check" aria-hidden="true"></i> ${report}</span>` : ""}
                 </div>
             </div>
