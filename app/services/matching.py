@@ -15,6 +15,7 @@ from app import db
 from app.models.listing import Listing
 from app.models.report import utc_now
 from app.services import device_specs
+from app.services.notifications import notify
 from app.services.voice_assistant import tr_lower
 
 _ASCII = str.maketrans("çğıöşüâîû", "cgiosuaiu")
@@ -250,6 +251,9 @@ def refresh_offers(now=None):
     for need, donation, _ in offers:
         donation.offered_need_ids = ",".join(map(str, [*donation.offer_history, need.id]))
         donation.offered_at = now
+        notify(need.created_by, 'donation_offered',
+               f"\"{need.title}\" ihtiyacınıza uygun olabilecek bir bağış bulundu. "
+               f"{current_app.config['SUGGESTION_HOLD_HOURS']} saat sizin için ayırdık; İlanlar sayfasından cevaplayın.")
     return len(offers)
 
 

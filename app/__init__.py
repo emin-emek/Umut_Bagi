@@ -94,6 +94,9 @@ def ensure_schema_columns(app):
                 db.session.execute(text(f"ALTER TABLE users ADD COLUMN login_phone VARCHAR(20){unique}"))
             if "phone_verified_at" not in existing_user_cols:
                 db.session.execute(text(f"ALTER TABLE users ADD COLUMN phone_verified_at {datetime_type}"))
+            if "sms_enabled" not in existing_user_cols:
+                default = "1" if db.engine.dialect.name == "sqlite" else "true"
+                db.session.execute(text(f"ALTER TABLE users ADD COLUMN sms_enabled BOOLEAN NOT NULL DEFAULT {default}"))
             if "address" not in existing_user_cols:
                 db.session.execute(text("ALTER TABLE users ADD COLUMN address TEXT"))
             if "identity_document_status" not in existing_user_cols:
@@ -266,6 +269,14 @@ def create_app(test_config=None):
         CARGO_WEBHOOK_SECRET=(os.environ.get("CARGO_WEBHOOK_SECRET") or "").strip(),
         # Deneme mağazasındaki ödemeyi Paycell'in test ortamından geçirir (gerçek para çekilmez)
         PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "true").strip().lower() == "true",
+        # Turkcell Mesaj Üssü; ilk üçü birlikte tanımlanınca SMS gerçekten gönderilir (docs/sms-bildirimleri.md)
+        MESAJ_USSU_USERNAME=(os.environ.get("MESAJ_USSU_USERNAME") or "").strip(),
+        MESAJ_USSU_PASSWORD=(os.environ.get("MESAJ_USSU_PASSWORD") or "").strip(),
+        MESAJ_USSU_SENDER=(os.environ.get("MESAJ_USSU_SENDER") or "").strip(),
+        MESAJ_USSU_URL=os.environ.get("MESAJ_USSU_URL")
+        or "https://mesajussu.turkcell.com.tr/api/api/integration/v1",
+        # Deneme: SMS gönderilmez, gidecek metin kişinin bildirim sayfasında gösterilir
+        SMS_DEMO_ENABLED=os.environ.get("SMS_DEMO_ENABLED", "true").strip().lower() == "true",
         # Turkcell Hızlı Giriş; ilk dördü birlikte tanımlanınca gerçek servis kullanılır (docs/hizli-giris.md)
         HIZLI_GIRIS_CLIENT_ID=(os.environ.get("HIZLI_GIRIS_CLIENT_ID") or "").strip(),
         HIZLI_GIRIS_CLIENT_SECRET=(os.environ.get("HIZLI_GIRIS_CLIENT_SECRET") or "").strip(),
@@ -323,11 +334,12 @@ def create_app(test_config=None):
     if 0 < len(app.config["CARGO_WEBHOOK_SECRET"]) < 32:
         raise RuntimeError("CARGO_WEBHOOK_SECRET en az 32 karakter olmalıdır.")
 
-    from app.services.fast_login import REAL_SETTINGS
+    from app.services import fast_login, sms
 
-    missing = [key for key in REAL_SETTINGS if not app.config[key]]
-    if missing and len(missing) < len(REAL_SETTINGS):
-        raise RuntimeError(f"Hızlı Giriş ayarı eksik: {', '.join(missing)}")
+    for service, settings in (("Hızlı Giriş", fast_login.REAL_SETTINGS), ("Mesaj Üssü", sms.REAL_SETTINGS)):
+        missing = [key for key in settings if not app.config[key]]
+        if missing and len(missing) < len(settings):
+            raise RuntimeError(f"{service} ayarı eksik: {', '.join(missing)}")
 
     is_testing = bool(app.config.get("TESTING", False))
     if flask_env == "production" and not is_testing:
@@ -398,6 +410,32 @@ def create_app(test_config=None):
 
         purged_ids = purge_expired_reports()
         print(f">>> [Cron] {len(purged_ids)} adet süresi dolmuş rapor temizlendi.")
+
+    @app.cli.command("send-sms")
+    @click.option("--watch", is_flag=True, help="Kapatılana kadar dakikada bir gönderir.")
+    def send_sms_command(watch):
+        """Bekleyen SMS bildirimlerini gönderir; Mesaj Üssü ayarlı değilse hemen biter."""
+        import time
+
+        from app.services.notifications import send_pending_sms
+
+        if sms.mode() != "real":
+            click.echo("Mesaj Üssü ayarlı değil, SMS gönderilmiyor.")
+            return
+        while True:
+            try:
+                sent = send_pending_sms()
+                if sent or not watch:
+                    click.echo(f"{sent} SMS gönderildi.")
+            except Exception:
+                if not watch:
+                    raise
+                db.session.rollback()
+                app.logger.exception("SMS gönderimi yarıda kaldı, bir dakika sonra yeniden denenecek")
+            if not watch:
+                return
+            db.session.remove()
+            time.sleep(60)
 
     @app.cli.command("clean-listing-images")
     def clean_listing_images_command():

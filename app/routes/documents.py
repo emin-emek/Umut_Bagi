@@ -35,6 +35,7 @@ from app.services.documents.file_security import (
 )
 from app.services.documents.pipeline import analyze_validated_upload
 from app.services.identity import IdentityAlreadyUsed, claim_identity, identity_conflict_message
+from app.services.notifications import notify
 from app.services.report_service import (
     RESULT_LABELS_TR,
     VALID_RESULTS,
@@ -892,6 +893,11 @@ def admin_review_document_application(application_id):
             application.user.is_verified = False
 
         _sync_application_and_user_statuses(application)
+
+        notify(application.user_id, 'application_decided', {
+            'verified': "Rapor başvurunuz onaylandı. Artık ihtiyaç ilanınız yayınlanır ve bağış talep edebilirsiniz.",
+            'unverified': f"Rapor başvurunuz onaylanmadı: {application.user_message}",
+        }.get(result, f"Rapor başvurunuz sonuçlandı: {application.user_message}"))
 
         # Karar verildi: barkod, T.C. kimlik numarası ve rapor dosyası artık gerekli değil
         filenames_to_delete = discard_application_evidence(application)

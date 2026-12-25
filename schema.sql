@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(255) NOT NULL,
     login_phone VARCHAR(20) UNIQUE,
     phone_verified_at DATETIME,
+    sms_enabled BOOLEAN DEFAULT 1 NOT NULL,
     email VARCHAR(255) UNIQUE,
     password_hash VARCHAR(255),
     role VARCHAR(50) NOT NULL CHECK (role IN ('disabled', 'donor', 'admin')),
@@ -29,6 +30,19 @@ CREATE TABLE IF NOT EXISTS users (
     verification_reviewer_id INTEGER,
     donation_eligibility_status VARCHAR(32) DEFAULT 'not_eligible' NOT NULL,
     FOREIGN KEY (verification_reviewer_id) REFERENCES users (id) ON DELETE SET NULL
+);
+
+-- Sitede gösterilen ve istenirse SMS olarak gönderilen bildirimler
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    text VARCHAR(500) NOT NULL,
+    sms_status VARCHAR(10) DEFAULT 'none' NOT NULL
+        CHECK (sms_status IN ('none', 'preview', 'pending', 'sending', 'sent', 'failed')),
+    created_at DATETIME NOT NULL,
+    read_at DATETIME,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 
 -- Sunucuda iptal edilebilen oturumlar (yalnızca belirtecin özeti tutulur)
@@ -233,6 +247,8 @@ CREATE INDEX IF NOT EXISTS ix_uploaded_documents_file_sha256 ON uploaded_documen
 
 -- Sık aranan sütunlar (PostgreSQL yabancı anahtarlara kendiliğinden dizin eklemez)
 CREATE INDEX IF NOT EXISTS ix_users_verification_reviewer_id ON users (verification_reviewer_id);
+CREATE INDEX IF NOT EXISTS ix_notifications_created_at ON notifications (created_at);
+CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id);
 CREATE INDEX IF NOT EXISTS ix_consent_records_user_id ON consent_records (user_id);
 CREATE INDEX IF NOT EXISTS ix_listings_created_by ON listings (created_by);
 CREATE INDEX IF NOT EXISTS ix_listings_fulfilled_by_id ON listings (fulfilled_by_id);

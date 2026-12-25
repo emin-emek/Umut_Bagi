@@ -16,6 +16,7 @@ from app.models.report import utc_now
 from app.models.shipment import Shipment
 from app.services import device_specs
 from app.services.matching import known_values, listing_device
+from app.services.notifications import notify
 from app.services.report_service import record_audit_log
 
 # Birbirine benzeyen karakterler (0/O, 1/I/L) kullanılmaz; kod elle de yazılabilir
@@ -152,7 +153,7 @@ def mark_paid(shipment, product, payment_ref=None):
     )
 
 
-def mark_picked_up(shipment):
+def mark_picked_up(shipment, announce=True):
     now = utc_now()
     updated = _advance(
         shipment, ('paid',) if shipment.source == 'shop' else ('created',), status='in_transit', picked_up_at=now
@@ -160,11 +161,22 @@ def mark_picked_up(shipment):
     if updated:
         # Adresin en geç ne zaman silineceği bu tarihten sayılır (report_service)
         Listing.query.filter_by(id=shipment.listing_id).update({'cargo_code_at': now}, synchronize_session=False)
+        if announce:
+            listing = shipment.listing
+            notify(listing.recipient_id, 'package_shipped', f"{listing.title}: Paketiniz yola çıktı.")
+            if shipment.source == 'shop':
+                # Eşyayı firma gönderdiği için bağışçı yola çıktığını buradan öğrenir
+                notify(listing.sender_id, 'package_shipped', f"{listing.title}: Aldığınız ürün yola çıktı.")
     return updated
 
 
 def mark_arrived(shipment):
-    return _advance(shipment, ('in_transit',), status='arrived', arrived_at=utc_now())
+    updated = _advance(shipment, ('in_transit',), status='arrived', arrived_at=utc_now())
+    if updated:
+        listing = shipment.listing
+        notify(listing.recipient_id, 'package_arrived',
+               f"{listing.title}: Paketiniz teslim edildi. Aldıysanız İlanlar sayfasından \"Teslim aldım\" deyin.")
+    return updated
 
 
 # Kargo firmasının bildirebildiği olaylar
@@ -190,7 +202,7 @@ def apply_carrier_event(code, event, reporter):
     if listing.status != 'matched':
         return 'rejected'
     # "Teslim aldık" bildirimi kaybolduysa teslimat bildirimi onu da kapsar
-    if shipment.status != 'in_transit' and not mark_picked_up(shipment):
+    if shipment.status != 'in_transit' and not mark_picked_up(shipment, announce=event == 'picked_up'):
         return 'rejected'
     if event == 'delivered' and not mark_arrived(shipment):
         return 'rejected'

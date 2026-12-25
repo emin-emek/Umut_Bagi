@@ -23,6 +23,7 @@ os.environ.update(
 
 from app import create_app, db, ensure_schema_columns  # noqa: E402
 from app.models import Listing, User  # noqa: E402
+from app.models.report import utc_now  # noqa: E402
 
 
 def build_demo():
@@ -34,11 +35,12 @@ def build_demo():
         # Demo giriş düğmeleri bu e-postaları kullanır (app/routes/auth.py)
         recipient = User(
             name="Ayşe Örnek", email="demo_disabled@umutbagi.local", role="disabled", is_verified=True,
-            phone="0555 123 45 67", address="Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya",
+            phone="0555 123 45 67", phone_verified_at=utc_now(), address="Dayanışma Mah. Umut Sok. No:1, Muratpaşa / Antalya",
         )
         db.session.add_all([
             recipient,
-            User(name="Mehmet Örnek", email="demo_donor@umutbagi.local", role="donor"),
+            User(name="Mehmet Örnek", email="demo_donor@umutbagi.local", role="donor", phone="0555 765 43 21",
+                 phone_verified_at=utc_now()),
         ])
         db.session.flush()
         for title, description, device, specs in (

@@ -259,6 +259,7 @@ def _expire_idle_claims(now):
     """Üstlenip süresi içinde ödemeyen veya paketi kargoya vermeyen bağışçının ilanı kilitlemesini önler."""
     from app.models.listing import Listing
     from app.models.shipment import Shipment
+    from app.services.notifications import notify_match_ended
     from app.services.shipping import lock_shipment
 
     limit = now - timedelta(hours=current_app.config["MATCH_OFFER_EXPIRE_HOURS"])
@@ -274,6 +275,7 @@ def _expire_idle_claims(now):
         if shipment is None or shipment.status != "created":
             continue  # Bu sırada ödendi veya kargoya verildi
         donor_id = listing.matched_donor_id
+        notify_match_ended(listing, "Süresi içinde gönderilmediği için eşleşme bitti, ilan yeniden yayında.")
         listing.clear_match()
         record_audit_log(
             actor_user_id=None,
@@ -290,12 +292,14 @@ def _close_arrived_shipments(now):
     """Kargonun teslim ettiğini bildirdiği paketleri, alıcı itiraz etmediyse kapatır ve adresi siler."""
     from app.models.listing import Listing
     from app.models.shipment import Shipment
+    from app.services.notifications import notify
 
     limit = now - timedelta(hours=current_app.config["DELIVERY_CONFIRM_HOURS"])
     arrived = Listing.query.join(Shipment).filter(
         Listing.status == "matched", Shipment.status == "arrived", Shipment.arrived_at <= limit
     ).all()
     for listing in arrived:
+        notify(listing.sender_id, 'package_received', f"{listing.title}: Gönderdiğiniz eşya alıcısına ulaştı. Teşekkür ederiz.")
         listing.close_delivery()
     return len(arrived)
 
@@ -322,6 +326,7 @@ def purge_expired_reports(now=None):
     from app.models.document_verification import UploadedDocument, VerificationApplication
     from app.security import purge_expired_sessions
     from app.services.matching import refresh_offers
+    from app.services.notifications import purge_old_notifications
 
     current_time = now or utc_now()
     changes = _expire_outdated_verifications(turkey_date(current_time))
@@ -329,6 +334,7 @@ def purge_expired_reports(now=None):
     changes += _expire_idle_claims(current_time)
     changes += _close_arrived_shipments(current_time)
     changes += purge_expired_sessions(current_time)
+    changes += purge_old_notifications(current_time)
     db.session.flush()
     changes += refresh_offers(current_time)
 
