@@ -477,6 +477,7 @@ async function loadListings(silent = false) {
         } else {
             displayListings(allListings);
         }
+        if (!silent) focusLinkedListing();
         loadSuggestion();
     } catch (err) {
         if (!silent) {
@@ -858,11 +859,26 @@ function listingActionsMarkup(l, user) {
     return `<p>${isNeed ? "Bir bağışçı bekleniyor." : "Bir talep bekleniyor."}</p>`;
 }
 
+// Fotoğrafı olmayan ilanda eşyanın türünü gösteren simge
+const DEVICE_ICONS = {
+    wheelchair: "fa-wheelchair", shower_chair: "fa-shower", walker: "fa-person-walking-with-cane", crutch: "fa-crutch",
+    cane: "fa-person-walking-with-cane", white_cane: "fa-person-walking-with-cane", hospital_bed: "fa-bed",
+    air_mattress: "fa-bed", blood_pressure: "fa-heart-pulse", ramp: "fa-wheelchair-move", braille: "fa-braille",
+    voice_recorder: "fa-microphone", talking_watch: "fa-clock", hearing_battery: "fa-ear-listen"
+};
+const CATEGORY_ICONS = {
+    "Medikal": "fa-kit-medical", "Erişilebilirlik": "fa-universal-access", "Eğitim": "fa-book-open", "Teknoloji": "fa-headphones"
+};
+
+function listingIcon(l) {
+    return DEVICE_ICONS[l.device] || CATEGORY_ICONS[l.category] || "fa-box-open";
+}
+
 function listingMarkup(l, user, index) {
     const statusTag = l.listing_type === "need" && l.status === "open" ? LISTING_STATUS_TAGS[l.approval_status] : null;
     const photo = l.image_url
         ? `<img class="listing-photo" loading="${index < 4 ? "eager" : "lazy"}" alt="İlan fotoğrafı: ${escapeHtml(l.title)}" src="${escapeHtml(l.image_url.startsWith("http") ? l.image_url : `/static/${l.image_url}`)}">`
-        : '<div class="listing-photo listing-photo--none"></div>';
+        : `<div class="listing-photo listing-photo--none listing-photo--${l.listing_type === "need" ? "need" : "donation"}"><i class="fa-solid ${listingIcon(l)}" aria-hidden="true"></i></div>`;
     const place = listingPlace(l);
     const report = l.creator_percentage && l.creator_group
         ? `Raporu onaylı (%${escapeHtml(l.creator_percentage)} ${escapeHtml(l.creator_group)})`
@@ -946,10 +962,12 @@ async function loadHomeListings() {
             const items = open.filter(l => l.listing_type === type).slice(0, 4);
             list.innerHTML = items.length
                 ? items.map(l => `
-                    <li class="home-item">
-                        ${l.image_url ? `<img loading="lazy" alt="" src="${escapeHtml(photoUrl(l))}">` : ""}
-                        <div><strong>${escapeHtml(l.title)}</strong><span>${escapeHtml(listingPlace(l) || l.category)}</span></div>
-                    </li>`).join("")
+                    <li><a class="home-item" href="/listings-view#listing-${Number(l.id)}">
+                        ${l.image_url
+                            ? `<img loading="lazy" alt="" src="${escapeHtml(photoUrl(l))}">`
+                            : `<span class="home-icon"><i class="fa-solid ${listingIcon(l)}" aria-hidden="true"></i></span>`}
+                        <span><strong>${escapeHtml(l.title)}</strong><small>${escapeHtml(listingPlace(l) || l.category)}</small></span>
+                    </a></li>`).join("")
                 : `<li class="home-empty">${emptyText[type]}</li>`;
         }
         const newest = open.find(l => l.listing_type === "donation" && l.image_url);
@@ -1064,10 +1082,22 @@ async function matchListing(listingId) {
 function showOwnListing(listingId) {
     clearFilters();
     setMainFilter("my-listings");
-    const card = document.getElementById(`listing-${listingId}`);
+    focusListing(`listing-${listingId}`);
+}
+
+function focusListing(cardId) {
+    const card = document.getElementById(cardId);
     if (!card) return;
     card.focus({ preventScroll: true });
     card.scrollIntoView({ block: "center" });
+}
+
+// Ana sayfadan seçilen ilan (/listings-view#listing-3), liste yüklenince öne getirilir
+function focusLinkedListing() {
+    const cardId = window.location.hash.slice(1);
+    if (!/^listing-\d+$/.test(cardId)) return;
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    focusListing(cardId);
 }
 
 async function submitMatchRequest(listingId, payload) {

@@ -15,12 +15,17 @@
         </div>
         <!-- Fotoğraflı en yeni bağış; yoksa gizli kalır (main.js) -->
         <figure class="feature" id="home-feature" hidden></figure>
+        <!-- Kılavuz yol: çubuklar "yürü", noktalar "geldin" demektir; yol en yeni bağışta biter -->
+        <div class="path" aria-hidden="true"><span class="path-walk"></span><span class="path-stop"></span></div>
     </div>
 </section>
 
 <section class="band" aria-labelledby="home-listings-title">
     <div class="wrap">
-        <h2 id="home-listings-title">Şu an açık ilanlar</h2>
+        <div class="section-title">
+            <h2 id="home-listings-title">Şu an açık ilanlar</h2>
+            <a href="{{ url_for('pages.listings_view') }}">Bütün ilanları gör</a>
+        </div>
         <div class="home-columns">
             <div class="home-group home-group--need">
                 <h3>İhtiyaçlar</h3>
@@ -31,7 +36,6 @@
                 <ul id="home-donations"><li class="home-empty">İlanlar yükleniyor.</li></ul>
             </div>
         </div>
-        <p class="home-all"><a href="{{ url_for('pages.listings_view') }}">Bütün ilanları gör</a></p>
     </div>
 </section>
 
@@ -62,6 +66,15 @@
 <section class="band" aria-labelledby="privacy-title">
     <div class="wrap">
         <h2 id="privacy-title">Bilgileriniz nasıl korunuyor?</h2>
+        <div class="privacy">
+        <figure class="parcel">
+            <div class="parcel-label">
+                <strong>Umut Bağı</strong>
+                <code>UB-7K4M9P2X</code>
+                <span><i class="fa-solid fa-lock" aria-hidden="true"></i> Alıcı bilgileri gizlidir</span>
+            </div>
+            <figcaption>Örnek paket etiketi. Bağışçı alıcıyla ilgili yalnızca bu kodu görür.</figcaption>
+        </figure>
         <dl class="facts-list">
             <div>
                 <dt>Adresiniz bağışçıya gösterilmez</dt>
@@ -80,6 +93,7 @@
                 <dd>İlanlar ve talepler ücretsizdir. Biri sizden para isterse ödemeyin, <a href="mailto:info@umutbagi.org">bize yazın</a>.</dd>
             </div>
         </dl>
+        </div>
         <p class="home-note"><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metninin tamamını okuyun</a></p>
     </div>
 </section>
