@@ -3,11 +3,15 @@ import re
 import secrets
 
 from flask import Blueprint, current_app, g, jsonify, request, session
+from sqlalchemy.exc import IntegrityError
+
 from app import db
 from app.models.report import utc_now
 from app.models.user import User
 from app.services import fast_login
+from app.services.account import delete_account, has_package_on_the_way, update_delivery_contact
 from app.services.phone import normalize_mobile
+from app.services.report_service import record_audit_log
 from app import two_factor
 from app.privacy import (
     ACCOUNT_CONSENT_TEXT,
@@ -38,6 +42,10 @@ _EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+
 
 
 PHONE_ERROR = "Cep telefonunuzu 05 ile başlayarak 11 hane yazın."
+PHONE_TAKEN_ERROR = "Bu telefon numarası zaten kullanımda."
+ADDRESS_ERROR = "Eşyanın size ulaşabilmesi için açık adresinizi il ve ilçesiyle yazın."
+NAME_LOCKED_ERROR = "Raporunuz bu adla onaylandığı için adınızı buradan değiştiremezsiniz."
+PACKAGE_ON_THE_WAY_ERROR = "Yolda olan bir paketiniz var. Teslimat tamamlanınca hesabınızı silebilirsiniz."
 MIN_ADDRESS_LENGTH = 15
 # Demo hesaplarının örnek numaraları; giriş numarası değildir
 DEMO_PHONES = {"disabled": "0555 123 45 67", "donor": "0555 765 43 21"}
@@ -82,39 +90,110 @@ def get_me():
 @auth_bp.route('/profile', methods=['PUT'])
 @login_required
 def update_profile():
-    """Oturum açmış kullanıcının telefon ve teslimat adresi bilgilerini günceller."""
+    """Kişinin adını, telefonunu ve teslimat adresini günceller; yalnızca gönderilen alanlar değişir."""
     data = get_json_dict()
     user = g.current_user
+    old_phone, old_address = user.phone, user.address
+    changes = {}
+
+    if 'name' in data:
+        name = clean_text(data.get('name'))[:255]
+        if not name:
+            return jsonify({"error": "Ad soyad boş bırakılamaz."}), 400
+        if name != user.name and user.is_verified and user.role == 'disabled':
+            # Onay, rapordaki adla verildi; ad değişirse onaylı hesap başkasına geçebilirdi
+            return jsonify({"error": NAME_LOCKED_ERROR}), 409
+        changes['name'] = name
+
+    # Bağışçı eşya almaz; adresi gönderilse de saklanmaz
+    if 'address' in data and user.role == 'disabled':
+        address = clean_text(data.get('address'))
+        if len(address) < MIN_ADDRESS_LENGTH:
+            return jsonify({"error": ADDRESS_ERROR}), 400
+        changes['address'] = address
 
     if 'phone' in data:
-        raw_phone = data.get('phone')
-        cleaned_phone = raw_phone.strip() if isinstance(raw_phone, str) else ''
-        if user.login_phone:
-            # Bu numara aynı zamanda giriş bilgisidir; boş, hatalı veya başkasının numarası olamaz
-            cleaned_phone = normalize_mobile(cleaned_phone)
-            if not cleaned_phone:
-                return jsonify({"error": PHONE_ERROR}), 400
-            if User.query.filter(User.login_phone == cleaned_phone, User.id != user.id).first():
-                return jsonify({"error": "Bu telefon numarası zaten kullanımda."}), 400
-            if cleaned_phone != user.login_phone:
-                user.phone_verified_at = None
-            user.login_phone = cleaned_phone
-        user.phone = cleaned_phone[:20] if cleaned_phone else None
-
-    if 'address' in data:
-        raw_address = data.get('address')
-        cleaned_address = raw_address.strip() if isinstance(raw_address, str) else ''
-        user.address = cleaned_address if cleaned_address else None
+        written = clean_text(data.get('phone'))
+        phone = normalize_mobile(written)
+        if not phone and (written or user.login_phone):
+            return jsonify({"error": PHONE_ERROR}), 400
+        if user.login_phone and phone != user.login_phone:
+            # Bu numarayla giriliyor: açık kalmış bir oturumdan değiştirilirse hesap elden gider
+            if not user.password_hash:
+                return jsonify({"error": "Numaranızı değiştirmek için yenisini Hızlı Giriş ile doğrulayın."}), 409
+            password_error = _password_error(user, data.get('current_password'))
+            if password_error:
+                return password_error
+            if User.query.filter(User.login_phone == phone, User.id != user.id).first():
+                return jsonify({"error": PHONE_TAKEN_ERROR}), 400
+            changes['login_phone'] = phone
+            record_audit_log(
+                actor_user_id=user.id, actor_role=user.role, action='phone_changed',
+                details=f"Kullanıcı #{user.id} giriş numarasını değiştirdi.",
+            )
+        if phone != normalize_mobile(old_phone):
+            changes['phone_verified_at'] = None
+        changes['phone'] = phone
 
     try:
+        for field, value in changes.items():
+            setattr(user, field, value)
+        sent_with_old = update_delivery_contact(user, old_phone, old_address)
         db.session.commit()
-        return jsonify({
-            "message": "İletişim bilgileriniz güncellendi.",
-            "user": user.to_dict(include_private=True),
-        }), 200
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"error": PHONE_TAKEN_ERROR}), 400
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Profil güncellenirken bir sunucu hatası oluştu."}), 500
+    message = "Bilgileriniz kaydedildi."
+    if sent_with_old:
+        message += " Yola çıkmış paketiniz eski bilgilerinizle geliyor."
+    return jsonify({"message": message, "user": user.to_dict(include_private=True)}), 200
+
+
+def _password_error(user, password):
+    """Açık oturumda parolayı yeniden sorar; denemeler giriş denemesi gibi sınırlanır. Doğruysa None."""
+    identifier = user.login_phone or user.email
+    limited_response = reserve_login_attempt(identifier)
+    if limited_response is not None:
+        return limited_response
+    if not user.check_password(password):
+        return jsonify({"error": "Parolanız hatalı."}), 403
+    release_login_attempt(identifier)
+    return None
+
+
+def is_demo_account(user):
+    return user.email in {f"demo_{role}@umutbagi.local" for role in ('admin', 'donor', 'disabled')}
+
+
+@auth_bp.route('/account', methods=['DELETE'])
+@login_required
+def delete_own_account():
+    """Kişinin kendi hesabını bütün verileriyle siler; geri alınamaz."""
+    data = get_json_dict()
+    user = g.current_user
+    if user.role == 'admin':
+        return jsonify({"error": "Yönetici hesapları buradan silinemez."}), 403
+    if is_demo_account(user):
+        return jsonify({"error": "Örnek hesap silinemez. Denemek için yeni bir hesap açın."}), 403
+    if not is_accepted(data.get('confirm')):
+        return jsonify({"error": "Silmek için onay kutusunu işaretleyin."}), 400
+    if user.password_hash:
+        password_error = _password_error(user, data.get('current_password'))
+        if password_error:
+            return password_error
+    if has_package_on_the_way(user):
+        return jsonify({"error": PACKAGE_ON_THE_WAY_ERROR}), 409
+    try:
+        delete_account(user)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Hesap silinemedi.")
+        return jsonify({"error": "Hesabınız silinirken bir sunucu hatası oluştu. Bilgileriniz duruyor."}), 500
+    session.clear()
+    return jsonify({"message": "Hesabınız ve bilgileriniz silindi.", "csrf_token": get_csrf_token()}), 200
 
 
 @auth_bp.route('/register', methods=['POST'])
@@ -157,7 +236,7 @@ def register():
         return jsonify({"error": "Geçersiz rol. Rol 'disabled' veya 'donor' olmalıdır."}), 400
 
     if role == 'disabled' and len(address or '') < MIN_ADDRESS_LENGTH:
-        return jsonify({"error": "Eşyanın size ulaşabilmesi için açık adresinizi il ve ilçesiyle yazın."}), 400
+        return jsonify({"error": ADDRESS_ERROR}), 400
 
     if not is_accepted(data.get('notice_read')):
         return jsonify({"error": "Devam etmek için aydınlatma metnini okuduğunuzu belirtin."}), 400
@@ -364,7 +443,8 @@ def demo_login():
         if changed:
             db.session.commit()
 
-    if user.phone and user.phone_verified_at is None:
+    # Örnek hesaba elle yazılan numara gerçek birinin olabilir; doğrulanmış sayılmaz
+    if user.phone and user.phone == DEMO_PHONES.get(role) and user.phone_verified_at is None:
         user.phone_verified_at = utc_now()
         db.session.commit()
     login_user_session(user)

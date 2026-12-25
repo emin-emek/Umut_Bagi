@@ -6,11 +6,8 @@ from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.listing import Listing
-from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerificationRecord, turkey_date, utc_iso
-from app.models.notification import Notification
-from app.models.shipment import Shipment
+from app.models.report import turkey_date, utc_iso
 from app.models.user import User
-from app.models.user_session import UserSession
 from app.security import (
     admin_required,
     clean_text,
@@ -20,7 +17,8 @@ from app.security import (
     rate_limit,
 )
 from app.services import device_specs
-from app.services.listing_images import random_filename, sanitize_image
+from app.services.account import delete_account, has_package_on_the_way
+from app.services.listing_images import delete_uploaded_image, listing_upload_dir, random_filename, sanitize_image
 from app.services.masking import mask_name
 from app.services.matching import (
     DEVICE_TYPES,
@@ -37,7 +35,6 @@ from app.services.matching import (
 from app.services.notifications import notify, notify_match_ended
 from app.services.photo_assistant import PhotoServiceError, draft_from_photo
 from app.services.report_service import (
-    delete_stored_file,
     detach_listing_references,
     get_latest_verified_record_for_user,
     has_verified_application_for_user,
@@ -60,43 +57,6 @@ listings_bp = Blueprint('listings', __name__, url_prefix='/listings')
 
 ALLOWED_IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
 MAX_LISTING_IMAGE_BYTES = 5 * 1024 * 1024
-
-
-def _get_listing_upload_dir():
-    """Kullanıcı yüklemesi ilan görsellerinin kaydedildiği dizini döndürür."""
-    configured = current_app.config.get('LISTING_UPLOAD_DIR')
-    if configured:
-        return os.path.abspath(configured)
-    return os.path.abspath(os.path.join(current_app.root_path, 'static', 'uploads', 'listings'))
-
-
-def _delete_uploaded_listing_image(image_url):
-    """Yalnızca uploads/listings/ altındaki kullanıcı yüklemesi görselleri güvenli şekilde diskten siler."""
-    if not image_url or not isinstance(image_url, str):
-        return False
-    normalized = image_url.replace('\\', '/').lstrip('/')
-    prefix = 'uploads/listings/'
-    if not normalized.startswith(prefix):
-        return False
-    filename = normalized[len(prefix):]
-    if not filename or '/' in filename or os.path.basename(filename) != filename:
-        return False
-
-    upload_folder = _get_listing_upload_dir()
-    target_path = os.path.abspath(os.path.join(upload_folder, filename))
-    try:
-        if os.path.commonpath([upload_folder, target_path]) != upload_folder:
-            return False
-    except ValueError:
-        return False
-
-    if os.path.isfile(target_path):
-        try:
-            os.remove(target_path)
-            return True
-        except OSError:
-            return False
-    return False
 
 
 def _read_clean_image(file):
@@ -129,7 +89,7 @@ def clean_existing_listing_images():
     Eski sürümde olduğu gibi kaydedilmiş görselleri temizleyip rastgele adla yeniden yazar.
     Okunamayan dosyalar kaldırılır. (temizlenen, kaldırılan) sayılarını döndürür.
     """
-    folder = _get_listing_upload_dir()
+    folder = listing_upload_dir()
     cleaned = removed = 0
     for listing in Listing.query.filter(Listing.image_url.like('uploads/listings/%')).all():
         old_url = listing.image_url
@@ -158,7 +118,7 @@ def clean_existing_listing_images():
             if new_path:
                 os.remove(new_path)
             raise
-        _delete_uploaded_listing_image(old_url)
+        delete_uploaded_image(old_url)
     return cleaned, removed
 
 
@@ -414,7 +374,7 @@ def create_listing():
                 return image_error
 
             unique_filename = random_filename(ext)
-            upload_folder = _get_listing_upload_dir()
+            upload_folder = listing_upload_dir()
             os.makedirs(upload_folder, exist_ok=True)
 
             file_path = os.path.join(upload_folder, unique_filename)
@@ -473,7 +433,7 @@ def create_listing():
     except Exception:
         db.session.rollback()
         if image_url:
-            _delete_uploaded_listing_image(image_url)
+            delete_uploaded_image(image_url)
         return jsonify({"error": "İlan oluşturulurken bir sunucu hatası oluştu."}), 500
 
 
@@ -552,90 +512,13 @@ def admin_delete_user(user_id):
         return jsonify({"error": "Kullanıcı bulunamadı."}), 404
     if user.role == 'admin':
         return jsonify({"error": "Yönetici hesapları silinemez."}), 403
-    open_shipment = Shipment.query.join(Listing).filter(
-        db.or_(Listing.created_by == user.id, Listing.matched_donor_id == user.id),
-        Shipment.status.in_(('paid', 'in_transit', 'arrived')),
-    ).first()
-    if open_shipment:
+    if has_package_on_the_way(user):
         return jsonify({"error": "Kullanıcının yolda olan bir paketi var. Önce teslimatı tamamlayın."}), 409
-
-    deleted_user_id = user.id
-    deleted_user_role = user.role
-    from app.models.document_verification import UploadedDocument, VerificationApplication
-
-    user_reports = HealthReport.query.filter_by(user_id=deleted_user_id).all()
-    user_applications = VerificationApplication.query.filter_by(user_id=deleted_user_id).all()
-    user_uploaded_docs = UploadedDocument.query.filter_by(user_id=deleted_user_id).all()
-    storage_filenames = [r.storage_filename for r in user_reports if r.storage_filename] + [
-        d.storage_filename for d in user_uploaded_docs if d.storage_filename
-    ]
-    report_ids = [r.id for r in user_reports]
-
-    user_listings = Listing.query.filter_by(created_by=deleted_user_id).all()
-    listing_ids = [l.id for l in user_listings]
-    listing_image_urls = [l.image_url for l in user_listings if l.image_url]
-
     try:
-        if report_ids:
-            AuditLog.query.filter(AuditLog.report_id.in_(report_ids)).update(
-                {AuditLog.report_id: None}, synchronize_session=False
-            )
-        detach_listing_references(listing_ids)
-        AuditLog.query.filter_by(actor_user_id=deleted_user_id).update(
-            {AuditLog.actor_user_id: None}, synchronize_session=False
-        )
-        ManualVerificationRecord.query.filter_by(admin_user_id=deleted_user_id).update(
-            {ManualVerificationRecord.admin_user_id: None}, synchronize_session=False
-        )
-        VerificationApplication.query.filter_by(verification_reviewer_id=deleted_user_id).update(
-            {VerificationApplication.verification_reviewer_id: None}, synchronize_session=False
-        )
-        User.query.filter_by(verification_reviewer_id=deleted_user_id).update(
-            {User.verification_reviewer_id: None}, synchronize_session=False
-        )
-
-        # Kullanıcının üstlendiği/talep ettiği ilanlarda kişisel veri bırakma; yarım kalan eşleşmeyi yeniden aç
-        for matched_listing in Listing.query.filter_by(matched_donor_id=deleted_user_id).all():
-            final_status = 'open' if matched_listing.status == 'matched' else matched_listing.status
-            if final_status == 'open':
-                notify_match_ended(
-                    matched_listing, "Eşleştiğiniz kişinin hesabı kapandı, ilanınız yeniden yayında.", deleted_user_id
-                )
-            matched_listing.clear_match()
-            matched_listing.status = final_status
-
-        # ON DELETE RESTRICT (consent_record_id) nedeniyle önce başvurular ve raporlar silinir
-        for application in user_applications:
-            db.session.delete(application)
-        for report in user_reports:
-            db.session.delete(report)
-        db.session.flush()
-
-        for consent in ConsentRecord.query.filter_by(user_id=deleted_user_id).all():
-            db.session.delete(consent)
-        db.session.flush()
-
-        UserSession.query.filter_by(user_id=deleted_user_id).delete(synchronize_session=False)
-        Notification.query.filter_by(user_id=deleted_user_id).delete(synchronize_session=False)
-        db.session.delete(user)
-        db.session.flush()
-
-        record_audit_log(
-            actor_user_id=g.current_user.id,
-            actor_role=g.current_user.role,
-            action='user_deleted',
-            details=f"Kullanıcı #{deleted_user_id} ({deleted_user_role}) yönetici tarafından silindi.",
-        )
-        db.session.commit()
+        delete_account(user, actor=g.current_user)
     except Exception:
         db.session.rollback()
         return jsonify({"error": "Kullanıcı silinirken hata oluştu."}), 500
-
-    for storage_filename in storage_filenames:
-        delete_stored_file(storage_filename)
-    for image_url in listing_image_urls:
-        _delete_uploaded_listing_image(image_url)
-
     return jsonify({"message": "Kullanıcı başarıyla silindi."}), 200
 
 
@@ -885,7 +768,7 @@ def admin_delete_listing(listing_id):
         db.session.rollback()
         return jsonify({"error": "İlan silinirken hata oluştu."}), 500
 
-    _delete_uploaded_listing_image(image_url)
+    delete_uploaded_image(image_url)
     return jsonify({"message": "İlan sistemden tamamen kaldırıldı."}), 200
 
 
@@ -1342,5 +1225,5 @@ def delete_listing(listing_id):
         db.session.rollback()
         return jsonify({"error": "İlan silinirken hata oluştu."}), 500
 
-    _delete_uploaded_listing_image(image_url)
+    delete_uploaded_image(image_url)
     return jsonify({"message": "İlan başarıyla kaldırıldı."}), 200

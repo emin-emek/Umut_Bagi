@@ -1,7 +1,9 @@
 """İlan görsellerini herkese açık dizine yazmadan önce konum ve cihaz bilgilerinden arındırır."""
 import io
+import os
 import uuid
 
+from flask import current_app
 from PIL import Image, ImageOps
 
 EXT_BY_FORMAT = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
@@ -42,3 +44,40 @@ def sanitize_image(raw_bytes):
 def random_filename(ext):
     """Özgün dosya adı kişisel bilgi içerebildiği için hiç kullanılmaz."""
     return f"{uuid.uuid4().hex}{ext}"
+
+
+def listing_upload_dir():
+    """Kullanıcı yüklemesi ilan görsellerinin kaydedildiği dizini döndürür."""
+    configured = current_app.config.get('LISTING_UPLOAD_DIR')
+    if configured:
+        return os.path.abspath(configured)
+    return os.path.abspath(os.path.join(current_app.root_path, 'static', 'uploads', 'listings'))
+
+
+def delete_uploaded_image(image_url):
+    """Yalnızca uploads/listings/ altındaki kullanıcı yüklemesi görselleri güvenli şekilde diskten siler."""
+    if not image_url or not isinstance(image_url, str):
+        return False
+    normalized = image_url.replace('\\', '/').lstrip('/')
+    prefix = 'uploads/listings/'
+    if not normalized.startswith(prefix):
+        return False
+    filename = normalized[len(prefix):]
+    if not filename or '/' in filename or os.path.basename(filename) != filename:
+        return False
+
+    upload_folder = listing_upload_dir()
+    target_path = os.path.abspath(os.path.join(upload_folder, filename))
+    try:
+        if os.path.commonpath([upload_folder, target_path]) != upload_folder:
+            return False
+    except ValueError:
+        return False
+
+    if os.path.isfile(target_path):
+        try:
+            os.remove(target_path)
+            return True
+        except OSError:
+            return False
+    return False

@@ -1,12 +1,14 @@
 """Turkcell Hızlı Giriş ile giriş ve kayıt sayfaları."""
-from flask import Blueprint, abort, current_app, make_response, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models.report import utc_now
 from app.models.user import User
 from app.models.user_session import UserSession
-from app.security import login_user_session, rate_limit
+from app.security import get_current_user, login_required, login_user_session, rate_limit
 from app.services import fast_login
+from app.services.account import update_delivery_contact
 from app.services.report_service import record_audit_log
 
 fast_login_bp = Blueprint('fast_login', __name__, url_prefix='/hizli-giris')
@@ -16,6 +18,10 @@ def _back_to_sign_in(result):
     return redirect(url_for('pages.auth_view', hizli=result))
 
 
+def _back_to_account(result):
+    return redirect(url_for('pages.account_view', numara=result))
+
+
 @fast_login_bp.route('/basla', methods=['POST'])
 @rate_limit("fast_login", "FAST_LOGIN_RATE_LIMIT", "FAST_LOGIN_RATE_WINDOW_SECONDS", 20, 300)
 def start():
@@ -23,6 +29,38 @@ def start():
     if fast_login.mode() is None:
         abort(404)
     return redirect(fast_login.begin() or url_for('fast_login.demo'))
+
+
+@fast_login_bp.route('/numara-degistir', methods=['POST'])
+@login_required
+@rate_limit("fast_login", "FAST_LOGIN_RATE_LIMIT", "FAST_LOGIN_RATE_WINDOW_SECONDS", 20, 300)
+def change_number():
+    """Parolası olmayan kişinin yeni numarasını doğrulatır; yanlış yazılan numara hesabı başkasına açardı."""
+    if fast_login.mode() is None or g.current_user.role == 'admin' or g.current_user.password_hash:
+        abort(404)
+    return redirect(fast_login.begin(change_user_id=g.current_user.id) or url_for('fast_login.demo'))
+
+
+def _finish_number_change(user_id, phone):
+    user = get_current_user()
+    if user is None or user.id != user_id or user.password_hash:
+        return 'hata'
+    if User.query.filter(User.login_phone == phone, User.id != user.id).first():
+        return 'dolu'
+    old_phone = user.phone
+    user.phone = user.login_phone = phone
+    user.phone_verified_at = utc_now()
+    update_delivery_contact(user, old_phone, user.address)
+    record_audit_log(
+        actor_user_id=user.id, actor_role=user.role, action='phone_changed',
+        details=f"Kullanıcı #{user.id} giriş numarasını Hızlı Giriş ile değiştirdi.",
+    )
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return 'dolu'
+    return 'tamam'
 
 
 @fast_login_bp.route('/deneme', methods=['GET', 'POST'])
@@ -52,13 +90,17 @@ def callback():
     pending = fast_login.take_request(request.args.get('state'))
     if pending is None:
         return _back_to_sign_in('hata')
+    change_user_id = pending.get('change_user_id')
+    go_back = _back_to_sign_in if change_user_id is None else _back_to_account
     if request.args.get('error') or not request.args.get('code'):
-        return _back_to_sign_in('iptal')
+        return go_back('iptal')
     try:
         phone = fast_login.verified_phone(request.args['code'], pending['nonce'])
     except fast_login.FastLoginError as exc:
         current_app.logger.warning("Hızlı Giriş tamamlanamadı: %s", exc)
-        return _back_to_sign_in('hata')
+        return go_back('hata')
+    if change_user_id is not None:
+        return _back_to_account(_finish_number_change(change_user_id, phone))
 
     user = User.query.filter_by(login_phone=phone).first()
     if user is None:

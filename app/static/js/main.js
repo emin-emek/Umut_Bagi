@@ -177,8 +177,10 @@ function getLoggedInUser() {
     return userStr ? JSON.parse(userStr) : null;
 }
 
-// Menüdeki "Bildirimler" bağlantısı ve okunmamış sayısı; yöneticiye kişisel bildirim gelmez
-function updateNotificationsLink(user) {
+// Menüdeki "Bildirimler" ve "Hesabım" bağlantıları; yöneticinin kişisel bildirimi ve profili yoktur
+function updateMemberLinks(user) {
+    const account = document.getElementById("account-nav-item");
+    if (account) account.style.display = user && user.role !== "admin" ? "block" : "none";
     const item = document.getElementById("notifications-nav-item");
     const count = document.getElementById("notifications-count");
     if (!item || !count) return;
@@ -198,7 +200,7 @@ document.addEventListener("DOMContentLoaded", () => {
 function updateAuthUI() {
     const user = getLoggedInUser();
     const authNavItem = document.getElementById("auth-nav-item");
-    updateNotificationsLink(user);
+    updateMemberLinks(user);
     const userNavItem = document.getElementById("user-nav-item");
     const adminNavItem = document.getElementById("admin-nav-item");
 
@@ -275,6 +277,62 @@ async function logout() {
         window.location.href = "/";
     }, 800);
 }
+
+// --- HESABIM SAYFASI ---
+function setupAccountForm(id, method, url, readBody, onSuccess) {
+    const form = document.getElementById(id);
+    if (!form) return;
+    const error = form.querySelector(".form-error");
+    const button = form.querySelector("button[type=submit]");
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        error.hidden = true;
+        button.disabled = true;
+        try {
+            const response = await fetch(url, {
+                method,
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+                body: JSON.stringify(readBody())
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "İşlem tamamlanamadı.");
+            onSuccess(data);
+        } catch (err) {
+            error.textContent = err instanceof TypeError || err instanceof SyntaxError
+                ? "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin."
+                : err.message;
+            error.hidden = false;
+        }
+        button.disabled = false;
+    });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const value = id => document.getElementById(id)?.value;
+    const saved = data => {
+        localStorage.setItem("user", JSON.stringify(data.user));
+        updateAuthUI();
+        showToast(data.message);
+    };
+    setupAccountForm("form-account-info", "PUT", "/api/auth/profile",
+        () => ({ name: value("account-name"), address: value("account-address") }), saved);
+    setupAccountForm("form-account-phone", "PUT", "/api/auth/profile",
+        () => ({ phone: value("account-phone"), current_password: value("account-phone-password") }),
+        data => {
+            saved(data);
+            document.getElementById("account-phone").value = data.user.phone || "";
+            const password = document.getElementById("account-phone-password");
+            if (password) password.value = "";
+            const hint = document.getElementById("account-phone-hint");
+            if (!data.user.phone_verified) hint.textContent = "Numaranız kaydedildi ama doğrulanmadı, bu yüzden SMS gönderilmez.";
+        });
+    setupAccountForm("form-account-delete", "DELETE", "/api/auth/account",
+        () => ({ confirm: document.getElementById("account-delete-confirm").checked, current_password: value("account-delete-password") }),
+        () => {
+            localStorage.removeItem("user");
+            window.location.href = "/?hesap=silindi";
+        });
+});
 
 // --- AUTH (GİRİŞ/KAYIT) SAYFASI İŞLEMLERİ ---
 function finishLogin(data) {
