@@ -856,6 +856,9 @@ function listingActionsMarkup(l, user) {
                 ? button(`buyForNeed(${id})`, "Üstlen", "btn--need") + "<p>Yenisini anlaşmalı firmadan alırsınız.</p>"
                 : "");
     }
+    if (!isNeed && user.role === "donor") {
+        return "<p>Bu, başka bir bağışçının ilanı. Bunu yalnızca ihtiyaç sahipleri talep edebilir.</p>";
+    }
     return `<p>${isNeed ? "Bir bağışçı bekleniyor." : "Bir talep bekleniyor."}</p>`;
 }
 
@@ -907,6 +910,18 @@ function listingMarkup(l, user, index) {
         </article>`;
 }
 
+// Üstlenilebilecek ihtiyaç yokken bağışçıya nedenini ve ne yapabileceğini söyler
+function donorNoteMarkup(user) {
+    if (!user || user.role !== "donor" || !["all", "other-needs"].includes(currentMainFilter)) return "";
+    if (allListings.some(l => l.listing_type === "need" && l.status === "open")) return "";
+    return `
+        <div class="empty">
+            <p><strong>Şu an üstlenebileceğiniz bir ihtiyaç ilanı yok.</strong></p>
+            <p>İhtiyaç ilanları, sahibinin raporu onaylanınca burada görünür. O zaman "Elimde var" veya "Üstlen" diyebilirsiniz.</p>
+            <button type="button" class="btn btn--donate" onclick="document.getElementById('btn-new-listing').click()">Bağış ilanı aç</button>
+        </div>`;
+}
+
 function displayListings(listings) {
     const grid = document.getElementById("listings-grid");
     if (!grid) return;
@@ -914,6 +929,12 @@ function displayListings(listings) {
     const count = document.getElementById("listings-count");
     if (count) count.textContent = listings.length ? `${listings.length} ilan` : "";
 
+    const user = getLoggedInUser();
+    const donorNote = donorNoteMarkup(user);
+    if (listings.length === 0 && donorNote) {
+        grid.innerHTML = donorNote;
+        return;
+    }
     if (listings.length === 0) {
         grid.innerHTML = allListings.length === 0
             ? '<div class="empty"><p>Henüz ilan yok. İlk ilanı siz açabilirsiniz.</p></div>'
@@ -921,14 +942,19 @@ function displayListings(listings) {
         return;
     }
 
-    const user = getLoggedInUser();
     // Karşılık verilebilecek ilanlar üstte, tamamlananlar en altta
     const statusRank = { open: 0, matched: 1, closed: 2 };
     // Kullanıcının kararını bekleyen teklifler her zaman en üstte
     // Kullanıcının kendi süren teslimatları her zaman en üstte
     const isMine = l => user && (l.created_by === user.id || l.matched_donor_id === user.id);
-    const rank = l => (l.status === "matched" && isMine(l) ? -1 : statusRank[l.status] ?? 1);
-    grid.innerHTML = [...listings]
+    // Sonra kişinin karşılık verebileceği tür: bağışçıya ihtiyaçlar, ihtiyaç sahibine bağışlar
+    const wantedType = { donor: "need", disabled: "donation" }[user?.role];
+    const rank = l => {
+        if (l.status === "matched" && isMine(l)) return -2;
+        if (l.status === "open" && l.listing_type === wantedType) return -1;
+        return statusRank[l.status] ?? 1;
+    };
+    grid.innerHTML = donorNote + [...listings]
         .sort((a, b) => rank(a) - rank(b))
         .map((l, index) => listingMarkup(l, user, index))
         .join("");
