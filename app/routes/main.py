@@ -226,6 +226,7 @@ def _serialize_listing(listing, current_user):
                     "opens_address": shipment.opens_address,
                 })
     device = listing_device(listing)
+    ldict["device"] = device.key if device else None
     ldict["device_label"] = device.label if device else None
     ldict["specs"] = device_specs.describe(
         device.key, listing.spec_values, listing.listing_type == 'need', include_private=can_view_health_detail
@@ -236,7 +237,6 @@ def _serialize_listing(listing, current_user):
         ldict["own_questions"] = [
             f.key for f in device_specs.fields_for(device.key) if device_specs.is_required(f, wanted)
         ] if device else []
-        ldict["device"] = device.key if device else None
         ldict["can_buy"] = shop_enabled() and bool(products_for(listing))
     creator_is_recipient = listing.listing_type == 'need'
     can_view_creator_name = can_view_recipient_name if creator_is_recipient else (is_admin or is_party)

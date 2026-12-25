@@ -8,9 +8,9 @@
     <title>{% block title %}Umut Bağı{% endblock %}</title>
     <link rel="icon" href="{{ url_for('static', filename='img/mark.svg') }}" type="image/svg+xml">
     <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=2.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=3.0">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=6.4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=7.0">
 </head>
 <body>
     <div class="settings" role="group" aria-label="Görünüm ayarları">
@@ -87,6 +87,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=26.0"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=27.0"></script>
 </body>
 </html>
