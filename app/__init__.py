@@ -216,6 +216,10 @@ def ensure_schema_columns(app):
         for table in db.metadata.sorted_tables:
             for index in table.indexes:
                 index.create(bind=db.engine, checkfirst=True)
+        if app.config["DEMO_SHOP_ENABLED"]:
+            from app.services.shipping import issue_missing_codes
+
+            issue_missing_codes()
 
 
 def create_app(test_config=None):
