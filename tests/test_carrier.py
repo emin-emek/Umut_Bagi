@@ -107,6 +107,8 @@ def test_real_carrier_uses_codes_without_the_demo_shop(carrier):
     assert carrier["c"]["donor"].get(f"/paket-etiketi/{code}").status_code == 200
     page = carrier["c"]["admin"].get("/admin").get_data(as_text=True).split("<script")[0]
     assert "cargo-search" in page and "deneme kargo" not in page
+    # Bilgileri firmaya yönetici ilettiği için bekleyen paketlerin hepsi listelenir
+    assert "Takılan paketler" not in page and "firmaya iletin" in page
     assert carrier["c"]["admin"].get("/deneme-kargo").status_code == 404
     assert _send(carrier, code, "picked_up").status_code == 200
 
@@ -115,6 +117,19 @@ def test_short_secret_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv("CARGO_WEBHOOK_SECRET", "kisa")
     with pytest.raises(RuntimeError):
         create_app(_config(tmp_path / "k.db"))
+
+
+def test_admin_sees_only_stuck_packages_in_the_demo(env):  # noqa: F811
+    code = _own(env)
+    html = env["c"]["admin"].get("/admin").get_data(as_text=True)
+    page, script = html.split("<script", 1)
+    assert "Takılan paketler" in page and "firmaya iletin" not in page
+    assert "const ONLY_STUCK_PACKAGES = true;" in script
+    # Gecikme bu tarihten sayılır; bağışçıya gönderilmez
+    listing = next(l for l in env["c"]["admin"].get("/api/listings/admin/data").get_json()["listings"]
+                   if l.get("shipment"))
+    assert listing["shipment"]["code"] == code and listing["shipment"]["waiting_since"].endswith("Z")
+    assert "waiting_since" not in _view(env, "donor")["shipment"]
 
 
 # --- Deneme kargo şubesi ---

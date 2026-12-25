@@ -24,6 +24,9 @@
 {% endmacro %}
 
 {% block content %}
+{# Denemede adres iletmek gerekmez, yalnızca takılan paketler gösterilir. Gerçek gönderimde bilgileri firmaya
+   yönetici ilettiği için bekleyen bütün paketler listelenir. #}
+{% set only_stuck = config.DEMO_SHOP_ENABLED and not config.CARGO_WEBHOOK_SECRET %}
 <div class="wrap page">
     <div class="page-head">
         <h1>Yönetim</h1>
@@ -34,7 +37,7 @@
 
     <div class="segments admin-tabs" role="group" aria-label="Yönetim bölümleri">
         <button type="button" class="segment" data-panel="panel-applications" aria-pressed="true">Belge başvuruları</button>
-        <button type="button" class="segment" data-panel="panel-cargo" aria-pressed="false">Kargo <span id="cargo-count"></span></button>
+        <button type="button" class="segment" data-panel="panel-cargo" aria-pressed="false">{{ 'Takılan paketler' if only_stuck else 'Kargo' }} <span id="cargo-count"></span></button>
         <button type="button" class="segment" data-panel="panel-listings" aria-pressed="false">İlanlar</button>
         <button type="button" class="segment" data-panel="panel-users" aria-pressed="false">Kullanıcılar</button>
         <button type="button" class="segment" data-panel="panel-audit" aria-pressed="false">Denetim kayıtları</button>
@@ -50,18 +53,16 @@
     </section>
 
     <section id="panel-cargo" hidden>
-        <div class="section-head"><h2>Kargo gönderileri</h2></div>
+        <div class="section-head"><h2>{{ 'Takılan paketler' if only_stuck else 'Kargo gönderileri' }}</h2></div>
         {% if codes_enabled %}
         <div class="field">
-            <label for="cargo-search">Paket kodunu yazın</label>
+            <label for="cargo-search">Başka bir paketi kodundan bulun</label>
             <input type="text" id="cargo-search" class="code-input" value="{{ (request.args.get('kod') or '')[:20] }}" placeholder="UB-XXXXXXXX" maxlength="20" autocomplete="off" spellcheck="false">
         </div>
+        <p class="note">{% if only_stuck %}Paketler kargo firmasının bildirimiyle kendiliğinden ilerler. Burada yalnızca 2 günde kargoya verilmeyen veya 7 günde teslim edilmeyenler görünür; "Elle düzelt" ile durumu değiştirebilir, alıcı bilgilerini açabilirsiniz.{% else %}Yeni paketlerin alıcı bilgilerini "Elle düzelt" altından açıp firmaya iletin. Sonraki adımları firma bildirir, burada kendiliğinden değişir.{% endif %}
+            {% if only_stuck %}<strong>Şu an gerçek bir firma bağlı değil,</strong> bildirimleri {% if branch_open %}<a href="{{ url_for('shipments.demo_branch') }}" target="_blank" rel="noopener">deneme kargo şubesi</a>{% else %}deneme kargo şubesi{% endif %} gönderir.{% endif %}</p>
         {% endif %}
-        {% if codes_enabled %}
-        <p class="note">Paketlerin durumunu kargo firması bildirir, burada kendiliğinden değişir. "Gecikti" yazan paketlere bakın; gerekirse "Elle düzelt" ile durumu değiştirebilir veya alıcı bilgilerini açabilirsiniz.
-            {% if config.DEMO_SHOP_ENABLED %}<strong>Şu an gerçek bir firma bağlı değil,</strong> bildirimleri {% if branch_open %}<a href="{{ url_for('shipments.demo_branch') }}" target="_blank" rel="noopener">deneme kargo şubesi</a>{% else %}deneme kargo şubesi{% endif %} gönderir.{% else %}Alıcı bilgilerini firmaya siz iletirsiniz.{% endif %}</p>
-        {% endif %}
-        <p class="note note--warn">{% if not codes_enabled %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>
+        {% if not only_stuck %}<p class="note note--warn">{% if not codes_enabled %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>{% endif %}
         {{ table("cargo-tbody", ["İlan", "Eşya", "Durum", "Kargo kodu", "İşlem"]) }}
     </section>
 
@@ -336,8 +337,14 @@ function isListedPackage(l) {
     return Boolean(l.shipment) && !(l.shipment.source === 'shop' && l.shipment.status === 'created');
 }
 
-function isWaitingForCargo(l) {
-    return l.needs_cargo_code || (l.status === 'matched' && isListedPackage(l) && isLatePackage(l.shipment));
+const ONLY_STUCK_PACKAGES = {{ only_stuck|tojson }};
+const CODES_ENABLED = {{ codes_enabled|tojson }};
+
+// Yöneticinin bir şey yapması gereken gönderi: kodu girilmemiş, gecikmiş veya bilgileri firmaya iletilecek
+function needsAttention(l) {
+    if (l.needs_cargo_code) return true;
+    if (l.status !== 'matched' || !isListedPackage(l)) return false;
+    return isLatePackage(l.shipment) || (!ONLY_STUCK_PACKAGES && ['created', 'paid'].includes(l.shipment.status));
 }
 
 function matchesCargoSearch(l) {
@@ -391,12 +398,16 @@ if (document.getElementById('cargo-search')?.value) {
 }
 
 function renderCargoQueue(listings) {
-    // Yöneticinin bakması gerekenler (kod bekleyen, geciken) üstte
-    const shipments = listings
-        .filter(l => l.needs_cargo_code || (l.status === 'matched' && (l.cargo_code || isListedPackage(l))))
-        .filter(matchesCargoSearch)
-        .sort((a, b) => Number(isWaitingForCargo(b)) - Number(isWaitingForCargo(a)));
-    const waiting = listings.filter(isWaitingForCargo).length;
+    const active = listings.filter(l => l.needs_cargo_code || (l.status === 'matched' && (l.cargo_code || isListedPackage(l))));
+    const waiting = active.filter(needsAttention).length;
+    // Kod yazılınca yolunda giden paketler de aranır; kodlu gönderim kapalıyken girilmiş kodlar düzeltilebilsin diye hepsi durur
+    const searching = Boolean(document.getElementById('cargo-search')?.value.trim());
+    const shipments = active
+        .filter(l => searching ? matchesCargoSearch(l) : (!CODES_ENABLED || needsAttention(l)))
+        .sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
+    const onTheWay = active.length - waiting;
+    const emptyText = searching ? 'Bu kodla süren bir gönderi yok.'
+        : `${ONLY_STUCK_PACKAGES ? 'Takılan paket yok.' : 'Bekleyen kargo gönderisi yok.'}${onTheWay ? ` ${onTheWay} paket kendiliğinden ilerliyor.` : ''}`;
     document.getElementById('cargo-count').textContent = waiting ? `(${waiting})` : '';
     document.getElementById('cargo-tbody').innerHTML = shipments.length ? shipments.map(l => l.shipment ? packageRow(l) : `
         <tr>
@@ -406,7 +417,7 @@ function renderCargoQueue(listings) {
             <td>${l.cargo_code ? `${esc(l.cargo_company)}<br><code>${esc(l.cargo_code)}</code>` : '-'}</td>
             <td><div id="recipient-${Number(l.id)}"><button type="button" class="btn btn--sm" onclick="showRecipient(${Number(l.id)})">Alıcı bilgilerini göster</button></div>
                 <button type="button" class="btn btn--sm ${l.cargo_code ? '' : 'btn--donate'}" onclick="openCargoModal(${Number(l.id)})">${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}</button></td>
-        </tr>`).join('') : '<tr><td colspan="5" class="none">Bekleyen kargo gönderisi yok.</td></tr>';
+        </tr>`).join('') : `<tr><td colspan="5" class="none">${emptyText}</td></tr>`;
 }
 
 // Kargo sekmesi açıkken paket durumları kendiliğinden yenilenir. Ekran başında kimse yokken durur;
