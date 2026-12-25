@@ -7,6 +7,11 @@ def utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def utc_iso(value):
+    """Kayıttaki UTC zamanı "Z" ekiyle yazar; ek olmazsa tarayıcı saati yerel sanıp 3 saat geri gösterir."""
+    return value.isoformat() + "Z" if value else None
+
+
 class ConsentRecord(db.Model):
     """KVKK açık rıza metni onay kaydı."""
 
@@ -23,7 +28,7 @@ class ConsentRecord(db.Model):
             "id": self.id,
             "user_id": self.user_id,
             "consent_version": self.consent_version,
-            "accepted_at": self.accepted_at.isoformat() if self.accepted_at else None,
+            "accepted_at": utc_iso(self.accepted_at),
         }
 
 
@@ -73,14 +78,12 @@ class HealthReport(db.Model):
         latest = self.verification_records[0].to_dict() if self.verification_records else None
         return {
             "id": self.id,
-            "uploaded_at": self.uploaded_at.isoformat() if self.uploaded_at else None,
+            "uploaded_at": utc_iso(self.uploaded_at),
             "status": self.status,
             "user_id": self.user_id,
             "listing_id": self.listing_id,
-            "decided_at": self.decided_at.isoformat() if self.decided_at else None,
-            "retention_expires_at": (
-                self.retention_expires_at.isoformat() if self.retention_expires_at else None
-            ),
+            "decided_at": utc_iso(self.decided_at),
+            "retention_expires_at": utc_iso(self.retention_expires_at),
             "file_available": bool(self.storage_filename and self.file_deleted_at is None),
             "is_manual_process": True,
             "manual_notice": "Bu doğrulama adımı otomatik yapılmaz; yalnızca yönetici tarafından manuel gerçekleştirilir.",
@@ -94,8 +97,8 @@ class HealthReport(db.Model):
             "listing_id": self.listing_id,
             "status": self.status,
             "user_notice": self.user_notice,
-            "uploaded_at": self.uploaded_at.isoformat() if self.uploaded_at else None,
-            "decided_at": self.decided_at.isoformat() if self.decided_at else None,
+            "uploaded_at": utc_iso(self.uploaded_at),
+            "decided_at": utc_iso(self.decided_at),
             "is_manual_process": True,
         }
 
@@ -132,9 +135,9 @@ class ManualVerificationRecord(db.Model):
             "result": self.result,
             "verification_method": self.verification_method,
             "reference_note": self.reference_note,
-            "verified_at": self.verified_at.isoformat() if self.verified_at else None,
+            "verified_at": utc_iso(self.verified_at),
             "is_manual": self.is_manual,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "created_at": utc_iso(self.created_at),
         }
 
 
@@ -161,5 +164,5 @@ class AuditLog(db.Model):
             "report_id": self.report_id,
             "listing_id": self.listing_id,
             "details": self.details,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "created_at": utc_iso(self.created_at),
         }

@@ -1,6 +1,6 @@
 import json
 from app import db
-from app.models.report import utc_now
+from app.models.report import utc_iso, utc_now
 
 DOCUMENT_CLASSES = (
     "TC_ID_FRONT",
@@ -135,12 +135,8 @@ class VerificationApplication(db.Model):
             "official_verification_status": self.official_verification_status,
             "donation_eligibility_status": self.donation_eligibility_status,
             "user_message": self.user_message,
-            "verification_submitted_at": (
-                self.verification_submitted_at.isoformat() if self.verification_submitted_at else None
-            ),
-            "verification_reviewed_at": (
-                self.verification_reviewed_at.isoformat() if self.verification_reviewed_at else None
-            ),
+            "verification_submitted_at": utc_iso(self.verification_submitted_at),
+            "verification_reviewed_at": utc_iso(self.verification_reviewed_at),
             "is_official_verification": False,
             "official_verification_notice": (
                 "Ön kontrol resmî rapor doğrulaması değildir. "
@@ -167,12 +163,8 @@ class VerificationApplication(db.Model):
             "consistency_summary": self.get_consistency_summary(),
             "reference_available": self.report_reference_encrypted is not None,
             "user_message": self.user_message,
-            "verification_submitted_at": (
-                self.verification_submitted_at.isoformat() if self.verification_submitted_at else None
-            ),
-            "verification_reviewed_at": (
-                self.verification_reviewed_at.isoformat() if self.verification_reviewed_at else None
-            ),
+            "verification_submitted_at": utc_iso(self.verification_submitted_at),
+            "verification_reviewed_at": utc_iso(self.verification_reviewed_at),
             "verification_reviewer_id": self.verification_reviewer_id,
             "review_method": self.review_method,
             "manual_notice": (
@@ -258,7 +250,7 @@ class UploadedDocument(db.Model):
             "ocr_confidence": round(float(self.ocr_confidence or 0.0), 4),
             "processing_status": self.processing_status,
             "summary": self.get_extracted_summary(),
-            "uploaded_at": self.uploaded_at.isoformat() if self.uploaded_at else None,
+            "uploaded_at": utc_iso(self.uploaded_at),
         }
 
     def to_admin_dict(self):
@@ -267,9 +259,7 @@ class UploadedDocument(db.Model):
             {
                 "ocr_engine_name": self.ocr_engine_name,
                 "file_available": bool(self.storage_filename and self.file_deleted_at is None),
-                "retention_expires_at": (
-                    self.retention_expires_at.isoformat() if self.retention_expires_at else None
-                ),
+                "retention_expires_at": utc_iso(self.retention_expires_at),
             }
         )
         return data
