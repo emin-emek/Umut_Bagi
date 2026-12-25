@@ -1,8 +1,6 @@
-from datetime import date
-
 from werkzeug.security import check_password_hash, generate_password_hash
 from app import db
-from app.models.report import utc_iso
+from app.models.report import turkey_date, utc_iso
 
 class User(db.Model):
     """
@@ -69,7 +67,7 @@ class User(db.Model):
     def has_current_verification(self):
         """Yönetici onayı var ve süreli raporun geçerlilik tarihi geçmemiş."""
         return bool(self.is_verified) and (
-            self.report_expiry_date is None or self.report_expiry_date >= date.today()
+            self.report_expiry_date is None or self.report_expiry_date >= turkey_date()
         )
 
     def set_password(self, password):

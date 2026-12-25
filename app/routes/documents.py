@@ -12,6 +12,7 @@ from app.models.document_verification import (
     VerificationApplication,
 )
 from app.models.listing import Listing
+from app.models.report import turkey_date
 from app.privacy import (
     REPORT_CONSENT_TEXT,
     REPORT_CONSENT_VERSION,
@@ -840,7 +841,7 @@ def admin_review_document_application(application_id):
             valid_until = date.fromisoformat(raw_valid_until)
         except ValueError:
             return jsonify({"error": "Raporun geçerlilik tarihi YYYY-AA-GG biçiminde olmalıdır."}), 400
-        if valid_until < date.today():
+        if valid_until < turkey_date():
             return jsonify({"error": "Süresi geçmiş bir rapor doğrulanamaz."}), 400
 
     try:
