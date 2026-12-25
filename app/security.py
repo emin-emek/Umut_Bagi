@@ -7,10 +7,11 @@ import secrets
 import threading
 import time
 import weakref
+from urllib.parse import urlsplit
 
-from flask import current_app, g, has_app_context, jsonify, make_response, redirect, request, session, url_for
-from markupsafe import escape
+from flask import current_app, g, has_app_context, jsonify, redirect, request, session, url_for
 from app import db
+from app.errors import error_response, wants_json_response
 from app.models.report import utc_now
 from app.models.user import User
 from app.models.user_session import UserSession
@@ -91,7 +92,9 @@ def _check_and_record_rate_limit(app, bucket, limits, window_seconds):
 
 
 def _too_many_requests(message, retry_after):
-    return make_response(jsonify({"error": message}), 429, {"Retry-After": str(retry_after)})
+    response = error_response(429, message)
+    response.headers["Retry-After"] = str(retry_after)
+    return response
 
 
 def _client_network():
@@ -349,21 +352,13 @@ def get_csrf_token():
     return token
 
 
-def _wants_json_response():
-    return (
-        request.path.startswith("/api/")
-        or request.is_json
-        or request.accept_mimetypes.best == "application/json"
-    )
-
-
 def login_required(fn):
     """Kimlik doğrulaması gerektiren uç noktaları korur."""
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         user = get_current_user()
         if user is None:
-            if _wants_json_response():
+            if wants_json_response():
                 return jsonify({"error": "Bu işlem için giriş yapmanız gerekmektedir."}), 401
             return redirect(url_for("pages.auth_view"))
         g.current_user = user
@@ -378,30 +373,13 @@ def admin_required(fn):
     def wrapper(*args, **kwargs):
         user = get_current_user()
         if user is None:
-            if _wants_json_response():
+            if wants_json_response():
                 return jsonify({"error": "Bu işlem için giriş yapmanız gerekmektedir."}), 401
             return redirect(url_for("pages.auth_view"))
         if user.role != "admin":
-            if _wants_json_response():
+            if wants_json_response():
                 return jsonify({"error": "Bu işlem için yönetici yetkisi gereklidir."}), 403
-            home_url = escape(url_for("pages.index"))
-            return make_response(
-                (
-                    "<!doctype html>"
-                    "<html lang=\"tr\">"
-                    "<head><meta charset=\"utf-8\"><title>403 - Erişim Reddedildi</title></head>"
-                    "<body>"
-                    "<main style=\"font-family:system-ui,sans-serif;max-width:520px;margin:4rem auto;padding:2rem;\">"
-                    "<h1>403 - Erişim Reddedildi</h1>"
-                    "<p>Bu sayfayı görüntülemek için yönetici yetkisi gereklidir.</p>"
-                    f"<p><a href=\"{home_url}\">Ana sayfaya dön</a></p>"
-                    "</main>"
-                    "</body>"
-                    "</html>"
-                ),
-                403,
-                {"Content-Type": "text/html; charset=utf-8"},
-            )
+            return error_response(403, "Bu sayfa yalnızca yöneticilere açıktır.")
         g.current_user = user
         return fn(*args, **kwargs)
 
@@ -447,5 +425,53 @@ def init_csrf(app):
             or not isinstance(request_token, str)
             or not secrets.compare_digest(session_token, request_token)
         ):
-            return jsonify({"error": "Geçersiz veya eksik CSRF doğrulama belirteci."}), 403
+            if wants_json_response():
+                return jsonify({"error": "Geçersiz veya eksik CSRF doğrulama belirteci."}), 403
+            return error_response(
+                403, "Güvenliğiniz için işlem yapılmadı. Önceki sayfaya dönüp yenileyin ve yeniden deneyin.",
+                "Sayfanın süresi dolmuş",
+            )
         return None
+
+
+def _content_security_policy(app):
+    """
+    Sayfanın yalnızca bu sitenin dosyalarını yüklemesine izin verir. Şablonlardaki onclick="" düğmeleri yüzünden
+    satır içi koda izin verilir; bu yüzden kullanıcı metinlerinin kaçışlanması (escapeHtml) hâlâ zorunludur.
+    """
+    from app.services import fast_login
+
+    form_targets = "'self'"
+    if fast_login.mode() == "real":
+        # Tarayıcı bu kuralı formun yönlendirdiği adrese de uygular
+        target = urlsplit(app.config["HIZLI_GIRIS_AUTHORIZE_URL"])
+        form_targets += f" {target.scheme}://{target.netloc}"
+    return "; ".join((
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: https:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        f"form-action {form_targets}",
+        "frame-ancestors 'none'",
+    ))
+
+
+def init_security_headers(app):
+    """Tarayıcının güvenlik önlemlerini açar: başka sitede gömülme, yabancı kod ve adresin dışarı sızması engellenir."""
+
+    @app.after_request
+    def add_security_headers(response):
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        # Paket kodu gibi bilgiler adreste yer alır; başka siteye giden bağlantıda gönderilmez
+        headers.setdefault("Referrer-Policy", "same-origin")
+        headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)")
+        if response.mimetype == "text/html":
+            # Belgelerde (PDF) kullanılmaz; bazı tarayıcıların PDF görüntüleyicisini bozar
+            headers.setdefault("Content-Security-Policy", _content_security_policy(current_app))
+        if request.is_secure:
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        return response

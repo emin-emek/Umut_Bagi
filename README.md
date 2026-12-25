@@ -242,7 +242,9 @@ docker run -p 8080:8080 --env-file .env umut-bagi
 
 ## 📝 Testler ve Doğrulama
 
-Tüm otomatik test paketini çalıştırmak için:
+GitHub her pull request'te testleri kendisi çalıştırır (`.github/workflows/test.yml`); sonuç pull request sayfasında görünür.
+
+Tüm otomatik test paketini bilgisayarda çalıştırmak için:
 ```bash
 pytest -v
 ```

@@ -15,7 +15,7 @@
     <label for="{{ prefix }}-device">{{ label }}</label>
     <select id="{{ prefix }}-device" required>
         <option value="" disabled selected>Seçin</option>
-        {% for key, device in device_schema.items() %}<option value="{{ key }}">{{ device.label[0]|upper }}{{ device.label[1:] }}</option>
+        {% for key, device in device_schema.items() %}<option value="{{ key }}">{{ device.label[0].replace('i', 'İ')|upper }}{{ device.label[1:] }}</option>
         {% endfor %}<option value="other">Listede yok, başka bir şey</option>
     </select>
 </div>

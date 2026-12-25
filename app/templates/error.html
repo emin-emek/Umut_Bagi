@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ title }} - Umut Bağı{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    <p class="row-actions">
+        <a href="{{ url_for('pages.index') }}" class="btn btn--donate">Ana sayfaya dön</a>
+        <a href="{{ url_for('pages.listings_view') }}" class="btn">İlanlara git</a>
+    </p>
+</div>
+{% endblock %}
