@@ -3208,10 +3208,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!a11yToggle) return;
 
-    document.querySelectorAll("[data-a11y-action]").forEach(button => {
-        button.addEventListener("click", () => document.getElementById(button.dataset.a11yAction).click());
-    });
-
     a11yToggle.addEventListener("click", () => {
         a11yToggle.setAttribute("aria-expanded", String(a11yMenu.classList.toggle("active")));
     });
