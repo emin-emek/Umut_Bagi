@@ -2,9 +2,22 @@
 
 {% block title %}Giriş ve kayıt - Umut Bağı{% endblock %}
 
+{% macro fast_login_button() %}
+{% if fast_login_mode %}
+<form method="post" action="{{ url_for('fast_login.start') }}" class="form fast-login">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn--lg btn--block"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Hızlı Giriş ile devam et{% if fast_login_mode == 'demo' %} (deneme){% endif %}</button>
+    <p class="hint">Parola gerekmez. Numaranızı Turkcell'in Hızlı Giriş servisi doğrular.{% if fast_login_mode == 'demo' %} Şu an deneme: gerçek servise bağlanmaz.{% endif %}</p>
+    <p class="or">veya</p>
+</form>
+{% endif %}
+{% endmacro %}
+
 {% block content %}
 <div class="wrap page auth">
-    <div>
+    <div{% if fast_login_result in ('tamam', 'parola') %} id="fast-login-done"{% endif %}>
+        {% if fast_login_message %}<p class="note {{ 'note--ok' if fast_login_result in ('tamam', 'parola', 'kayit') else 'note--warn' }}" id="fast-login-message" role="status">{{ fast_login_message }}</p>{% endif %}
+        <div id="fast-login-start"{% if verified_phone or fast_login_result in ('tamam', 'parola') %} hidden{% endif %}>{{ fast_login_button() }}</div>
         <div class="auth-tabs" id="auth-tabs">
             <button type="button" class="auth-tab active" id="tab-login" aria-pressed="true">Giriş yap</button>
             <button type="button" class="auth-tab" id="tab-register" aria-pressed="false">Kaydol</button>
@@ -25,7 +38,7 @@
             </div>
         </form>
 
-        <form id="form-register" class="auth-form" style="display: none;">
+        <form id="form-register" class="auth-form" style="display: none;"{% if verified_phone %} data-verified-phone="{{ verified_phone }}"{% endif %}>
             <h1>Hesap açın</h1>
             <div class="form">
                 <fieldset>
@@ -47,18 +60,25 @@
                 </div>
                 <div class="field">
                     <label for="register-phone">Cep telefonu</label>
+                    {% if verified_phone %}
+                    <input type="tel" id="register-phone" value="{{ verified_phone }}" readonly aria-describedby="register-phone-hint">
+                    <span class="hint is-ok" id="register-phone-hint"><i class="fa-solid fa-check" aria-hidden="true"></i> Doğrulandı. İlanlarda görünmez.</span>
+                    {% else %}
                     <input type="tel" id="register-phone" placeholder="05xx xxx xx xx" autocomplete="tel" required aria-describedby="register-phone-hint">
                     <span class="hint" id="register-phone-hint">Hesabınıza bu numarayla gireceksiniz. İlanlarda görünmez.</span>
+                    {% endif %}
                 </div>
                 <div class="field" id="register-address-field" style="display: none;">
                     <label for="register-address">Teslimat adresi</label>
                     <textarea id="register-address" rows="3" minlength="15" placeholder="Mahalle, sokak, numara, daire, ilçe, il" autocomplete="street-address" aria-describedby="register-address-hint"></textarea>
                     <span class="hint" id="register-address-hint">Eşya bu adrese gelecek. Kargoyla teslimde bağışçı adresinizi görmez.</span>
                 </div>
+                {% if not verified_phone %}
                 <div class="field">
                     <label for="register-password">Parola <span class="optional">(en az 8 karakter)</span></label>
                     <input type="password" id="register-password" required minlength="8" autocomplete="new-password">
                 </div>
+                {% endif %}
                 <div class="field">
                     <label for="register-email">E-posta <span class="optional">(isteğe bağlı)</span></label>
                     <input type="email" id="register-email" autocomplete="email">
@@ -103,7 +123,7 @@
     </div>
 
     <div class="auth-side">
-        <section class="panel">
+        <section class="panel"{% if verified_phone %} hidden{% endif %}>
             <h2>Yazmak yerine konuşun</h2>
             <p>Sırayla soralım, siz söyleyin. Her cevabınızı tekrar edip doğru mu diye sorarız.</p>
             <button type="button" id="btn-open-voice-register" class="btn btn--block"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle kaydol</button>

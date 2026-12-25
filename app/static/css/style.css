@@ -353,6 +353,10 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .auth-tab { min-height: 2.875rem; border: 0; border-radius: 99px; background: none; color: var(--muted); font-weight: 650; }
 .auth-tab:hover { color: var(--ink); }
 .auth-tab.active { background: var(--paper); color: var(--ink); box-shadow: 0 1px 4px rgb(16 27 77 / 0.22); }
+.or { display: flex; align-items: center; gap: 1rem; color: var(--muted); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.fast-login { margin-bottom: 1.15rem; }
+#fast-login-message { margin-bottom: 1.25rem; }
 .auth-form h1 { margin-bottom: 1.5rem; font-size: 1.9rem; }
 .auth-side { display: grid; gap: 1.25rem; align-content: start; }
 .panel { padding: 1.5rem; border-radius: var(--radius-window); background: var(--blue-pale); }

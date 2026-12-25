@@ -317,6 +317,16 @@ function setupTwoFactorForm() {
     document.getElementById("twofa-back").addEventListener("click", () => window.location.reload());
 }
 
+// Hızlı Giriş'ten dönüldü ve sunucu oturumu açtı; sayfaların beklediği kullanıcı bilgisi alınıp devam edilir
+async function completeFastLogin() {
+    const user = await syncServerSession();
+    if (!user) return;
+    updateAuthUI();
+    // Eski parolanın kapatıldığını anlatan uzun metni okumaya zaman kalır
+    const wait = new URLSearchParams(window.location.search).get("hizli") === "parola" ? 6000 : 1000;
+    setTimeout(() => { window.location.replace("/listings-view"); }, wait);
+}
+
 function setupAuthForms() {
     const loginTab = document.getElementById("tab-login");
     const registerTab = document.getElementById("tab-register");
@@ -369,6 +379,9 @@ function setupAuthForms() {
         }
     }
 
+    if (registerForm?.dataset.verifiedPhone && registerTab) registerTab.click();
+    if (document.getElementById("fast-login-done")) completeFastLogin();
+
     if (loginForm) {
         loginForm.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -411,7 +424,7 @@ function setupAuthForms() {
             const email = document.getElementById("register-email").value.trim();
             const phone = document.getElementById("register-phone").value.trim();
             const address = document.getElementById("register-address").value.trim();
-            const password = document.getElementById("register-password").value;
+            const password = document.getElementById("register-password")?.value;
             const role = document.querySelector('input[name="register-role"]:checked')?.value || "";
 
             const payload = {
@@ -420,6 +433,8 @@ function setupAuthForms() {
                 health_consent: consentInput.checked
             };
             if (role === "disabled") payload.address = address;
+            // Numara Hızlı Giriş ile doğrulandıysa sunucu onu oturumdan alır, parola istenmez
+            if (registerForm.dataset.verifiedPhone) payload.fast_login = true;
 
             try {
                 const response = await fetch("/api/auth/register", {

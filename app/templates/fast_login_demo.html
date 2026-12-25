@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+
+{% block title %}Hızlı Giriş denemesi - Umut Bağı{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    <p class="note note--warn"><strong>Bu, Turkcell'in sayfası değildir.</strong> Hızlı Giriş bağlanınca bu adımın nasıl işleyeceğini gösterir. Turkcell'e bağlanmaz, telefonunuza mesaj göndermez. Gerçek numaranızı veya Turkcell parolanızı hiçbir yere yazmanız gerekmez.</p>
+    <h1>Bu numara sizin mi?</h1>
+    <p>Gerçekte Turkcell, telefonunuza gelen onayla numaranın size ait olduğunu doğrular. Denemede örnek bir numara seçin.</p>
+    <form method="post" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <fieldset>
+            <legend>Örnek numara</legend>
+            <div class="products">
+                {% for phone in phones %}
+                <label class="choice">
+                    <input type="radio" name="phone" value="{{ phone }}" required{% if loop.first %} checked{% endif %}>
+                    <span><strong>{{ phone }}</strong></span>
+                </label>
+                {% endfor %}
+            </div>
+        </fieldset>
+        <button type="submit" name="answer" value="yes" class="btn btn--donate btn--lg">Evet, benim (deneme)</button>
+        <button type="submit" name="answer" value="no" class="btn">Vazgeç</button>
+    </form>
+</div>
+{% endblock %}

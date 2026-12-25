@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name VARCHAR(255) NOT NULL,
     login_phone VARCHAR(20) UNIQUE,
+    phone_verified_at DATETIME,
     email VARCHAR(255) UNIQUE,
     password_hash VARCHAR(255),
     role VARCHAR(50) NOT NULL CHECK (role IN ('disabled', 'donor', 'admin')),

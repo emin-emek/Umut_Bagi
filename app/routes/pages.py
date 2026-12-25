@@ -1,12 +1,23 @@
-from flask import Blueprint, current_app, g, render_template
+from flask import Blueprint, current_app, g, make_response, render_template, request
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, get_current_user, login_required
 from app.routes.shipments import branch_is_open
+from app.services import fast_login
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
 from app.services.shipping import codes_enabled
 
 pages_bp = Blueprint('pages', __name__)
+
+# Hızlı Giriş'ten dönüşte gösterilecek metin; adresteki değer olduğu gibi yazılmaz
+_FAST_LOGIN_MESSAGES = {
+    'hata': "Numaranız doğrulanamadı. Yeniden deneyin veya parolanızla girin.",
+    'iptal': "Hızlı Giriş'ten vazgeçtiniz. Yeniden deneyebilir veya parolanızla girebilirsiniz.",
+    'yonetici': "Yönetici hesaplarına güvenlik için e-posta, parola ve doğrulama koduyla girilir.",
+    'kayit': "Numaranız doğrulandı. Hesabınızı açmak için birkaç bilgi kaldı.",
+    'tamam': "Giriş yapıldı.",
+    'parola': "Numaranız doğrulandı. Güvenliğiniz için bu hesabın eski parolası kapatıldı; artık Hızlı Giriş ile girersiniz.",
+}
 
 
 @pages_bp.route('/')
@@ -31,7 +42,19 @@ def listings_view():
 @pages_bp.route('/auth/view')
 def auth_view():
     """Giriş Yap / Kayıt Ol arayüzünü (auth.html) döndürür."""
-    return render_template('auth.html', account_consent_text=ACCOUNT_CONSENT_TEXT)
+    result = request.args.get('hizli')
+    verified_phone = fast_login.remembered_phone()
+    response = make_response(render_template(
+        'auth.html',
+        account_consent_text=ACCOUNT_CONSENT_TEXT,
+        fast_login_mode=fast_login.mode(),
+        fast_login_result=result if result in _FAST_LOGIN_MESSAGES else None,
+        fast_login_message=_FAST_LOGIN_MESSAGES.get(result) if result != 'kayit' or verified_phone else None,
+        verified_phone=verified_phone,
+    ))
+    if verified_phone:
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @pages_bp.route('/aydinlatma')

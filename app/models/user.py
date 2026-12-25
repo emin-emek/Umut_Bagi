@@ -13,6 +13,8 @@ class User(db.Model):
     name = db.Column(db.String(255), nullable=False)
     # Kişi hesabına telefonuyla girer; e-posta isteğe bağlıdır (yönetici hesapları e-postayla açılır)
     login_phone = db.Column(db.String(20), unique=True, nullable=True)
+    # Numaranın kişiye ait olduğu Hızlı Giriş ile doğrulandıysa zamanı; elle yazılan numarada boştur
+    phone_verified_at = db.Column(db.DateTime, nullable=True)
     email = db.Column(db.String(255), unique=True, nullable=True)
     password_hash = db.Column(db.String(255), nullable=True)
     role = db.Column(db.String(50), nullable=False)
@@ -126,6 +128,7 @@ class User(db.Model):
         if include_private:
             data["phone"] = self.phone
             data["address"] = self.address
+            data["phone_verified"] = self.phone_verified_at is not None
         return data
 
     def __repr__(self):

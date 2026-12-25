@@ -2,9 +2,11 @@ import os
 import re
 import secrets
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, session
 from app import db
+from app.models.report import utc_now
 from app.models.user import User
+from app.services import fast_login
 from app.services.phone import normalize_mobile
 from app import two_factor
 from app.privacy import (
@@ -92,6 +94,8 @@ def update_profile():
                 return jsonify({"error": PHONE_ERROR}), 400
             if User.query.filter(User.login_phone == cleaned_phone, User.id != user.id).first():
                 return jsonify({"error": "Bu telefon numarası zaten kullanımda."}), 400
+            if cleaned_phone != user.login_phone:
+                user.phone_verified_at = None
             user.login_phone = cleaned_phone
         user.phone = cleaned_phone[:20] if cleaned_phone else None
 
@@ -120,7 +124,11 @@ def register():
     email = clean_text(data.get('email')).lower()
     role = clean_text(data.get('role'))
     password = data.get('password')
-    phone = normalize_mobile(clean_text(data.get('phone')))
+    # Hızlı Giriş'ten gelen kişinin numarası istekten değil, doğrulandığı oturumdan alınır; parola gerekmez
+    via_fast_login = is_accepted(data.get('fast_login'))
+    phone = fast_login.remembered_phone() if via_fast_login else normalize_mobile(clean_text(data.get('phone')))
+    if via_fast_login and phone is None:
+        return jsonify({"error": "Numara doğrulamasının süresi doldu. Hızlı Giriş ile yeniden başlayın."}), 401
     # Bağışçı eşya almaz; adresi sorulmaz ve gönderilse de saklanmaz
     address = (clean_text(data.get('address')) or None) if role == 'disabled' else None
     auto_login = bool(data.get('auto_login', False))
@@ -128,7 +136,7 @@ def register():
     if role == 'admin':
         return jsonify({"error": "Yönetici hesabı herkese açık kayıt üzerinden oluşturulamaz."}), 403
 
-    if not name or not role or not isinstance(password, str) or not password:
+    if not name or not role or (not via_fast_login and (not isinstance(password, str) or not password)):
         return jsonify({"error": "Ad soyad, telefon, üyelik türü ve parola zorunludur."}), 400
 
     if not phone:
@@ -137,10 +145,10 @@ def register():
     if email and not _is_valid_email(email):
         return jsonify({"error": "Geçerli bir e-posta adresi giriniz."}), 400
 
-    if len(password) < 8 or not password.strip():
+    if not via_fast_login and (len(password) < 8 or not password.strip()):
         return jsonify({"error": "Parola en az 8 karakter olmalıdır."}), 400
 
-    if _is_guessable_number(password, phone):
+    if not via_fast_login and _is_guessable_number(password, phone):
         return jsonify({"error": "Bu parola kolay tahmin edilir. Ardışık veya aynı rakamları ve telefon numaranızı kullanmayın."}), 400
 
     if role not in ['disabled', 'donor']:
@@ -176,10 +184,12 @@ def register():
             role=role,
             phone=phone,
             login_phone=phone,
+            phone_verified_at=utc_now() if via_fast_login else None,
             address=address,
             is_verified=False,
         )
-        new_user.set_password(password)
+        if not via_fast_login:
+            new_user.set_password(password)
         db.session.add(new_user)
         db.session.flush()
         add_notice_record(new_user.id)
@@ -191,6 +201,7 @@ def register():
             "message": "Kullanıcı başarıyla kaydedildi.",
             "user": new_user.to_dict(include_private=True),
         }
+        session.pop('fast_login_phone', None)
         if auto_login:
             login_user_session(new_user)
             payload["csrf_token"] = get_csrf_token()
