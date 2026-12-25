@@ -1,5 +1,6 @@
 """Hesap bilgilerinin değişmesi ve hesabın bütün kişisel verileriyle silinmesi."""
 from app import db
+from app.models.complaint import Complaint
 from app.models.document_verification import UploadedDocument, VerificationApplication
 from app.models.listing import Listing
 from app.models.notification import Notification
@@ -122,6 +123,7 @@ def delete_account(user, actor=None):
 
     UserSession.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     Notification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    Complaint.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     db.session.delete(user)
     db.session.flush()
 

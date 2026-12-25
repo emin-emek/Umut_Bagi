@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS notifications (
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 
+-- Üyelerin ilanlar hakkındaki şikâyetleri; ilan sahibi kimin şikâyet ettiğini görmez
+CREATE TABLE IF NOT EXISTS complaints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    listing_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    reason VARCHAR(20) NOT NULL,
+    detail VARCHAR(500),
+    status VARCHAR(10) DEFAULT 'open' NOT NULL CHECK (status IN ('open', 'dismissed')),
+    created_at DATETIME NOT NULL,
+    CONSTRAINT uq_complaint_listing_user UNIQUE (listing_id, user_id),
+    FOREIGN KEY (listing_id) REFERENCES listings (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
 -- Sunucuda iptal edilebilen oturumlar (yalnızca belirtecin özeti tutulur)
 CREATE TABLE IF NOT EXISTS user_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -249,6 +263,7 @@ CREATE INDEX IF NOT EXISTS ix_uploaded_documents_file_sha256 ON uploaded_documen
 CREATE INDEX IF NOT EXISTS ix_users_verification_reviewer_id ON users (verification_reviewer_id);
 CREATE INDEX IF NOT EXISTS ix_notifications_created_at ON notifications (created_at);
 CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id);
+CREATE INDEX IF NOT EXISTS ix_complaints_user_id ON complaints (user_id);
 CREATE INDEX IF NOT EXISTS ix_consent_records_user_id ON consent_records (user_id);
 CREATE INDEX IF NOT EXISTS ix_listings_created_by ON listings (created_by);
 CREATE INDEX IF NOT EXISTS ix_listings_fulfilled_by_id ON listings (fulfilled_by_id);

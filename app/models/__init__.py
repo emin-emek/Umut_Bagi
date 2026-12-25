@@ -1,5 +1,6 @@
 from app.models.user import User
 from app.models.listing import Listing
+from app.models.complaint import Complaint
 from app.models.notification import Notification
 from app.models.shipment import Shipment
 from app.models.user_session import UserSession
@@ -18,6 +19,7 @@ __all__ = [
     'User',
     'UserSession',
     'Listing',
+    'Complaint',
     'Notification',
     'Shipment',
     'ConsentRecord',
