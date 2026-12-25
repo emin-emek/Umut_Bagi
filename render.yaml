@@ -47,6 +47,8 @@ services:
         value: "true"
       - key: PAYCELL_TEST_ENABLED
         value: "true"
+      - key: CARGO_WEBHOOK_SECRET
+        sync: false
       - key: EVREN_API_KEY
         sync: false
       - key: EVREN_API_BASE_URL

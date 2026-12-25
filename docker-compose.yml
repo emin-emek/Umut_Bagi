@@ -46,6 +46,7 @@ services:
       EVREN_VISION_MODEL: ${EVREN_VISION_MODEL:-qwen3-vl-30b}
       DEMO_SHOP_ENABLED: ${DEMO_SHOP_ENABLED:-true}
       PAYCELL_TEST_ENABLED: ${PAYCELL_TEST_ENABLED:-true}
+      CARGO_WEBHOOK_SECRET: ${CARGO_WEBHOOK_SECRET:-}
     volumes:
       - reports:/var/data
       - listing_images:/app/app/static/uploads/listings

@@ -470,6 +470,7 @@ async function loadListings(silent = false) {
             return;
         }
 
+        if (silent) announceShipmentChanges(allListings, freshListings);
         allListings = freshListings;
         populateCityFilter();
         if (typeof applyFilters === "function") {
@@ -616,14 +617,37 @@ function recipientDeliveryMarkup(l, button) {
                 ? `<p>${senderName} ihtiyacınızı üstlendi, yenisini alıyor.</p>${refuse}`
                 : `<p>${senderName} elindekini size gönderecek.${item ? ` Yazdığı özellikler: ${item}.` : ""}</p>${refuse}`,
             paid: `<p>${senderName} sizin için ${item} aldı. Firma paketi hazırlıyor.</p>`,
-            in_transit: `<p>Paketiniz yolda.</p>${received}`,
-            arrived: `<p>Kargo, paketi teslim ettiğini bildirdi. Aldınız mı?</p>${received}`
+            in_transit: `<p><strong>Paketiniz yolda.</strong>${shipmentTime("Kargoya verildi", l.shipment.picked_up_at)}</p>${received}`,
+            arrived: `<p><strong>Kargo, paketi teslim ettiğini bildirdi.</strong> Aldınız mı?${shipmentTime("Teslim", l.shipment.arrived_at)}</p>${received}`
         }[l.shipment.status] || "";
     }
     // Kargo kodu çıkmadan "Teslim aldım" denirse adres silinir ve paket gönderilemez
     return l.cargo_code
         ? `${cargoCodeMarkup(l, "Bağışçı paketi bu kodla gönderecek.")}${received}`
         : `<p>${senderName} eşyayı size gönderecek. Kargo kodu hazırlanıyor, adresinizi görmüyor.</p>${refuse}`;
+}
+
+function shipmentTime(label, value) {
+    if (!value) return "";
+    const time = new Date(value).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    return `<br><span class="muted">${label}: ${escapeHtml(time)}</span>`;
+}
+
+// Kargodan gelen yeni durumu, kart yenilenirken ekran okuyucunun da duyacağı biçimde bildirir
+function announceShipmentChanges(before, after) {
+    const user = getLoggedInUser();
+    if (!user || user.role === "admin") return;
+    const previous = new Map(before.map(l => [l.id, l.shipment?.status]));
+    after.forEach(l => {
+        const status = l.shipment?.status;
+        if (!previous.get(l.id) || previous.get(l.id) === status) return;
+        const isRecipient = user.id === (l.listing_type === "need" ? l.created_by : l.matched_donor_id);
+        const message = {
+            in_transit: isRecipient ? "Paketiniz yola çıktı." : "Gönderdiğiniz paket yola çıktı.",
+            arrived: isRecipient ? "Paketiniz teslim edildi. Aldıysanız onaylayın." : "Gönderdiğiniz paket teslim edildi."
+        }[status];
+        if (message) showToast(`${l.title}: ${message}`);
+    });
 }
 
 // Gönderenin (bağışçının) gördüğü paket aşamaları; alıcının bilgileri hiç gelmez
@@ -638,6 +662,7 @@ function shipmentStepsMarkup(l) {
     return `
         ${isShop && s.item ? `<p><strong>${escapeHtml(s.item)}</strong>, ${escapeHtml(s.price)}</p>` : ""}
         ${donorStepsMarkup(steps, current)}
+        ${s.status === "in_transit" ? `<p>Yolda${shipmentTime("Kargoya verildi", s.picked_up_at)}</p>` : ""}
         <p><i class="fa-solid fa-lock" aria-hidden="true"></i> Teslimat adresi gizli</p>`;
 }
 

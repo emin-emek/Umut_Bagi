@@ -51,14 +51,18 @@
 
     <section id="panel-cargo" hidden>
         <div class="section-head"><h2>Kargo gönderileri</h2></div>
-        {% if config.DEMO_SHOP_ENABLED %}
+        {% if codes_enabled %}
         <div class="field">
             <label for="cargo-search">Paket kodunu yazın</label>
             <input type="text" id="cargo-search" class="code-input" value="{{ (request.args.get('kod') or '')[:20] }}" placeholder="UB-XXXXXXXX" maxlength="20" autocomplete="off" spellcheck="false">
         </div>
         {% endif %}
-        <p class="note note--warn">{% if config.DEMO_SHOP_ENABLED %}UB kodlu paketlerde "Alıcı bilgilerini göster" ile adresi açıp kargoya iletin, sonra "Kargoya verildi"ye basın. {% else %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>
-        {{ table("cargo-tbody", ["İlan", "Eşya", "Alıcı", "Kargo kodu", "İşlem"]) }}
+        {% if codes_enabled %}
+        <p class="note">Paketlerin durumunu kargo firması bildirir, burada kendiliğinden değişir. "Gecikti" yazan paketlere bakın; gerekirse "Elle düzelt" ile durumu değiştirebilir veya alıcı bilgilerini açabilirsiniz.
+            {% if config.DEMO_SHOP_ENABLED %}<strong>Şu an gerçek bir firma bağlı değil,</strong> bildirimleri {% if branch_open %}<a href="{{ url_for('shipments.demo_branch') }}" target="_blank" rel="noopener">deneme kargo şubesi</a>{% else %}deneme kargo şubesi{% endif %} gönderir.{% else %}Alıcı bilgilerini firmaya siz iletirsiniz.{% endif %}</p>
+        {% endif %}
+        <p class="note note--warn">{% if not codes_enabled %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>
+        {{ table("cargo-tbody", ["İlan", "Eşya", "Durum", "Kargo kodu", "İşlem"]) }}
     </section>
 
     <section id="panel-listings" hidden>
@@ -220,7 +224,7 @@ async function loadAuditLogs() {
             <tr>
                 <td>${esc(log.id)}</td>
                 <td>${esc(formatDate(log.created_at))}</td>
-                <td>${esc({ admin: 'Yönetici', donor: 'Bağışçı', disabled: 'İhtiyaç sahibi' }[log.actor_role] || log.actor_role)}${log.actor_user_id ? ` (no ${esc(log.actor_user_id)})` : ''}</td>
+                <td>${esc({ admin: 'Yönetici', donor: 'Bağışçı', disabled: 'İhtiyaç sahibi', carrier: 'Kargo', system: 'Sistem' }[log.actor_role] || log.actor_role)}${log.actor_user_id ? ` (no ${esc(log.actor_user_id)})` : ''}</td>
                 <td><code>${esc(log.action)}</code></td>
                 <td>${esc(log.report_id || '-')}</td>
                 <td>${esc(log.listing_id || '-')}</td>
@@ -310,12 +314,30 @@ async function loadDocumentApplicationQueue() {
 }
 
 // Ödenmemiş siparişler henüz gönderilecek paket değildir
+// Kargoya 2 günde verilmeyen veya 7 günde teslim edilmeyen paket yöneticinin ilgisini ister
+function isLatePackage(s) {
+    const hours = value => (Date.now() - new Date(value).getTime()) / 3600000;
+    if (['created', 'paid'].includes(s.status)) return hours(s.waiting_since) > 48;
+    return s.status === 'in_transit' && hours(s.picked_up_at) > 7 * 24;
+}
+
+function packageStatus(s) {
+    const [label, at] = {
+        created: ['Bağışçı kargoya verecek'],
+        paid: ['Firma kargoya verecek'],
+        in_transit: ['Yolda', s.picked_up_at],
+        arrived: ['Teslim edildi, alıcının onayı bekleniyor', s.arrived_at]
+    }[s.status] || [s.status];
+    const late = isLatePackage(s) ? ` ${statusTag('rejected', 'Gecikti')}` : '';
+    return `${statusTag(['in_transit', 'arrived'].includes(s.status) ? 'approved' : '', label)}${late}${at ? `<div class="muted">${esc(formatDate(at))}</div>` : ''}`;
+}
+
 function isListedPackage(l) {
     return Boolean(l.shipment) && !(l.shipment.source === 'shop' && l.shipment.status === 'created');
 }
 
 function isWaitingForCargo(l) {
-    return l.needs_cargo_code || (l.status === 'matched' && isListedPackage(l) && ['created', 'paid'].includes(l.shipment.status));
+    return l.needs_cargo_code || (l.status === 'matched' && isListedPackage(l) && isLatePackage(l.shipment));
 }
 
 function matchesCargoSearch(l) {
@@ -332,14 +354,16 @@ function packageRow(l) {
         created: step('picked_up', 'Kargoya verildi', 'btn--donate'),
         paid: step('picked_up', 'Kargoya verildi', 'btn--donate') + step('cancel', 'Siparişi iptal et', 'btn--danger'),
         in_transit: step('arrived', 'Teslim edildi', 'btn--donate')
-    }[s.status] || 'Alıcının onayı bekleniyor';
+    }[s.status] || '';
+    const recipient = s.opens_address
+        ? `<div id="recipient-${id}"><button type="button" class="btn btn--sm" onclick="showRecipient(${id})">Alıcı bilgilerini göster</button></div>` : '';
     return `
         <tr>
             <td>${esc(l.id)}</td>
             <td><strong>${esc(s.source === 'shop' ? s.item : l.title)}</strong><br>${s.source === 'shop' ? `Firmadan alındı, ${esc(s.price)}` : 'Bağışçı gönderiyor'}</td>
-            <td id="recipient-${id}">${s.opens_address ? `<button type="button" class="btn btn--sm" onclick="showRecipient(${id})">Alıcı bilgilerini göster</button>` : '-'}</td>
+            <td>${packageStatus(s)}</td>
             <td><code>${esc(s.code)}</code>${s.opens_address ? `<br><a href="/paket-etiketi/${encodeURIComponent(s.code)}">Etiket</a>` : ''}</td>
-            <td><div class="row-actions">${actions}</div></td>
+            <td>${actions || recipient ? `<details class="manual"><summary>Elle düzelt</summary>${recipient}<div class="row-actions">${actions}</div></details>` : '-'}</td>
         </tr>`;
 }
 
@@ -367,7 +391,7 @@ if (document.getElementById('cargo-search')?.value) {
 }
 
 function renderCargoQueue(listings) {
-    // Kodu bekleyenler üstte; kodu girilmiş gönderiler alıcı teslim alana kadar altta kalır
+    // Yöneticinin bakması gerekenler (kod bekleyen, geciken) üstte
     const shipments = listings
         .filter(l => l.needs_cargo_code || (l.status === 'matched' && (l.cargo_code || isListedPackage(l))))
         .filter(matchesCargoSearch)
@@ -378,11 +402,34 @@ function renderCargoQueue(listings) {
         <tr>
             <td>${esc(l.id)}</td>
             <td><strong>${esc(l.title)}</strong></td>
-            <td id="recipient-${Number(l.id)}"><button type="button" class="btn btn--sm" onclick="showRecipient(${Number(l.id)})">Alıcı bilgilerini göster</button></td>
-            <td>${l.cargo_code ? `${esc(l.cargo_company)}<br><code>${esc(l.cargo_code)}</code>` : statusTag('', 'Kod bekliyor')}</td>
-            <td><button type="button" class="btn btn--sm ${l.cargo_code ? '' : 'btn--donate'}" onclick="openCargoModal(${Number(l.id)})">${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}</button></td>
+            <td>${l.cargo_code ? statusTag('approved', 'Kodu verildi') : statusTag('', 'Kod bekliyor')}</td>
+            <td>${l.cargo_code ? `${esc(l.cargo_company)}<br><code>${esc(l.cargo_code)}</code>` : '-'}</td>
+            <td><div id="recipient-${Number(l.id)}"><button type="button" class="btn btn--sm" onclick="showRecipient(${Number(l.id)})">Alıcı bilgilerini göster</button></div>
+                <button type="button" class="btn btn--sm ${l.cargo_code ? '' : 'btn--donate'}" onclick="openCargoModal(${Number(l.id)})">${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}</button></td>
         </tr>`).join('') : '<tr><td colspan="5" class="none">Bekleyen kargo gönderisi yok.</td></tr>';
 }
+
+// Kargo sekmesi açıkken paket durumları kendiliğinden yenilenir. Ekran başında kimse yokken durur;
+// yoksa istekler yönetici oturumunun hareketsizlik süresini hiç doldurmazdı.
+let lastActivity = Date.now();
+['pointermove', 'pointerdown', 'keydown'].forEach(type => document.addEventListener(type, () => { lastActivity = Date.now(); }, { passive: true }));
+setInterval(async () => {
+    const panel = document.getElementById('panel-cargo');
+    if (document.hidden || panel.hidden || Date.now() - lastActivity > 10 * 60000) return;
+    // Yöneticinin açtığı alıcı bilgisi veya işlem elinin altından kaybolmasın
+    if (panel.querySelector('details[open]') || document.getElementById('cargo-modal').style.display !== 'none') return;
+    try {
+        const res = await fetch('/api/listings/admin/data');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (JSON.stringify(data.listings) === JSON.stringify(adminDataCache?.listings)) return;
+        adminDataCache = data;
+        renderCargoQueue(data.listings || []);
+        loadAuditLogs();
+    } catch (err) {
+        // Bağlantı koptuysa ekrandaki bilgiler kalır, sonraki denemede yenilenir
+    }
+}, 5000);
 
 async function showRecipient(listingId) {
     try {

@@ -16,6 +16,7 @@ from app.models.report import utc_now
 from app.models.shipment import Shipment
 from app.services import device_specs
 from app.services.matching import known_values, listing_device
+from app.services.report_service import record_audit_log
 
 # Birbirine benzeyen karakterler (0/O, 1/I/L) kullanılmaz; kod elle de yazılabilir
 _CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -64,6 +65,11 @@ PRODUCTS = (
 
 def is_enabled():
     return bool(current_app.config.get("DEMO_SHOP_ENABLED"))
+
+
+def codes_enabled():
+    """UB kodlu gönderim: deneme mağazası açıkken veya bir kargo firması bağlıyken kullanılır."""
+    return is_enabled() or bool(current_app.config.get("CARGO_WEBHOOK_SECRET"))
 
 
 def format_price(kurus):
@@ -159,3 +165,40 @@ def mark_picked_up(shipment):
 
 def mark_arrived(shipment):
     return _advance(shipment, ('in_transit',), status='arrived', arrived_at=utc_now())
+
+
+# Kargo firmasının bildirebildiği olaylar
+CARRIER_EVENTS = ('picked_up', 'delivered')
+
+
+def apply_carrier_event(code, event, reporter):
+    """
+    Kargo firmasının bildirdiği olayı pakete işler (commit çağıran işleme aittir).
+    'done', 'unchanged' (tekrar gelen bildirim), 'rejected' (ödenmemiş veya kapanmış) ya da 'unknown' döndürür.
+    """
+    shipment = find_shipment(code)
+    if shipment is None:
+        return 'unknown'
+    listing = shipment.listing
+    shipment = lock_shipment(listing)
+    if shipment is None:
+        return 'unknown'
+    # Firmalar aynı bildirimi yeniden gönderebilir; geç gelen eski bildirim paketi geri götürmez
+    already = ('arrived', 'delivered') if event == 'delivered' else ('in_transit', 'arrived', 'delivered')
+    if shipment.status in already:
+        return 'unchanged'
+    if listing.status != 'matched':
+        return 'rejected'
+    # "Teslim aldık" bildirimi kaybolduysa teslimat bildirimi onu da kapsar
+    if shipment.status != 'in_transit' and not mark_picked_up(shipment):
+        return 'rejected'
+    if event == 'delivered' and not mark_arrived(shipment):
+        return 'rejected'
+    record_audit_log(
+        actor_user_id=None,
+        actor_role='carrier',
+        action='shipment_arrived' if event == 'delivered' else 'shipment_picked_up',
+        listing_id=listing.id,
+        details=f"{shipment.code}: {reporter} {'teslim edildiğini' if event == 'delivered' else 'yola çıktığını'} bildirdi.",
+    )
+    return 'done'

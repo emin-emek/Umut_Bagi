@@ -1,8 +1,10 @@
-from flask import Blueprint, current_app, render_template
+from flask import Blueprint, current_app, g, render_template
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, login_required
+from app.routes.shipments import branch_is_open
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
+from app.services.shipping import codes_enabled
 
 pages_bp = Blueprint('pages', __name__)
 
@@ -42,4 +44,4 @@ def privacy_notice_view():
 @admin_required
 def admin_view():
     """Vakıf Yönetim Paneli (admin.html) arayüzünü döndürür."""
-    return render_template('admin.html')
+    return render_template('admin.html', codes_enabled=codes_enabled(), branch_open=branch_is_open(g.current_user))

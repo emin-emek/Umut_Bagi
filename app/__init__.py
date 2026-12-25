@@ -216,9 +216,9 @@ def ensure_schema_columns(app):
         for table in db.metadata.sorted_tables:
             for index in table.indexes:
                 index.create(bind=db.engine, checkfirst=True)
-        if app.config["DEMO_SHOP_ENABLED"]:
-            from app.services.shipping import issue_missing_codes
+        from app.services.shipping import codes_enabled, issue_missing_codes
 
+        if codes_enabled():
             issue_missing_codes()
 
 
@@ -260,6 +260,8 @@ def create_app(test_config=None):
         # Deneme mağazası ve UB kargo kodları: gerçek ödeme almaz, gerçek ürün göndermez.
         # Gerçek kullanıcı alınmadan önce "false" yapılmalıdır.
         DEMO_SHOP_ENABLED=os.environ.get("DEMO_SHOP_ENABLED", "true").strip().lower() == "true",
+        # Kargo firmasının paket durumunu bildirirken kullandığı imza anahtarı; boşsa bağlantı kapalıdır
+        CARGO_WEBHOOK_SECRET=(os.environ.get("CARGO_WEBHOOK_SECRET") or "").strip(),
         # Deneme mağazasındaki ödemeyi Paycell'in test ortamından geçirir (gerçek para çekilmez)
         PAYCELL_TEST_ENABLED=os.environ.get("PAYCELL_TEST_ENABLED", "true").strip().lower() == "true",
         ENABLE_DEMO_LOGIN=os.environ.get("ENABLE_DEMO_LOGIN", "false").lower() == "true",
@@ -304,6 +306,9 @@ def create_app(test_config=None):
 
     if test_config is not None:
         app.config.update(test_config)
+
+    if 0 < len(app.config["CARGO_WEBHOOK_SECRET"]) < 32:
+        raise RuntimeError("CARGO_WEBHOOK_SECRET en az 32 karakter olmalıdır.")
 
     is_testing = bool(app.config.get("TESTING", False))
     if flask_env == "production" and not is_testing:

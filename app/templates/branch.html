@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+
+{% block title %}Deneme kargo şubesi{% endblock %}
+
+{% block header %}
+<header class="site-header shop-header">
+    <div class="wrap">
+        <span class="logo"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Deneme kargo şubesi</span>
+        <a href="{{ url_for('pages.index') }}" class="btn btn--sm">Siteye dön</a>
+    </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set texts = {
+    'created': 'Şubeye getirilmesi bekleniyor', 'paid': 'Firmadan alınması bekleniyor',
+    'in_transit': 'Paket yolda', 'arrived': 'Teslim edildi', 'delivered': 'Teslim edildi, alıcı onayladı'
+} %}
+<div class="wrap page order-page">
+    <p class="note note--warn"><strong>Gerçek bir kargo firması değildir.</strong> Anlaşma olunca firmanın sisteminden kendiliğinden gelecek bildirimleri göstermek için hazırlandı. Hiçbir yere adres gönderilmez.</p>
+    {% if error %}<p class="note note--danger" role="alert">{{ error }}</p>{% endif %}
+    <h1>Paket işlemleri</h1>
+    <form method="get" class="form">
+        <div class="field">
+            <label for="branch-code">Etiketteki kod</label>
+            <input type="text" id="branch-code" name="kod" class="code-input" value="{{ code }}" placeholder="UB-XXXXXXXX" maxlength="20" required autocomplete="off" spellcheck="false">
+        </div>
+        <div><button type="submit" class="btn">Paketi bul</button></div>
+    </form>
+
+    {% if status %}
+    <section class="order" aria-labelledby="branch-status">
+        <p><code>{{ code }}</code></p>
+        <h2 id="branch-status">{{ 'Ödemesi tamamlanmadı' if unpaid else texts[status] }}</h2>
+        {% if unpaid %}
+        <p>Bağışçı ödemeyi bitirince paket kargoya verilebilir.</p>
+        {% elif status in ('created', 'paid', 'in_transit') %}
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="kod" value="{{ code }}">
+            {% if status == 'in_transit' %}
+            <button type="submit" name="event" value="delivered" class="btn btn--donate btn--lg"><i class="fa-solid fa-house-circle-check" aria-hidden="true"></i> Alıcıya teslim ettim</button>
+            {% else %}
+            <button type="submit" name="event" value="picked_up" class="btn btn--donate btn--lg"><i class="fa-solid fa-box" aria-hidden="true"></i> Paketi teslim aldım</button>
+            {% endif %}
+        </form>
+        <p class="muted">Bağışçı, alıcı ve yönetici ekranındaki durum birkaç saniyede kendiliğinden değişir.</p>
+        {% else %}
+        <p>Bu paket için yapılacak işlem kalmadı.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
