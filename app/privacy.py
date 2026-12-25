@@ -14,7 +14,7 @@ from app.models.report import ConsentRecord
 from app.services import fast_login, sms
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v11"
+NOTICE_VERSION = "aydinlatma-v12"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -111,7 +111,9 @@ def notice_sections():
             "Yukarıdaki veriler, sitedeki formları doldurduğunuzda elektronik ortamda toplanır.",
         ]),
         ("Haklarınız", [
-            "Kanun'un 11. maddesi kapsamındaki haklarınız için, rızanızı geri almak veya hesabınızı sildirmek "
+            "Bilgilerinizi Hesabım sayfasından düzeltebilir, hesabınızı oradan kendiniz silebilirsiniz. Hesabınızı "
+            "sildiğinizde verdiğiniz rızalar da geri alınmış olur. Yolda bir paketiniz varsa önce teslimatın bitmesi gerekir.",
+            "Kanun'un 11. maddesi kapsamındaki diğer haklarınız ve rızanızı geri almak "
             f"için {config['DATA_CONTROLLER_CONTACT']} adresine yazabilirsiniz.",
         ]),
     ]

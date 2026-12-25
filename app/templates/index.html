@@ -3,6 +3,7 @@
 {% block title %}Umut Bağı: engelli bireyler için ihtiyaç ve bağış ilanları{% endblock %}
 
 {% block content %}
+{% if account_deleted and not is_member %}<div class="wrap home-notice"><p class="note note--ok" role="status">Hesabınız ve bilgileriniz silindi. Bizimle olduğunuz için teşekkür ederiz.</p></div>{% endif %}
 <section class="band band--main">
     <div class="wrap">
         <div>

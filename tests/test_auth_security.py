@@ -300,7 +300,7 @@ def test_demo_login_assigns_password_hash_for_new_and_legacy_demo_user(auth_app_
         assert len(refreshed.password_hash) > 20
 
 
-def test_update_profile_can_clear_phone_and_address_explicitly(auth_client):
+def test_update_profile_changes_only_the_sent_fields(auth_client):
     login_resp = _login(auth_client, "ayse.sec@example.com", "GucluParola123!")
     assert login_resp.status_code == 200
     csrf = login_resp.get_json()["csrf_token"]
@@ -316,16 +316,13 @@ def test_update_profile_can_clear_phone_and_address_explicitly(auth_client):
     assert user_data["phone"] is None
     assert user_data["address"] == "Atatürk Mah. No:10, Kadıköy / İstanbul"
 
-    # Yalnızca address boşluklardan oluşuyorsa address temizlenmeli
+    # Eşya adrese geldiği için ihtiyaç sahibinin adresi boş bırakılamaz; eski adres korunur
     clear_address = auth_client.put(
         "/api/auth/profile",
         json={"address": "   "},
         headers={"X-CSRF-Token": csrf},
     )
-    assert clear_address.status_code == 200
-    user_data2 = clear_address.get_json()["user"]
-    assert user_data2["phone"] is None
-    assert user_data2["address"] is None
+    assert clear_address.status_code == 400
 
     # Tekrar güncelleme yapılabilmeli
     restore = auth_client.put(
@@ -335,7 +332,7 @@ def test_update_profile_can_clear_phone_and_address_explicitly(auth_client):
     )
     assert restore.status_code == 200
     assert restore.get_json()["user"]["phone"] == "0555 999 88 77"
-    assert restore.get_json()["user"]["address"] is None
+    assert restore.get_json()["user"]["address"] == "Atatürk Mah. No:10, Kadıköy / İstanbul"
 
 
 # --- Görev 3: /api/voice/register-parse oturum ve hız sınırı ---

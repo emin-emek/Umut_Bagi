@@ -69,7 +69,8 @@ def test_login_phone_cannot_be_cleared_or_taken(app):
     client = app.test_client()
     _register(app, phone="0532 000 00 02")
     csrf = _post(client, "/api/auth/login", identifier="05320000002", password=PASSWORD).get_json()["csrf_token"]
-    put = lambda phone: client.put("/api/auth/profile", json={"phone": phone}, headers={"X-CSRF-Token": csrf}).status_code
+    put = lambda phone: client.put("/api/auth/profile", json={"phone": phone, "current_password": PASSWORD},
+                                   headers={"X-CSRF-Token": csrf}).status_code
     assert [put(""), put("0532 000 00 01"), put("0532 000 00 03")] == [400, 400, 200]
     assert _post(app.test_client(), "/api/auth/login", identifier="05320000003", password=PASSWORD).status_code == 200
 

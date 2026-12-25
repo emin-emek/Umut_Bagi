@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+
+{% block title %}Hesabım - Umut Bağı{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    <h1>Hesabım</h1>
+
+    <section class="order" aria-labelledby="info-title">
+        <h2 id="info-title">Bilgilerim</h2>
+        <form id="form-account-info" class="form">
+            <div class="field">
+                <label for="account-name">Ad soyad</label>
+                <input type="text" id="account-name" value="{{ user.name }}" maxlength="255" autocomplete="name" required{% if name_locked %} readonly aria-describedby="account-name-hint"{% endif %}>
+                {% if name_locked %}<span class="hint" id="account-name-hint">Raporunuz bu adla onaylandığı için değiştirilemez. Adınız resmî olarak değiştiyse {{ contact }} adresine yazın.</span>{% endif %}
+            </div>
+            {% if user.role == 'disabled' %}
+            <div class="field">
+                <label for="account-address">Teslimat adresi</label>
+                <textarea id="account-address" rows="3" minlength="15" autocomplete="street-address" required aria-describedby="account-address-hint">{{ user.address or '' }}</textarea>
+                <span class="hint" id="account-address-hint">Mahalle, sokak, numara, daire, ilçe ve il yazın. Açık ilanlarınızdaki ve henüz yola çıkmamış paketlerinizdeki adres de değişir. İlanda görünen il ve ilçe değişmez.</span>
+            </div>
+            {% endif %}
+            <p class="form-error" role="alert" hidden></p>
+            <div><button type="submit" class="btn btn--donate">Bilgilerimi kaydet</button></div>
+        </form>
+    </section>
+
+    <section class="order" aria-labelledby="phone-title">
+        <h2 id="phone-title">Telefon numaram</h2>
+        {% if number_message %}<p class="note {{ 'note--ok' if number_changed else 'note--warn' }}" role="status">{{ number_message }}</p>{% endif %}
+        {% if user.login_phone and not has_password %}
+        <p><strong>{{ user.phone }}</strong>{% if user.phone_verified_at %}, doğrulandı{% endif %}. Sitede bu numarayla giriyorsunuz.</p>
+        {% if fast_login_mode %}
+        <form method="post" action="{{ url_for('fast_login.change_number') }}" class="form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p>Parolanız olmadığı için yeni numaranızı Turkcell'in Hızlı Giriş servisi doğrular. Yanlış yazılmış bir numara hesabınızı başkasına açabilirdi.</p>
+            <div><button type="submit" class="btn">Numaramı değiştir{% if fast_login_mode == 'demo' %} (deneme){% endif %}</button></div>
+        </form>
+        {% else %}
+        <p>Numaranızı değiştirmek için {{ contact }} adresine yazın.</p>
+        {% endif %}
+        {% else %}
+        <form id="form-account-phone" class="form">
+            <div class="field">
+                <label for="account-phone">Cep telefonu</label>
+                <input type="tel" id="account-phone" value="{{ user.phone or '' }}" placeholder="05xx xxx xx xx" autocomplete="tel" required aria-describedby="account-phone-hint">
+                <span class="hint" id="account-phone-hint">{% if user.phone_verified_at %}Numaranız doğrulandı. Değiştirirseniz yeni numara doğrulanana kadar SMS gönderilmez.{% else %}Numaranız doğrulanmadı, bu yüzden SMS gönderilmez.{% endif %}{% if user.login_phone %} Sitede bu numarayla giriyorsunuz.{% endif %}</span>
+            </div>
+            {% if user.login_phone %}
+            <div class="field">
+                <label for="account-phone-password">Parolanız</label>
+                <input type="password" id="account-phone-password" autocomplete="current-password" required>
+            </div>
+            {% endif %}
+            <p class="form-error" role="alert" hidden></p>
+            <div><button type="submit" class="btn">Numaramı kaydet</button></div>
+        </form>
+        {% endif %}
+    </section>
+
+    <section class="order" aria-labelledby="delete-title">
+        <h2 id="delete-title">Hesabımı sil</h2>
+        {% if is_demo %}
+        <p>Bu, herkesin denediği örnek hesap olduğu için silinemez. Silmeyi denemek isterseniz yeni bir hesap açın.</p>
+        {% elif package_on_the_way %}
+        <p>Yolda olan bir paketiniz var. Teslimat tamamlanınca hesabınızı buradan silebilirsiniz.</p>
+        {% else %}
+        <p>Adınız, telefonunuz, {% if user.role == 'disabled' %}adresiniz, rapor bilgileriniz, {% endif %}ilanlarınız ve bildirimleriniz hemen silinir. <strong>Bu işlem geri alınamaz.</strong></p>
+        <p>{% if user.role == 'disabled' %}Size ayrılmış bir bağış varsa yeniden yayınlanır.{% else %}Üstlenip göndermediğiniz bir ihtiyaç varsa yeniden yayınlanır.{% endif %} Karşı tarafa haber veririz.</p>
+        <form id="form-account-delete" class="form">
+            {% if has_password %}
+            <div class="field">
+                <label for="account-delete-password">Parolanız</label>
+                <input type="password" id="account-delete-password" autocomplete="current-password" required>
+            </div>
+            {% endif %}
+            <label class="check">
+                <input type="checkbox" id="account-delete-confirm" required>
+                <span>Hesabımın kalıcı olarak silineceğini anladım.</span>
+            </label>
+            <p class="form-error" role="alert" hidden></p>
+            <div><button type="submit" class="btn btn--danger">Hesabımı kalıcı olarak sil</button></div>
+        </form>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

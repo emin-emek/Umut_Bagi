@@ -128,12 +128,44 @@ def test_first_verification_locks_out_whoever_opened_the_account(app):
     assert UserSession.query.filter_by(user_id=user_id).count() == 2
 
 
-def test_changing_the_number_removes_the_verified_mark(app):
+def test_number_without_a_password_only_changes_through_verification(app):
     client = app.test_client()
     _demo_login(client)
     _register(client)
+    # Yanlış yazılan numara, parolasız hesabı o numaranın sahibine açardı
+    assert client.put("/api/auth/profile", json={"phone": PHONE}).status_code == 409
     assert client.put("/api/auth/profile", json={"phone": DEMO}).get_json()["user"]["phone_verified"] is True
-    assert client.put("/api/auth/profile", json={"phone": PHONE}).get_json()["user"]["phone_verified"] is False
+
+    new_number = fast_login.DEMO_PHONES[1]
+    assert _change_number(client, new_number) == "tamam"
+    user = client.get("/api/auth/me").get_json()["user"]
+    assert user["phone"] == new_number and user["phone_verified"] is True
+    assert User.query.one().login_phone == new_number
+    assert AuditLog.query.filter_by(action="phone_changed").count() == 1
+
+
+def test_number_change_cannot_take_or_open_another_account(app):
+    client = app.test_client()
+    _demo_login(client)
+    _register(client)
+    other = fast_login.DEMO_PHONES[1]
+    _add_user(phone=other)
+    assert _change_number(client, other) == "dolu"
+    assert client.get("/api/auth/me").get_json()["user"]["phone"] == DEMO
+
+    # Onay beklerken çıkış yapıldıysa numara ne değişir ne de giriş yaptırır
+    client.post("/hizli-giris/numara-degistir")
+    client.post("/api/auth/logout")
+    assert client.post("/hizli-giris/deneme", data={"answer": "yes", "phone": other}).status_code == 302
+    assert client.get("/api/auth/me").status_code == 401
+    assert app.test_client().post("/hizli-giris/numara-degistir").status_code == 302
+
+
+def _change_number(client, phone):
+    assert client.post("/hizli-giris/numara-degistir").status_code == 302
+    response = client.post("/hizli-giris/deneme", data={"answer": "yes", "phone": phone}, follow_redirects=True)
+    assert response.request.path == "/hesabim"
+    return response.request.args["numara"]
 
 
 def test_admin_cannot_skip_the_second_step(app):

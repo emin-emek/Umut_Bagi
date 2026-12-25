@@ -5,8 +5,10 @@ from app.models.notification import Notification
 from app.models.report import utc_now
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, get_current_user, login_required
+from app.routes.auth import is_demo_account
 from app.routes.shipments import branch_is_open
 from app.services import fast_login, sms
+from app.services.account import has_package_on_the_way
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
 from app.services.notifications import can_receive_sms, sms_text
@@ -24,12 +26,23 @@ _FAST_LOGIN_MESSAGES = {
     'parola': "Numaranız doğrulandı. Güvenliğiniz için bu hesabın eski parolası kapatıldı; artık Hızlı Giriş ile girersiniz.",
 }
 
+_NUMBER_MESSAGES = {
+    'tamam': "Yeni numaranız doğrulandı. Artık bu numarayla girersiniz.",
+    'iptal': "Numara değiştirmekten vazgeçtiniz. Eski numaranız duruyor.",
+    'hata': "Yeni numara doğrulanamadı. Eski numaranız duruyor, yeniden deneyebilirsiniz.",
+    'dolu': "Bu numarayla açılmış başka bir hesap var. Eski numaranız duruyor.",
+}
+
 
 @pages_bp.route('/')
 def index():
     """Ana sayfa / Dashboard arayüzünü döndürür."""
     # Açık ilanlar yalnızca üyelere gösterilir; ziyaretçi önce sitenin nasıl işlediğini görür
-    return render_template('index.html', is_member=get_current_user() is not None)
+    return render_template(
+        'index.html',
+        is_member=get_current_user() is not None,
+        account_deleted=request.args.get('hesap') == 'silindi',
+    )
 
 
 @pages_bp.route('/listings-view')
@@ -109,6 +122,30 @@ def notification_preference():
     g.current_user.sms_enabled = request.form.get('sms') == 'on'
     db.session.commit()
     return redirect(url_for('pages.notifications_view'))
+
+
+@pages_bp.route('/hesabim')
+@login_required
+def account_view():
+    """Kişinin kendi bilgilerini değiştirdiği ve hesabını sildiği sayfa."""
+    user = g.current_user
+    if user.role == 'admin':
+        return redirect(url_for('pages.admin_view'))
+    result = request.args.get('numara')
+    response = make_response(render_template(
+        'account.html',
+        user=user,
+        name_locked=user.role == 'disabled' and user.is_verified,
+        has_password=bool(user.password_hash),
+        fast_login_mode=fast_login.mode(),
+        number_message=_NUMBER_MESSAGES.get(result),
+        number_changed=result == 'tamam',
+        is_demo=is_demo_account(user),
+        package_on_the_way=has_package_on_the_way(user),
+        contact=current_app.config['DATA_CONTROLLER_CONTACT'],
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @pages_bp.route('/admin')

@@ -126,8 +126,8 @@ strong { font-weight: 700; }
 .logo { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--ink); font-family: var(--display); font-size: 1.3rem; font-weight: 650; letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
 .logo svg { width: 2.1rem; height: 2.1rem; }
 .menu-toggle { display: none; margin-left: auto; }
-.nav-links { display: flex; flex: 1; align-items: center; gap: 0.25rem; }
-.nav-link { display: block; padding: 0.55rem 1.1rem; border-radius: 99px; color: var(--ink); font-weight: 600; text-decoration: none; }
+.nav-links { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding-block: 0.6rem; }
+.nav-link { display: block; padding: 0.55rem 1rem; white-space: nowrap; border-radius: 99px; color: var(--ink); font-weight: 600; text-decoration: none; }
 .nav-link:hover { background: var(--pavement); }
 .nav-link[aria-current="page"] { background: var(--blue-pale); color: var(--blue-dark); }
 #auth-nav-item, #user-nav-item { margin-left: auto; }
@@ -137,6 +137,7 @@ strong { font-weight: 700; }
 .user-info :is(.badge, .badge-verified, .badge-points) { padding: 0; background: none; color: var(--muted); font-size: 0.95rem; font-weight: 500; }
 .user-info .badge-verified { color: var(--blue); font-weight: 650; }
 
+.user-profile-menu .btn { white-space: nowrap; }
 .nav-count { display: inline-block; min-width: 1.5rem; padding: 0 0.4rem; border-radius: 99px; background: var(--yellow); color: var(--ink); font-size: 0.9rem; font-weight: 700; line-height: 1.5rem; text-align: center; }
 
 /* ---------- İçerik ve alt bilgi ---------- */
@@ -467,6 +468,10 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .notification { display: grid; gap: 0.35rem; background: var(--paper); border: 1px solid var(--line); }
 .sms-preview { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.65rem 0.9rem; border-radius: 14px 14px 14px 4px; background: var(--blue-pale); }
 
+.home-notice { padding-block: 1rem; }
+.form-error { padding: 0.65rem 0.9rem; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-pale); color: #7d1a12; font-weight: 600; }
+.field input[readonly] { background: var(--pavement); }
+
 /* Fotoğraf seçimi */
 .dropzone { position: relative; display: grid; place-items: center; min-height: 8.5rem; padding: 1rem; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); text-align: center; }
 .dropzone:hover, .dropzone.is-over { border-color: var(--blue); background: var(--blue-pale); }
@@ -523,20 +528,24 @@ fieldset { min-width: 0; padding: 0; border: 0; }
     .parcel-label code { font-size: 1.4rem; }
 }
 
+/* Üye menüsü bu genişliğin altında tek satıra sığmaz */
+@media (max-width: 74rem) {
+    .menu-toggle { display: inline-grid; }
+    .site-header .wrap { gap: 0.5rem; }
+    .nav-links { position: absolute; inset: 100% 0 auto; display: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 0.75rem var(--gutter) 1.25rem; border-bottom: 1px solid var(--line); background: var(--paper); box-shadow: 0 16px 24px rgb(16 27 77 / 0.14); }
+    .nav-links.active { display: flex; }
+    #auth-nav-item, #user-nav-item { margin: 0.5rem 0 0; }
+    .user-profile-menu { flex-wrap: wrap; justify-content: space-between; }
+    .user-info { justify-content: flex-start; }
+}
+
 @media (max-width: 60rem) {
     .auth { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
 }
 
 @media (max-width: 48rem) {
-    .menu-toggle { display: inline-grid; }
     /* Sağ alttaki Erişilebilirlik düğmesi pencerenin son düğmesini örtmesin */
     .modal-body { padding-bottom: 6rem; }
-    .site-header .wrap { gap: 0.5rem; }
-    .nav-links { position: absolute; inset: 100% 0 auto; display: none; flex-direction: column; align-items: stretch; padding: 0.75rem var(--gutter) 1.25rem; border-bottom: 1px solid var(--line); background: var(--paper); box-shadow: 0 16px 24px rgb(16 27 77 / 0.14); }
-    .nav-links.active { display: flex; }
-    #auth-nav-item, #user-nav-item { margin: 0.5rem 0 0; }
-    .user-profile-menu { justify-content: space-between; }
-    .user-info { justify-content: flex-start; }
     .band--main .wrap { --photo: 6rem; grid-template-columns: minmax(0, 1fr); }
     .feature { width: 100%; max-width: 30rem; justify-self: end; }
     .home-columns, .privacy { grid-template-columns: minmax(0, 1fr); }

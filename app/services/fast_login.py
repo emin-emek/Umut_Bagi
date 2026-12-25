@@ -46,9 +46,14 @@ def mode():
     return None
 
 
-def begin():
-    """Bu tarayıcıya bağlı tek kullanımlık bir istek açar ve yönlendirilecek Turkcell adresini (denemede None) döndürür."""
+def begin(change_user_id=None):
+    """
+    Bu tarayıcıya bağlı tek kullanımlık bir istek açar ve yönlendirilecek Turkcell adresini (denemede None) döndürür.
+    `change_user_id` verilirse doğrulanan numara giriş için değil, o hesabın yeni numarası olarak kullanılır.
+    """
     pending = {"state": secrets.token_urlsafe(32), "nonce": secrets.token_urlsafe(32), "at": int(time.time())}
+    if change_user_id is not None:
+        pending["change_user_id"] = change_user_id
     session["fast_login_request"] = pending
     if mode() != "real":
         return None
