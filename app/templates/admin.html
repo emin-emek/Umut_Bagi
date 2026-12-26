@@ -14,8 +14,9 @@
 </label>
 {% endmacro %}
 
-{% macro table(tbody_id, headings) %}
-<div class="table-wrap">
+{% macro table(tbody_id, label, headings) %}
+<p class="hint table-hint">Tablonun devamı için yana kaydırın.</p>
+<div class="table-wrap" role="region" aria-label="{{ label }} tablosu" tabindex="0">
     <table class="data-table">
         <thead><tr>{% for heading in headings %}<th scope="col">{{ heading }}</th>{% endfor %}</tr></thead>
         <tbody id="{{ tbody_id }}"><tr><td colspan="{{ headings|length }}" class="none">Yükleniyor.</td></tr></tbody>
@@ -50,7 +51,7 @@
             {{ status_filter("doc-app-status-filter", "loadDocumentApplicationQueue", "pending_manual_review") }}
         </div>
         <p class="note note--warn">Barkodu e-Devlet'te sorgulayın ve rapordaki adın hesaptaki adla aynı olduğunu kontrol edin. Ön kontrol sonucu raporun gerçek olduğunu kanıtlamaz. Karar verince barkod, T.C. kimlik numarası ve dosya silinir.</p>
-        {{ table("doc-apps-queue-tbody", ["Başvuru", "Kullanıcı", "Rapor", "Ön kontrol", "Karar", "İşlem"]) }}
+        {{ table("doc-apps-queue-tbody", "Belge başvuruları", ["Başvuru", "Kullanıcı", "Rapor", "Ön kontrol", "Karar", "İşlem"]) }}
     </section>
 
     <section id="panel-cargo" hidden>
@@ -64,28 +65,28 @@
             {% if only_stuck %}<strong>Şu an gerçek bir firma bağlı değil,</strong> bildirimleri {% if branch_open %}<a href="{{ url_for('shipments.demo_branch') }}" target="_blank" rel="noopener">deneme kargo şubesi</a>{% else %}deneme kargo şubesi{% endif %} gönderir.{% endif %}</p>
         {% endif %}
         {% if not only_stuck %}<p class="note note--warn">{% if not codes_enabled %}Alıcı bilgilerini kargo firmasının kurumsal ekranına girin, aldığınız gönderi kodunu buraya yazın. {% endif %}Bağışçı yalnızca kodu görür. Gönderi açıklamasına engel veya sağlık bilgisi yazmayın. Etikette alıcı adresinin göndericiden gizlenmesini firmadan isteyin.</p>{% endif %}
-        {{ table("cargo-tbody", ["İlan", "Eşya", "Durum", "Kargo kodu", "İşlem"]) }}
+        {{ table("cargo-tbody", "Kargo", ["İlan", "Eşya", "Durum", "Kargo kodu", "İşlem"]) }}
     </section>
 
     <section id="panel-complaints" hidden>
         <div class="section-head"><h2>Şikâyetler</h2></div>
         <p class="note">Şikâyet gelince ilan kendiliğinden kalkmaz, kararı siz verirsiniz. Sonuç şikâyet edene bildirilir. İlan sahibine kimin şikâyet ettiğini söylemeyin.</p>
-        {{ table("complaints-tbody", ["İlan", "Şikâyetler", "İşlem"]) }}
+        {{ table("complaints-tbody", "Şikâyetler", ["İlan", "Şikâyetler", "İşlem"]) }}
     </section>
 
     <section id="panel-listings" hidden>
         <div class="section-head"><h2>İlanlar</h2></div>
-        {{ table("listings-tbody", ["No", "Başlık", "Açan", "Tür", "Onay", "Durum", "Eşleşen", "İşlem"]) }}
+        {{ table("listings-tbody", "İlanlar", ["No", "Başlık", "Açan", "Tür", "Onay", "Durum", "Eşleşen", "İşlem"]) }}
     </section>
 
     <section id="panel-users" hidden>
         <div class="section-head"><h2>Kullanıcılar</h2></div>
-        {{ table("users-tbody", ["No", "Ad soyad", "E-posta", "Rol", "Durum", "İşlem"]) }}
+        {{ table("users-tbody", "Kullanıcılar", ["No", "Ad soyad", "E-posta", "Rol", "Durum", "İşlem"]) }}
     </section>
 
     <section id="panel-audit" hidden>
         <div class="section-head"><h2>Denetim kayıtları</h2></div>
-        {{ table("audit-logs-tbody", ["No", "Tarih", "Kim", "İşlem", "Rapor", "İlan", "Ayrıntı"]) }}
+        {{ table("audit-logs-tbody", "Denetim kayıtları", ["No", "Tarih", "Kim", "İşlem", "Rapor", "İlan", "Ayrıntı"]) }}
     </section>
 </div>
 
@@ -322,7 +323,7 @@ async function loadDocumentApplicationQueue() {
                 const pct = Math.round((d.classification_confidence || 0) * 100);
                 if (!d.file_available) return '<span class="muted">Dosya silindi</span>';
                 const type = DOC_CLASS_LABELS[d.predicted_class] || d.predicted_class;
-                return `<a href="/api/admin/document-applications/${Number(a.id)}/documents/${Number(d.id)}/view" target="_blank" rel="noopener" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm" title="Tanınan tür: ${esc(type)} (%${pct})">${esc(label)}</a>`;
+                return `<a href="/api/admin/document-applications/${Number(a.id)}/documents/${Number(d.id)}/view" target="_blank" rel="noopener" onclick="setTimeout(loadAuditLogs, 600)" class="btn btn--sm" title="Tanınan tür: ${esc(type)} (%${pct})" aria-label="${esc(label)}: başvuru ${Number(a.id)}">${esc(label)}</a>`;
             }).join(' ');
 
             return `
@@ -331,13 +332,13 @@ async function loadDocumentApplicationQueue() {
                     <td>No ${esc(a.user_id)}${a.listing_id ? `<div class="muted">İlan ${esc(a.listing_id)}</div>` : ''}</td>
                     <td id="evidence-${Number(a.id)}">${a.verification_channel === 'barcode'
                         ? (a.reference_available
-                            ? `<button type="button" class="btn btn--sm" onclick="showReference(${Number(a.id)})">Barkodu göster</button>`
+                            ? `<button type="button" class="btn btn--sm" onclick="showReference(${Number(a.id)})" aria-label="Barkodu göster: başvuru ${Number(a.id)}">Barkodu göster</button>`
                             : '<span class="muted">Barkod silindi</span>')
                         : (docLinks || '<span class="muted">Yüklenmedi</span>')}</td>
                     <td>${a.verification_channel === 'barcode' ? '-' : esc(CONSISTENCY_LABELS[a.document_consistency_status] || a.document_consistency_status)}</td>
                     <td>${statusTag(a.official_verification_status, REPORT_STATUS_LABELS[a.official_verification_status] || 'Karar bekliyor')}</td>
                     <td><div class="row-actions">
-                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, ${a.verification_channel !== 'barcode'})">Karar ver</button>
+                        <button type="button" class="btn btn--sm btn--donate" onclick="openVerifyModal(${Number(a.id)}, ${a.verification_channel !== 'barcode'})" aria-label="Karar ver: başvuru ${Number(a.id)}">Karar ver</button>
                     </div></td>
                 </tr>
             `;
@@ -389,14 +390,14 @@ function matchesCargoSearch(l) {
 function packageRow(l) {
     const s = l.shipment;
     const id = Number(l.id);
-    const step = (name, label, variant) => `<button type="button" class="btn btn--sm ${variant}" onclick="advancePackage(${id}, '${name}')">${label}</button>`;
+    const step = (name, label, variant) => `<button type="button" class="btn btn--sm ${variant}" onclick="advancePackage(${id}, '${name}')" aria-label="${label}: ${esc(l.title)}">${label}</button>`;
     const actions = {
         created: step('picked_up', 'Kargoya verildi', 'btn--donate'),
         paid: step('picked_up', 'Kargoya verildi', 'btn--donate') + step('cancel', 'Siparişi iptal et', 'btn--danger'),
         in_transit: step('arrived', 'Teslim edildi', 'btn--donate')
     }[s.status] || '';
     const recipient = s.opens_address
-        ? `<div id="recipient-${id}"><button type="button" class="btn btn--sm" onclick="showRecipient(${id})">Alıcı bilgilerini göster</button></div>` : '';
+        ? `<div id="recipient-${id}"><button type="button" class="btn btn--sm" onclick="showRecipient(${id})" aria-label="Alıcı bilgilerini göster: ${esc(l.title)}">Alıcı bilgilerini göster</button></div>` : '';
     return `
         <tr>
             <td>${esc(l.id)}</td>
@@ -448,8 +449,8 @@ function renderCargoQueue(listings) {
             <td><strong>${esc(l.title)}</strong></td>
             <td>${l.cargo_code ? statusTag('approved', 'Kodu verildi') : statusTag('', 'Kod bekliyor')}</td>
             <td>${l.cargo_code ? `${esc(l.cargo_company)}<br><code>${esc(l.cargo_code)}</code>` : '-'}</td>
-            <td><div id="recipient-${Number(l.id)}"><button type="button" class="btn btn--sm" onclick="showRecipient(${Number(l.id)})">Alıcı bilgilerini göster</button></div>
-                <button type="button" class="btn btn--sm ${l.cargo_code ? '' : 'btn--donate'}" onclick="openCargoModal(${Number(l.id)})">${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}</button></td>
+            <td><div id="recipient-${Number(l.id)}"><button type="button" class="btn btn--sm" onclick="showRecipient(${Number(l.id)})" aria-label="Alıcı bilgilerini göster: ${esc(l.title)}">Alıcı bilgilerini göster</button></div>
+                <button type="button" class="btn btn--sm ${l.cargo_code ? '' : 'btn--donate'}" onclick="openCargoModal(${Number(l.id)})" aria-label="${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}: ${esc(l.title)}">${l.cargo_code ? 'Kodu düzelt' : 'Kodu gir'}</button></td>
         </tr>`).join('') : `<tr><td colspan="5" class="none">${emptyText}</td></tr>`;
 }
 
@@ -626,9 +627,9 @@ async function loadAdminData() {
                     <td>${u.role === 'disabled' ? (u.is_verified ? statusTag('verified', 'Raporu onaylı') : statusTag('', 'Rapor onayı yok')) : '-'}</td>
                     <td><div class="row-actions">
                         ${u.role === 'disabled' && !u.is_verified ?
-                            `<button type="button" class="btn btn--sm" onclick="verifyUser(${Number(u.id)})">Onayla</button>` : ''}
+                            `<button type="button" class="btn btn--sm" onclick="verifyUser(${Number(u.id)})" aria-label="Onayla: ${esc(u.name)}">Onayla</button>` : ''}
                         ${u.role !== 'admin' ?
-                            `<button type="button" class="btn btn--sm btn--danger" onclick="deleteUser(${Number(u.id)})">Sil</button>` : ''}
+                            `<button type="button" class="btn btn--sm btn--danger" onclick="deleteUser(${Number(u.id)})" aria-label="Sil: ${esc(u.name)}">Sil</button>` : ''}
                     </div></td>
                 </tr>
             `).join('');
@@ -651,10 +652,10 @@ async function loadAdminData() {
                     <td>${esc(l.matched_donor_name || '-')}</td>
                     <td><div class="row-actions">
                         ${l.listing_type === 'need' && l.approval_status !== 'approved' ?
-                            `<button type="button" class="btn btn--sm" onclick="approveListing(${Number(l.id)})">Onayla</button>` : ''}
+                            `<button type="button" class="btn btn--sm" onclick="approveListing(${Number(l.id)})" aria-label="Onayla: ${esc(l.title)}">Onayla</button>` : ''}
                         ${l.status === 'matched' ?
-                            `<button type="button" class="btn btn--sm" onclick="resetMatch(${Number(l.id)})">Eşleşmeyi boz</button>` : ''}
-                        <button type="button" class="btn btn--sm btn--danger" onclick="deleteAdminListing(${Number(l.id)})">Sil</button>
+                            `<button type="button" class="btn btn--sm" onclick="resetMatch(${Number(l.id)})" aria-label="Eşleşmeyi boz: ${esc(l.title)}">Eşleşmeyi boz</button>` : ''}
+                        <button type="button" class="btn btn--sm btn--danger" onclick="deleteAdminListing(${Number(l.id)})" aria-label="Sil: ${esc(l.title)}">Sil</button>
                     </div></td>
                 </tr>
             `).join('');
@@ -798,8 +799,8 @@ async function loadComplaints() {
                     <li><strong>${esc(c.reason_label)}</strong>${c.detail ? `<div>${esc(c.detail)}</div>` : ''}
                         <div class="muted">${esc(c.user_name)} (no ${Number(c.user_id)}), ${esc(formatDate(c.created_at))}</div></li>`).join('')}</ul></td>
                 <td><div class="row-actions">
-                    <button type="button" class="btn btn--sm" onclick="dismissComplaints(${Number(l.listing_id)})">Sorun yok, kapat</button>
-                    <button type="button" class="btn btn--sm btn--danger" onclick="deleteAdminListing(${Number(l.listing_id)}, '${esc(l.complaints[0].reason)}')">İlanı kaldır</button>
+                    <button type="button" class="btn btn--sm" onclick="dismissComplaints(${Number(l.listing_id)})" aria-label="Sorun yok, kapat: ${esc(l.title)}">Sorun yok, kapat</button>
+                    <button type="button" class="btn btn--sm btn--danger" onclick="deleteAdminListing(${Number(l.listing_id)}, '${esc(l.complaints[0].reason)}')" aria-label="İlanı kaldır: ${esc(l.title)}">İlanı kaldır</button>
                 </div></td>
             </tr>`).join('') : '<tr><td colspan="3" class="none">Bekleyen şikâyet yok.</td></tr>';
     } catch (err) {

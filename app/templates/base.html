@@ -10,11 +10,11 @@
     <!-- Tüm stil, ikon ve yazı tipleri kendi sunucumuzdan gelir; ziyaretçi IP'si üçüncü taraflara gitmez -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=3.0">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=16.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=17.0">
 </head>
 <body>
     <!-- Erişilebilirlik menüsü: pencereler açıkken de kullanılabilmesi için gövdenin doğrudan çocuğudur.
-         Klavyeyle gezenler ilk sırada ulaşsın diye sayfanın başındadır; ekranda sağ altta durur -->
+         Klavyeyle gezenler ilk sırada ulaşsın diye sayfanın başındadır; ekranda sağ altta, telefonda alttaki şeritte durur -->
     <div class="a11y-widget" id="a11y-widget">
         <button type="button" class="a11y-toggle" id="a11y-toggle" aria-expanded="false" aria-controls="a11y-menu">
             <i class="fa-solid fa-universal-access" aria-hidden="true"></i>
@@ -28,11 +28,12 @@
             <div class="a11y-body">
                 <button type="button" class="a11y-btn" id="a11y-text-increase"><i class="fa-solid fa-plus" aria-hidden="true"></i> Yazıyı büyüt</button>
                 <button type="button" class="a11y-btn" id="a11y-text-decrease"><i class="fa-solid fa-minus" aria-hidden="true"></i> Yazıyı küçült</button>
-                <button type="button" class="a11y-btn" id="a11y-contrast"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> Yüksek kontrast</button>
+                <button type="button" class="a11y-btn" id="a11y-contrast"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> Yüksek kontrast (kapalı)</button>
                 <button type="button" class="a11y-btn" id="a11y-tts"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Sesli okuma (kapalı)</button>
             </div>
         </div>
     </div>
+    <a href="#main-content" class="skip-link">İçeriğe geç</a>
     {% block header %}
     <header class="site-header">
         <nav class="wrap" aria-label="Ana menü">
@@ -82,6 +83,6 @@
         </div>
     </footer>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=38.0"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=39.0"></script>
 </body>
 </html>
