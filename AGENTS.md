@@ -11,10 +11,10 @@ Bunları kullanıcı verdi. Değiştirmek gerekiyorsa önce kullanıcıya sorun.
 - **Üç rol vardır:** engelli birey (`disabled`), bağışçı (`donor`), yönetici (`admin`). Firma veya kargo görevlisi için yeni rol, hesap ya da panel eklenmez. `/deneme-kargo` yalnızca deneme ekranıdır.
 - **Teslimat yalnızca kargoyladır.** Elden teslim yoktur.
 - **Adres gizlidir.** Bağışçı ve satıcı firma alıcının telefonunu ve adresini hiçbir ekranda veya API yanıtında görmez. Adresi yalnızca yönetici, paketin `UB-...` koduyla ve denetim kaydı bırakarak açar. Paket teslim edilince adres açılmaz.
-- **Bağışçının iki yolu vardır:** "Elimde var" (eşyasını tarif eder, kargo kodu alır) ve "Üstlen" (uygun ürünü anlaşmalı medikal firmadan alır). Engelli bireyden ayrıca kabul istenmez.
-- **Kimlik kartı görüntüsü alınmaz.** Rapor kararını yönetici verir; OCR sonucu resmî doğrulama değildir.
+- **Bağışçının iki yolu vardır:** "Elimde var" (eşyasını tarif eder, kargo kodu alır) ve "Üstlen" (uygun ürünü anlaşmalı medikal firmadan alır). Engelli bireyden ayrıca kabul istenmez. Bugün gerçek bir firma bağlı değildir; "Üstlen" örnek ürünlü deneme mağazasını açar (`app/services/shipping.py`).
+- **Kimlik kartı görüntüsü istenmez ve saklanmaz.** Yanlışlıkla yüklenen dosya kimlik belgesi olarak tanınırsa kaydedilmeden reddedilir. Rapor kararını yönetici verir; OCR sonucu resmî doğrulama değildir.
 - **Raporlar yapay zekâ servisine gönderilmez.** Yalnızca EVREN AI kullanılır: ilan metni maskelendikten, bağış fotoğrafı konum bilgisi silindikten sonra gider. `EVREN_API_KEY` yokken yerel ayrıştırıcı çalışmaya devam etmelidir.
-- **Giriş yapmayan ziyaretçi** ihtiyaç ilanında yalnızca eşyayı, kategoriyi ve ili görür.
+- **Giriş yapmayan ziyaretçi** ihtiyaç ilanında yalnızca eşyayı, kategoriyi ve ili görür. API yanıtında bunların yanında yalnızca `id` ve `status` gibi teknik alanlar bulunur; kişiyi tanıtan bilgi eklenmez (`_serialize_for_guest`, `app/routes/main.py`).
 - **Ödeme denemedir.** Paycell'in test ortamı kullanılır; gerçek kart bilgisi istenmez, gerçek para çekilmez.
 
 ## Kim ne yapar
@@ -64,9 +64,9 @@ python -m pytest tests -q
 - Arayüz metinleri, hata iletileri, yorumlar ve commit mesajları Türkçedir. Değişken ve işlev adları İngilizcedir.
 - Kullanıcıya görünen metin kısa ve sade olur; teknik terim kullanılmaz.
 - Rotalar `app/routes/`, iş kuralları `app/services/`, tablolar `app/models/` altındadır.
-- **Veritabanı değişikliği üç yerde yapılır:** model, `schema.sql` ve `app/__init__.py` içindeki `ensure_schema_columns`. Hem SQLite hem PostgreSQL'de çalışmalıdır.
-- **Yazma istekleri** CSRF belirteci ister. Rotaları `login_required`, `admin_required` ve gerekiyorsa `rate_limit` ile koruyun (`app/security.py`); ayrıca kaydın o kullanıcıya ait olduğunu denetleyin.
-- **HTML'e yazılan kullanıcı metni** `main.js` içinde `escapeHtml` ile kaçışlanır. Güvenlik ilkesi satır içi koda izin verdiği için bu zorunludur.
+- **Veritabanı değişikliği üç yerde yapılır:** model, `schema.sql` ve `app/__init__.py` içindeki `ensure_schema_columns`. Model ve `ensure_schema_columns` hem SQLite hem PostgreSQL'de çalışmalıdır; `schema.sql` yalnızca SQLite için referanstır.
+- **Yazma istekleri** CSRF belirteci ister. Tek istisna kargo firmasının bildirimidir (`/api/kargo/olay`); çerez kullanmaz, imza ve zaman damgasıyla doğrulanır. Yeni istisna eklemeyin. Rotaları `login_required`, `admin_required` ve gerekiyorsa `rate_limit` ile koruyun (`app/security.py`); ayrıca kaydın o kullanıcıya ait olduğunu denetleyin.
+- **HTML'e yazılan kullanıcı metni** her yerde kaçışlanır: `main.js` içinde `escapeHtml`, `admin.html` içinde `esc`, Jinja şablonlarında otomatik kaçış (`|safe` kullanmayın). Güvenlik ilkesi satır içi koda izin verdiği için bu zorunludur.
 - **Dış kaynak yoktur:** yazı tipi, ikon ve betikler `app/static/vendor/` altından gelir, CDN eklenmez.
 - `style.css` veya `main.js` değişince `app/templates/base.html` içindeki `?v=` numarasını artırın.
 - Yeni ayar eklenince `.env.example` ve `README.md` de güncellenir.
