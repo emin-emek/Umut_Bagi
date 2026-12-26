@@ -136,9 +136,14 @@ function setupDialogAccessibility() {
 document.addEventListener("DOMContentLoaded", setupDialogAccessibility);
 
 // --- TOAST BİLDİRİM SİSTEMİ (XSS Korumalı) ---
+// Hata, kişi kapatana veya yeni bir sonuç gelene kadar kalır; yavaş okuyan da yetişsin
+const TOAST_DURATIONS = { success: 6000, warning: 10000 };
+
 function showToast(message, type = "success") {
     const container = document.getElementById("toast-container");
     if (!container) return;
+    if (type !== "warning") container.querySelectorAll(".toast.danger").forEach(old => old.remove());
+    const previousFocus = document.activeElement;
 
     const toast = document.createElement("div");
     toast.className = `toast ${type}`;
@@ -152,6 +157,7 @@ function showToast(message, type = "success") {
 
     const iconEl = document.createElement("i");
     iconEl.className = iconClass;
+    iconEl.setAttribute("aria-hidden", "true");
 
     const spanEl = document.createElement("span");
     spanEl.className = "toast-message";
@@ -161,14 +167,26 @@ function showToast(message, type = "success") {
     toast.appendChild(spanEl);
     container.appendChild(toast);
 
-    setTimeout(() => {
-        toast.style.animation = "slideIn 0.3s ease reverse forwards";
+    if (type === "danger") {
+        const closeEl = document.createElement("button");
+        closeEl.type = "button";
+        closeEl.className = "icon-btn";
+        closeEl.setAttribute("aria-label", "Bildirimi kapat");
+        closeEl.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+        toast.appendChild(closeEl);
+    } else {
         setTimeout(() => {
-            toast.remove();
-        }, 300);
-    }, 4000);
+            toast.style.animation = "slideIn 0.3s ease reverse forwards";
+            setTimeout(() => toast.remove(), 300);
+        }, TOAST_DURATIONS[type] || TOAST_DURATIONS.success);
+    }
 
-    toast.addEventListener("click", () => toast.remove());
+    toast.addEventListener("click", () => {
+        // Kapatma düğmesi silinince klavye odağı sayfanın başına düşmesin
+        const hadFocus = toast.contains(document.activeElement);
+        toast.remove();
+        if (hadFocus && previousFocus && previousFocus.isConnected) previousFocus.focus();
+    });
 }
 
 // --- OTURUM YÖNETİMİ ---
@@ -928,8 +946,9 @@ function listingActionsMarkup(l, user) {
     const isOwner = Boolean(user) && user.id === l.created_by;
     const isPartner = Boolean(user) && user.id === l.matched_donor_id;
     const partnerName = escapeHtml(l.matched_donor_name || "bir üye");
+    // Düğmeler arasında gezen ekran okuyucu kullanıcısı hangi ilanda olduğunu duysun
     const button = (action, label, variant = "") =>
-        `<button type="button" onclick="${action}" class="btn ${variant}">${label}</button>`;
+        `<button type="button" onclick="${action}" class="btn ${variant}" aria-label="${label}: ${escapeHtml(l.title)}">${label}</button>`;
 
     if (l.status === "closed") {
         return l.shipment && l.shipment.code
@@ -987,7 +1006,7 @@ function complaintMarkup(l, user) {
     if (!user || user.role === "admin" || user.id === l.created_by) return "";
     return l.complained
         ? '<p class="complained"><i class="fa-solid fa-flag" aria-hidden="true"></i> Şikâyet ettiniz.</p>'
-        : `<button type="button" class="complain-btn" onclick="openComplaintModal(${Number(l.id)})"><i class="fa-regular fa-flag" aria-hidden="true"></i> Şikâyet et<span class="sr-only">: ${escapeHtml(l.title)}</span></button>`;
+        : `<button type="button" class="complain-btn" onclick="openComplaintModal(${Number(l.id)})" aria-label="Şikâyet et: ${escapeHtml(l.title)}"><i class="fa-regular fa-flag" aria-hidden="true"></i> Şikâyet et</button>`;
 }
 
 function openComplaintModal(listingId) {
@@ -3424,15 +3443,20 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    function setContrast(isActive) {
+        document.body.classList.toggle("high-contrast", isActive);
+        btnContrast.innerHTML = '<i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> Yüksek kontrast '
+            + (isActive ? "(açık)" : "(kapalı)");
+    }
+
     btnContrast.addEventListener("click", () => {
-        document.body.classList.toggle("high-contrast");
-        const isActive = document.body.classList.contains("high-contrast");
+        const isActive = !document.body.classList.contains("high-contrast");
+        setContrast(isActive);
         localStorage.setItem("highContrast", isActive);
+        showToast(isActive ? "Yüksek kontrast açık." : "Yüksek kontrast kapatıldı.");
     });
 
-    if (localStorage.getItem("highContrast") === "true") {
-        document.body.classList.add("high-contrast");
-    }
+    if (localStorage.getItem("highContrast") === "true") setContrast(true);
 
     btnTts.addEventListener("click", () => {
         isTtsActive = !isTtsActive;
