@@ -544,7 +544,9 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 @media (max-width: 74rem) {
     .menu-toggle { display: inline-grid; }
     .site-header .wrap { gap: 0.5rem; }
-    .nav-links { position: absolute; inset: 100% 0 auto; display: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 0.75rem var(--gutter) 1.25rem; border-bottom: 1px solid var(--line); background: var(--paper); box-shadow: 0 16px 24px rgb(16 27 77 / 0.14); }
+    .nav-links { position: absolute; inset: 100% 0 auto; display: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 0.75rem var(--gutter) 1.25rem; border-bottom: 1px solid var(--line); background: var(--paper); box-shadow: 0 16px 24px rgb(16 27 77 / 0.14);
+        /* Yan çevrilmiş küçük telefonda sığmayınca kendi içinde kayar; son düğme alttaki şeridin arkasında kalmaz */
+        max-height: calc(100vh - 5rem - var(--a11y-bar, 0px)); max-height: calc(100dvh - 5rem - var(--a11y-bar, 0px)); overflow-y: auto; }
     .nav-links.active { display: flex; }
     #auth-nav-item, #user-nav-item { margin: 0.5rem 0 0; }
     .user-profile-menu { flex-wrap: wrap; justify-content: space-between; }

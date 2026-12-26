@@ -66,3 +66,10 @@ def test_wide_admin_tables_can_be_scrolled_with_the_keyboard(env):  # noqa: F811
     wraps = re.findall(r'<div class="table-wrap"[^>]*>', html)
     assert len(wraps) == 6
     assert all('tabindex="0"' in wrap and re.search(r'aria-label="[^"]+ tablosu"', wrap) for wrap in wraps)
+
+
+def test_phone_menu_ends_above_the_accessibility_bar():
+    """Yan çevrilmiş küçük telefonda "Çıkış yap" şeridin arkasında kalıyordu."""
+    css = (APP / "static/css/style.css").read_text(encoding="utf-8")
+    menu = re.search(r"\.nav-links \{ position: absolute;[^}]*\}", css).group()
+    assert re.search(r"max-height: calc\(100dvh - [^;]*var\(--a11y-bar, 0px\)\)", menu) and "overflow-y: auto" in menu
