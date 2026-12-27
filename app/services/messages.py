@@ -23,7 +23,7 @@ REASONS = {
 BLOCK_LIMIT = 3
 STOP_AT_ONCE = (message_filter.ABUSE, message_filter.THREAT)
 BLOCK_TEXTS = {
-    message_filter.PRIVATE: "Güvenliğiniz için T.C. kimlik numarası, telefon, kart, e-posta, bağlantı veya açık adres yazmayın. "
+    message_filter.PRIVATE: "Güvenliğiniz için T.C. kimlik numarası, telefon, kart, e-posta, sosyal medya hesabı, bağlantı veya açık adres yazmayın. "
                             "Adresi yalnızca yönetici görür, paket kargo koduyla gelir.",
     message_filter.MONEY: "Para, IBAN veya ücret istemek yasaktır. Eşyalar ücretsiz bağışlanır.",
     message_filter.INSULT: "Mesajınızda kırıcı bir söz var. Değiştirip yeniden gönderin.",
@@ -71,6 +71,18 @@ def get_or_create_conversation(listing):
     return conversation
 
 
+def lock(conversation):
+    """
+    Konuşmayı işlem bitene kadar başkasına kilitler ve güncel hâlini okur; gönderme, kapatma ve şikâyet sırayla işlenir.
+    Değer değiştirmeyen UPDATE, satır kilidi olmayan SQLite'ta da yazma kilidini alır.
+    """
+    Conversation.query.filter_by(id=conversation.id).update(
+        {'report_status': Conversation.report_status}, synchronize_session=False
+    )
+    db.session.refresh(conversation)
+    return conversation
+
+
 def other_person(listing, user):
     return listing.matched_donor if user.id == listing.created_by else listing.creator
 
@@ -86,28 +98,36 @@ def closed_text(listing, conversation, user):
     """Yazılamıyorsa nedenini, yazılabiliyorsa None döndürür."""
     if listing.status != 'matched':
         return "Teslimat tamamlandı, bu konuşmaya yeni mesaj yazılamaz."
-    if stopped_by_filter(conversation):
-        if conversation.report_status == 'open':
-            return "Bu konuşma güvenlik için durduruldu. Yönetici inceliyor, sonucu size bildireceğiz."
-        return "Yönetici bu konuşmayı kapattı, yeni mesaj yazılamaz."
-    if conversation is None or conversation.closed_by_id is None:
+    if conversation is None or (conversation.closed_by_id is None and not _in_review_or_upheld(conversation)):
         return None
-    if conversation.report_status == 'open' and conversation.reported_by_id == user.id:
-        return "Şikâyetinizi yönetici inceliyor. Bu sırada konuşma kapalı."
-    if conversation.closed_by_id == user.id:
+    is_reporter = conversation.reported_by_id == user.id
+    if conversation.report_status == 'open':
+        if stopped_by_filter(conversation):
+            return "Bu konuşma güvenlik için durduruldu. Yönetici inceliyor, sonucu size bildireceğiz."
+        if is_reporter:
+            return "Şikâyetinizi yönetici inceliyor. Bu sırada konuşma kapalı."
+    elif conversation.report_status == 'upheld' and (is_reporter or stopped_by_filter(conversation)):
+        return "Yönetici bu konuşmayı kapattı, yeni mesaj yazılamaz."
+    if conversation.closed_by_id == user.id and conversation.report_status != 'upheld':
         return "Bu konuşmayı kapattınız. Karşı taraf size yazamaz."
+    # Şikâyet edilen kişiye şikâyet edildiği söylenmez
     return "Bu konuşma kapatıldı, yeni mesaj yazılamaz."
+
+
+def _in_review_or_upheld(conversation):
+    return conversation.report_status in ('open', 'upheld')
 
 
 def can_reopen(listing, conversation, user):
     return bool(
         conversation and listing.status == 'matched' and conversation.closed_by_id == user.id
-        and conversation.report_status != 'open' and not stopped_by_filter(conversation)
+        and not _in_review_or_upheld(conversation)
     )
 
 
 def can_report(conversation):
-    return bool(conversation and conversation.report_status != 'open' and not stopped_by_filter(conversation))
+    """Yöneticinin kapattığı konuşma yeniden şikâyet edilemez; yoksa karşı şikâyetle karar aşılabilirdi."""
+    return bool(conversation and not _in_review_or_upheld(conversation))
 
 
 def check_body(listing, sender, body):
@@ -235,25 +255,34 @@ def conversation_rows(user):
 
 
 def report(conversation, user, reason):
-    """Konuşmayı hemen kapatır ve yöneticinin incelemesine açar."""
+    """Konuşmayı inceleme bitene kadar durdurur. Kimin kapattığı değişmez; açma hakkı şikâyet edene geçmez."""
     conversation.report_status = 'open'
     conversation.report_reason = reason
-    conversation.reported_by_id = conversation.closed_by_id = user.id
+    conversation.reported_by_id = user.id
 
 
 def decide_report(conversation, reopen):
-    """Kararı ilgililere bildirir. Engellenen mesajlar karardan sonra gerekmediği için silinir."""
+    """
+    Kararı ilgililere bildirir. Engellenen mesajlar karardan sonra gerekmediği için silinir.
+    Kişinin kendi kapattığı konuşmayı yönetici açmaz; onu yalnızca kapatan açabilir.
+    """
     title = conversation.listing.title
+    still_closed = conversation.closed_by_id is not None
     BlockedMessage.query.filter_by(conversation_id=conversation.id).delete(synchronize_session='fetch')
     if stopped_by_filter(conversation):
         conversation.report_status = 'dismissed' if reopen else 'upheld'
-        text = "yeniden açıldı, yazışabilirsiniz." if reopen else "kapatıldı. Kargo işlemleriniz bundan etkilenmez."
+        text = "kapatıldı. Kargo işlemleriniz bundan etkilenmez."
+        if reopen:
+            text = "taraflardan biri kapattığı için kapalı kalıyor." if still_closed else "yeniden açıldı, yazışabilirsiniz."
         for user_id in (conversation.creator_id, conversation.partner_id):
             notify(user_id, 'conversation_update', f"{title}: Yönetici konuşmanızı inceledi. Konuşma {text}")
         return
     if reopen:
-        conversation.report_status, conversation.closed_by_id = 'dismissed', None
-        text = "Şikâyetinizi inceledik, sorun bulmadık. Konuşma yeniden açıldı; isterseniz kendiniz kapatabilirsiniz."
+        conversation.report_status = 'dismissed'
+        text = "Şikâyetinizi inceledik, sorun bulmadık. " + (
+            "Konuşma kapatılmış olduğu için kapalı kalıyor." if still_closed
+            else "Konuşma yeniden açıldı; isterseniz kendiniz kapatabilirsiniz."
+        )
     else:
         conversation.report_status = 'upheld'
         text = "Şikâyetinizi inceledik, konuşma kapalı kalacak. Haber verdiğiniz için teşekkür ederiz."
