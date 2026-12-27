@@ -237,13 +237,13 @@ def _serialize_listing(listing, current_user):
     ldict["device"] = device.key if device else None
     ldict["device_label"] = device.label if device else None
     ldict["specs"] = device_specs.describe(
-        device.key, listing.spec_values, listing.listing_type == 'need', include_private=can_view_health_detail
+        device.key, listing.spec_values, listing.listing_type == 'need'
     ) if device else []
     if current_user and current_user.role == 'donor' and listing.listing_type == 'need' and listing.status == 'open':
         # Yalnızca hangi soruların sorulacağı bildirilir, ihtiyaç sahibinin cevabı değil
         wanted = known_values(listing, device) if device else {}
         ldict["own_questions"] = [
-            f.key for f in device_specs.fields_for(device.key) if device_specs.is_required(f, wanted)
+            f.key for f in device_specs.fields_for(device.key) if f.donor_only or device_specs.is_required(f, wanted)
         ] if device else []
         ldict["can_buy"] = shop_enabled() and bool(products_for(listing))
     creator_is_recipient = listing.listing_type == 'need'
@@ -332,7 +332,7 @@ def create_listing():
     device_key = clean_text(data.get('device')) or None
     if device_key not in (None, device_specs.OTHER_DEVICE, *(device.key for device in DEVICE_TYPES)):
         return jsonify({"error": "Geçersiz cihaz türü."}), 400
-    specs, specs_error = device_specs.parse_specs(device_key, data.get('specs') or {})
+    specs, specs_error = device_specs.parse_specs(device_key, data.get('specs') or {}, listing_type == 'need')
     if specs_error:
         return jsonify({"error": specs_error}), 400
 
@@ -971,7 +971,11 @@ def _describe_own_item(need, raw_specs):
             "error": f"Elinizdeki eşya bu ihtiyaca uymuyor ({names}). "
                      "Bağış ilanı açarsanız uyan birine biz sorarız."
         }), 409)
-    return ", ".join(device_specs.describe(device.key, values, is_need=False)) or None, None
+    summary = device_specs.describe(device.key, values, is_need=False)
+    # Ölçüyü ihtiyaç sahibine sormuyoruz; uyup uymadığına bu özete bakarak kendisi karar verir
+    summary += [f"{f.short} bilinmiyor" for f in device_specs.fields_for(device.key)
+                if f.donor_only and f.key not in values]
+    return ", ".join(summary) or None, None
 
 
 HELD_MESSAGE = "Bu bağış önce daha uzun süredir bekleyen birine soruldu. Cevap gelmezse sıra ilerler."

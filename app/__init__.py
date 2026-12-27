@@ -221,7 +221,15 @@ def ensure_schema_columns(app):
         for table in db.metadata.sorted_tables:
             for index in table.indexes:
                 index.create(bind=db.engine, checkfirst=True)
+        from app.models.listing import Listing
+        from app.services.device_specs import remove_measurements
         from app.services.shipping import codes_enabled, issue_missing_codes
+
+        for need in Listing.query.filter(Listing.listing_type == "need", Listing.specs.isnot(None)):
+            cleaned = remove_measurements(need.specs)
+            if cleaned is not None:
+                need.specs = cleaned
+        db.session.commit()
 
         if codes_enabled():
             issue_missing_codes()

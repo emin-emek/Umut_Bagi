@@ -18,7 +18,7 @@ Kişi hesabına parola yerine telefon numarasını Turkcell'e doğrulatarak gire
 Güvenlik kuralları:
 
 - İstek, başladığı tarayıcıya bağlıdır (`state`), bir kez kullanılır ve 10 dakika geçerlidir. Kimlik belirtecinde `nonce`, `aud` ve `exp` denetlenir.
-- Numara ilk kez doğrulandığında hesabın eski parolası ve açık oturumları kapatılır. Hesabı başkası açmış olabilir; bundan sonra yalnızca numaranın sahibi girebilir.
+- Numara, elle yazılıp hiç doğrulanmamış bir hesaptaysa hesap açılmaz; önce hesabın parolası sorulur. Numara kayıtta yanlış yazılmış olabilir ve hesapta ad, adres, engel bilgisi bulunur. Parolayı bilmeyen kişi hesaptan hiçbir bilgi görmez; numarasını o hesaptan kaldırıp kendi hesabını açabilir. Hesabın sahibine sitede haber verilir.
 - Yönetici hesapları bu yolla açılamaz; parola ve doğrulama kodu gerekir.
 
 ## Gerçek servisi açma

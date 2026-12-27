@@ -417,9 +417,7 @@ async function completeFastLogin() {
     const user = await syncServerSession();
     if (!user) return;
     updateAuthUI();
-    // Eski parolanın kapatıldığını anlatan uzun metni okumaya zaman kalır
-    const wait = new URLSearchParams(window.location.search).get("hizli") === "parola" ? 6000 : 1000;
-    setTimeout(() => { window.location.replace("/listings-view"); }, wait);
+    setTimeout(() => { window.location.replace("/listings-view"); }, 1000);
 }
 
 function setupAuthForms() {
@@ -896,22 +894,23 @@ function deviceSchema() {
     return source ? JSON.parse(source.textContent) : {};
 }
 
-// `only` verilirse yalnızca bu sorular ve hepsi zorunlu olarak gösterilir
+// `only` verilirse yalnızca bu sorular gösterilir; ölçüler dışında hepsi zorunludur.
+// Kilo ve genişlik ihtiyaç sahibine sorulmaz.
 function renderDeviceQuestions(box, deviceKey, side, prefix, only = null) {
-    const fields = (deviceSchema()[deviceKey]?.fields || []).filter(f => !only || only.includes(f.key));
-    const required = only ? "required" : "";
+    const fields = (deviceSchema()[deviceKey]?.fields || [])
+        .filter(f => (!only || only.includes(f.key)) && !(side === "need" && f.donor_only));
     box.innerHTML = fields.map(f => {
         const id = `${prefix}-spec-${f.key}`;
-        const hint = side === "need" && f.key === "capacity" ? "" : f.hint; // Etiket yalnızca eşyası olanda var
-        const hints = [hint, side === "need" && f.private ? "İlanda görünmez, yalnızca eşleştirmede kullanılır." : ""].filter(Boolean).join(" ");
-        const describedBy = hints ? `aria-describedby="${id}-hint"` : "";
+        const isRequired = only && !f.donor_only;
+        const required = isRequired ? "required" : "";
+        const describedBy = f.hint ? `aria-describedby="${id}-hint"` : "";
         const control = f.options.length
             ? `<select id="${id}" data-spec="${f.key}" ${required} ${describedBy}>
                 <option value="">${only ? "Seçin" : (side === "need" ? "Fark etmez veya bilmiyorum" : "Bilmiyorum")}</option>
                 ${f.options.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("")}</select>`
-            : `<input type="number" id="${id}" data-spec="${f.key}" min="${f.min}" max="${f.max}" step="1" inputmode="numeric" placeholder="${only ? "" : "Bilmiyorsanız boş bırakın"}" ${required} ${describedBy}>`;
+            : `<input type="number" id="${id}" data-spec="${f.key}" min="${f.min}" max="${f.max}" step="1" inputmode="numeric" placeholder="${isRequired ? "" : "Bilmiyorsanız boş bırakın"}" ${required} ${describedBy}>`;
         return `<div class="field"><label for="${id}">${escapeHtml(f[side])}</label>${control}
-            ${hints ? `<span id="${id}-hint" class="hint">${escapeHtml(hints)}</span>` : ""}</div>`;
+            ${f.hint ? `<span id="${id}-hint" class="hint">${escapeHtml(f.hint)}</span>` : ""}</div>`;
     }).join("");
 }
 
@@ -2943,7 +2942,7 @@ function setupVoiceAssistant() {
             ? [
                 {
                     label: "Tekerlekli Sandalye Talebi",
-                    text: "Merhaba, ben Antalya Muratpaşa'dan arıyorum. Babam için manuel bir tekerlekli sandalyeye ihtiyacımız var, kendisi yaklaşık 85 kilo. Mümkünse katlanabilir olursa arabaya koymamız kolay olur, acil lazım."
+                    text: "Merhaba, ben Antalya Muratpaşa'dan arıyorum. Babam için manuel bir tekerlekli sandalyeye ihtiyacımız var. Mümkünse katlanabilir olursa arabaya koymamız kolay olur, acil lazım."
                 },
                 {
                     label: "İşitme Cihazı Pili (Eksik Bilgi)",

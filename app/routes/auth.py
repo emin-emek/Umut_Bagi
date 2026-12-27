@@ -117,7 +117,9 @@ def update_profile():
         phone = normalize_mobile(written)
         if not phone and (written or user.login_phone):
             return jsonify({"error": PHONE_ERROR}), 400
-        if user.login_phone and phone != user.login_phone:
+        # Numarası kaldırılmış hesap (yanlış yazılmıştı) yeni numarayla yeniden giriş bilgisi kazanır
+        signs_in_with_phone = user.login_phone or not user.email
+        if signs_in_with_phone and phone and phone != user.login_phone:
             # Bu numarayla giriliyor: açık kalmış bir oturumdan değiştirilirse hesap elden gider
             if not user.password_hash:
                 return jsonify({"error": "Numaranızı değiştirmek için yenisini Hızlı Giriş ile doğrulayın."}), 409
@@ -154,7 +156,8 @@ def update_profile():
 
 def _password_error(user, password):
     """Açık oturumda parolayı yeniden sorar; denemeler giriş denemesi gibi sınırlanır. Doğruysa None."""
-    identifier = user.login_phone or user.email
+    # Numarası kaldırılmış hesabın telefonu da e-postası da olmayabilir
+    identifier = user.login_phone or user.email or f"hesap-{user.id}"
     limited_response = reserve_login_attempt(identifier)
     if limited_response is not None:
         return limited_response

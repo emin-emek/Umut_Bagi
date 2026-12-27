@@ -24,7 +24,8 @@ _FAST_LOGIN_MESSAGES = {
     'yonetici': "Yönetici hesaplarına güvenlik için e-posta, parola ve doğrulama koduyla girilir.",
     'kayit': "Numaranız doğrulandı. Hesabınızı açmak için birkaç bilgi kaldı.",
     'tamam': "Giriş yapıldı.",
-    'parola': "Numaranız doğrulandı. Güvenliğiniz için bu hesabın eski parolası kapatıldı; artık Hızlı Giriş ile girersiniz.",
+    'hesap': "Numaranız doğrulandı. Bu numara daha önce açılmış bir hesapta yazılı.",
+    'yanlis': "Parola hatalı. Yeniden deneyin.",
 }
 
 _NUMBER_MESSAGES = {
@@ -64,15 +65,19 @@ def auth_view():
     """Giriş Yap / Kayıt Ol arayüzünü (auth.html) döndürür."""
     result = request.args.get('hizli')
     verified_phone = fast_login.remembered_phone()
+    asks_for_account = result in ('hesap', 'yanlis') and fast_login.claimed_phone() is not None
+    if result in ('hesap', 'yanlis') and not asks_for_account:
+        result = 'hata'
     response = make_response(render_template(
         'auth.html',
         account_consent_text=ACCOUNT_CONSENT_TEXT,
         fast_login_mode=fast_login.mode(),
         fast_login_result=result if result in _FAST_LOGIN_MESSAGES else None,
         fast_login_message=_FAST_LOGIN_MESSAGES.get(result) if result != 'kayit' or verified_phone else None,
-        verified_phone=verified_phone,
+        verified_phone=None if asks_for_account else verified_phone,
+        asks_for_account=asks_for_account,
     ))
-    if verified_phone:
+    if verified_phone or asks_for_account:
         response.headers["Cache-Control"] = "no-store"
     return response
 

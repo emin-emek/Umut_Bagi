@@ -168,7 +168,8 @@ def check_suitability(need, donation):
                 "Çocuk boyu olup olmadığı ilanda yazmıyor.")
     elif given.get("size") == "cocuk":
         result.warnings.append("Bu, çocuk boyu bir ürün.")
-    confirm("width", f"Oturma genişliği {given.get('width')} cm", 2, "Oturma genişliği ilanda yazmıyor.")
+    if given.get("width"):
+        result.reasons.append(f"Oturma genişliği {given['width']} cm")
 
     if device.key == "hearing_battery":
         if "battery" in wanted and "battery" in given:

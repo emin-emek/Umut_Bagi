@@ -45,7 +45,7 @@ def build_demo():
         db.session.flush()
         for title, description, device, specs in (
             ("Tekerlekli sandalye", "Dışarı çıkabilmek için bir tekerlekli sandalyeye ihtiyacım var.", "wheelchair",
-             {"power": "manuel", "size": "yetiskin", "width": 45, "capacity": 80, "folding": "evet"}),
+             {"power": "manuel", "size": "yetiskin", "folding": "evet"}),
             ("Beyaz baston", "Eski bastonum kırıldı.", "white_cane", {"folding": "evet"}),
         ):
             db.session.add(Listing(
