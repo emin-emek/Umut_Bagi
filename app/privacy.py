@@ -12,9 +12,10 @@ from flask import current_app
 from app import db
 from app.models.report import ConsentRecord
 from app.services import fast_login, sms
+from app.services.messages import RETENTION_DAYS as MESSAGE_RETENTION_DAYS
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v14"
+NOTICE_VERSION = "aydinlatma-v15"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -73,6 +74,10 @@ def notice_sections():
     transfer.append(
         "Bir ilanı şikâyet ederseniz adınızı ve yazdığınız açıklamayı yalnızca yönetici görür; ilan sahibine söylenmez."
     )
+    transfer.append(
+        "Eşleştiğiniz kişiyle siteden yazışabilirsiniz; karşı taraf kısaltılmış adınızı görür. Mesajları ikiniz "
+        "okursunuz. Yönetici yalnızca biriniz şikâyet ederse açabilir ve her açılış kayda geçer."
+    )
     if config.get("DATA_HOSTING_NOTE"):
         transfer.append(config["DATA_HOSTING_NOTE"])
 
@@ -107,6 +112,7 @@ def notice_sections():
             f"kodu girildikten en geç {DELIVERY_CONTACT_RETENTION_DAYS} gün sonra silinir. Hesabınıza kaydettiğiniz "
             "telefon ve adres, hesabınız açık kaldıkça durur.",
             "Sitedeki bildirimler 90 gün sonra silinir.",
+            f"Mesajlar {MESSAGE_RETENTION_DAYS} gün sonra silinir; şikâyet edilen konuşma, yönetici karar verene kadar durur.",
             "Bir ilanı şikâyet ederseniz yazdığınız açıklama, yönetici karar verince silinir.",
             *backup_note,
         ]),

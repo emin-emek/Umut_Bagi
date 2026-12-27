@@ -155,9 +155,11 @@ def detach_listing_references(listing_ids):
     from app.models.document_verification import VerificationApplication
     from app.models.listing import Listing
     from app.models.shipment import Shipment
+    from app.services import messages
 
     if not listing_ids:
         return
+    messages.delete_for_listings(listing_ids)
     Complaint.query.filter(Complaint.listing_id.in_(listing_ids)).delete(synchronize_session='fetch')
     Shipment.query.filter(Shipment.listing_id.in_(listing_ids)).delete(synchronize_session='fetch')
     Listing.query.filter(Listing.fulfilled_by_id.in_(listing_ids)).update(
@@ -328,6 +330,7 @@ def purge_expired_reports(now=None):
     from app.models.document_verification import UploadedDocument, VerificationApplication
     from app.security import purge_expired_sessions
     from app.services.matching import refresh_offers
+    from app.services.messages import purge_old_messages
     from app.services.notifications import purge_old_notifications
 
     current_time = now or utc_now()
@@ -337,6 +340,7 @@ def purge_expired_reports(now=None):
     changes += _close_arrived_shipments(current_time)
     changes += purge_expired_sessions(current_time)
     changes += purge_old_notifications(current_time)
+    changes += purge_old_messages(current_time)
     db.session.flush()
     changes += refresh_offers(current_time)
 

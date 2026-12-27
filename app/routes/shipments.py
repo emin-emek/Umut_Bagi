@@ -78,6 +78,7 @@ def _render_shop(order, error=None, status=200):
     """Alıcıya ait hiçbir bilgi şablona verilmez."""
     return _no_store(render_template(
         'shop.html',
+        listing_id=order.listing_id,
         code=order.code,
         status=order.status,
         item=order.item,

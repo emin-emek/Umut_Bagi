@@ -1,13 +1,15 @@
-from flask import Blueprint, current_app, g, make_response, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
 from app import db
+from app.models.listing import Listing
 from app.models.notification import Notification
 from app.models.report import utc_now
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, get_current_user, login_required
 from app.routes.auth import is_demo_account
 from app.routes.shipments import branch_is_open
-from app.services import fast_login, sms
+from app.services import fast_login, messages, sms
+from app.services.masking import mask_name
 from app.services.account import has_package_on_the_way
 from app.services.complaints import REASONS
 from app.services.device_specs import form_schema
@@ -129,6 +131,36 @@ def notification_preference():
     g.current_user.sms_enabled = request.form.get('sms') == 'on'
     db.session.commit()
     return redirect(url_for('pages.notifications_view'))
+
+
+@pages_bp.route('/mesajlar')
+@login_required
+def messages_view():
+    """Kişinin eşleştiği kişilerle konuşmalarını listeler."""
+    if g.current_user.role == 'admin':
+        return redirect(url_for('pages.admin_view'))
+    response = make_response(render_template('messages.html', rows=messages.conversation_rows(g.current_user)))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@pages_bp.route('/mesajlar/<int:listing_id>')
+@login_required
+def conversation_view(listing_id):
+    """Tek konuşma; mesajlar sayfa açılınca API'den gelir."""
+    listing = db.session.get(Listing, listing_id)
+    if not messages.can_read(listing, g.current_user):
+        abort(404)
+    response = make_response(render_template(
+        'conversation.html',
+        listing=listing,
+        person=mask_name(messages.other_person(listing, g.current_user).name),
+        ready_texts=messages.READY_TEXTS.get(g.current_user.role, ()),
+        reasons=messages.REASONS,
+        max_length=messages.MAX_LENGTH,
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @pages_bp.route('/hesabim')

@@ -199,12 +199,17 @@ function getLoggedInUser() {
 function updateMemberLinks(user) {
     const account = document.getElementById("account-nav-item");
     if (account) account.style.display = user && user.role !== "admin" ? "block" : "none";
-    const item = document.getElementById("notifications-nav-item");
-    const count = document.getElementById("notifications-count");
+    // Bildirim sayfası açılınca hepsi okunmuş sayılır
+    updateNavCount("notifications", user, window.location.pathname === "/bildirimler" ? 0 : user?.unread_notifications);
+    updateNavCount("messages", user, user?.unread_messages);
+}
+
+function updateNavCount(name, user, value) {
+    const item = document.getElementById(`${name}-nav-item`);
+    const count = document.getElementById(`${name}-count`);
     if (!item || !count) return;
     item.style.display = user && user.role !== "admin" ? "block" : "none";
-    // Bildirim sayfası açılınca hepsi okunmuş sayılır
-    const unread = window.location.pathname === "/bildirimler" ? 0 : Number(user?.unread_notifications) || 0;
+    const unread = Number(value) || 0;
     count.hidden = unread === 0;
     count.innerHTML = unread ? `${unread}<span class="sr-only"> yeni</span>` : "";
 }
@@ -1000,6 +1005,157 @@ function listingActionsMarkup(l, user) {
     return `<p>${isNeed ? "Bir bağışçı bekleniyor." : "Bir talep bekleniyor."}</p>`;
 }
 
+// --- MESAJLAŞMA: yalnızca eşleşen iki kişi yazışır ---
+function messageLinkMarkup(l, user) {
+    const isParty = user && l.status === "matched" && [l.created_by, l.matched_donor_id].includes(user.id);
+    if (!isParty) return "";
+    const label = user.role === "donor" ? "İhtiyaç sahibine yaz" : "Bağışçıya yaz";
+    return `<a href="/mesajlar/${Number(l.id)}" class="btn btn--sm" aria-label="${label}: ${escapeHtml(l.title)}"><i class="fa-regular fa-message" aria-hidden="true"></i> ${label}</a>`;
+}
+
+const MESSAGE_POLL_MS = 10000;
+
+function setupConversation() {
+    const root = document.getElementById("conversation");
+    if (!root) return;
+    const byId = (id) => document.getElementById(id);
+    const url = `/api/messages/${Number(root.dataset.listingId)}`;
+    const list = byId("message-list"), form = byId("form-message"), body = byId("message-body");
+    const errorBox = byId("message-error"), status = byId("message-status"), toggle = byId("conversation-toggle");
+    let lastId = 0;
+    let loading = false;
+    let voiceSession = null;
+
+    function addMessage(message) {
+        if (message.id <= lastId) return;
+        lastId = message.id;
+        const item = document.createElement("li");
+        item.className = `message${message.mine ? " message--mine" : ""}`;
+        const time = new Date(message.created_at).toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+        item.innerHTML = `<span class="muted">${message.mine ? "Siz" : escapeHtml(root.dataset.person)}, ${escapeHtml(time)}</span>${escapeHtml(message.body)}`;
+        list.appendChild(item);
+        list.scrollTop = list.scrollHeight;
+        byId("message-empty").hidden = true;
+    }
+
+    function showState(data) {
+        byId("conversation-closed").hidden = !data.closed_text;
+        // Aynı metin yeniden yazılırsa ekran okuyucu her yoklamada tekrar okur
+        if (byId("conversation-closed").textContent !== (data.closed_text || "")) byId("conversation-closed").textContent = data.closed_text || "";
+        form.hidden = Boolean(data.closed_text);
+        byId("conversation-report").hidden = !data.can_report;
+        toggle.hidden = Boolean(data.closed_text) && !data.can_reopen;
+        toggle.dataset.close = data.closed_text ? "" : "1";
+        toggle.textContent = data.closed_text ? "Konuşmayı yeniden aç" : "Konuşmayı kapat";
+    }
+
+    async function load() {
+        if (loading) return;
+        loading = true;
+        try {
+            const response = await fetch(`${url}?after=${lastId}`);
+            if (response.status === 401 || response.status === 404) {
+                // Oturum bitti veya eşleşme bozuldu
+                showState({ closed_text: "Bu konuşma artık açık değil." });
+                return;
+            }
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error);
+            data.messages.forEach(addMessage);
+            byId("message-empty").hidden = lastId > 0;
+            showState(data);
+        } catch (err) {
+            status.textContent = "Bağlantı kurulamadı, yeniden denenecek.";
+        } finally {
+            loading = false;
+        }
+    }
+
+    async function post(path, payload) {
+        errorBox.hidden = true;
+        try {
+            const response = await fetch(url + path, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrfToken() },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+            if (response.ok) return data;
+            throw new Error(data.error);
+        } catch (err) {
+            errorBox.textContent = err.message || "Bağlantı kurulamadı. Tekrar deneyin.";
+            errorBox.hidden = false;
+            return null;
+        }
+    }
+
+    function stopVoice() {
+        if (voiceSession) voiceSession.cancel();
+        voiceSession = null;
+        byId("message-voice").querySelector("span").textContent = "Sesle yaz";
+    }
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        stopVoice();
+        status.textContent = "";
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        const sent = await post("", { body: body.value });
+        button.disabled = false;
+        if (!sent) return body.focus();
+        body.value = "";
+        status.textContent = "Mesajınız gönderildi.";
+        await load();
+        body.focus();
+    });
+    form.querySelectorAll("[data-ready-text]").forEach(button => button.addEventListener("click", () => {
+        body.value = button.textContent;
+        body.focus();
+    }));
+    byId("message-voice").addEventListener("click", () => {
+        if (voiceSession) return voiceSession.stop();
+        const before = body.value.trim();
+        const write = (text) => { body.value = `${before} ${text}`.trim().slice(0, body.maxLength); };
+        voiceSession = createTurkishVoiceSession({
+            onInterim: write,
+            onComplete: (text) => {
+                stopVoice();
+                write(text);
+                status.textContent = text ? "Yazıldı. Kontrol edip Gönder'e basın." : "Sizi duyamadım. Tekrar deneyin.";
+                body.focus();
+            },
+            onError: () => {
+                stopVoice();
+                status.textContent = "Mikrofon açılamadı. Tarayıcının mikrofon iznini kontrol edin.";
+            }
+        });
+        if (!voiceSession) {
+            status.textContent = "Bu tarayıcı konuşmayı yazıya çeviremiyor.";
+            return;
+        }
+        byId("message-voice").querySelector("span").textContent = "Dinlemeyi bitir";
+        status.textContent = "Dinliyorum, acele etmeyin.";
+        voiceSession.start();
+    });
+    toggle.addEventListener("click", async () => {
+        const data = await post("/state", { closed: Boolean(toggle.dataset.close) });
+        if (data) showState(data);
+    });
+    byId("form-message-report").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const data = await post("/report", { reason: byId("message-report-reason").value });
+        if (!data) return;
+        byId("conversation-report").open = false;
+        showState(data);
+        showToast("Şikâyetiniz yöneticiye iletildi.");
+    });
+    load();
+    setInterval(() => { if (!document.hidden) load(); }, MESSAGE_POLL_MS);
+}
+
+document.addEventListener("DOMContentLoaded", setupConversation);
+
 // --- İLAN ŞİKÂYETİ ---
 function complaintMarkup(l, user) {
     if (!user || user.role === "admin" || user.id === l.created_by) return "";
@@ -1111,7 +1267,7 @@ function listingMarkup(l, user, index) {
                 </div>
             </div>
             ${photo}
-            <div class="listing-actions">${listingActionsMarkup(l, user)}${complaintMarkup(l, user)}</div>
+            <div class="listing-actions">${listingActionsMarkup(l, user)}${messageLinkMarkup(l, user)}${complaintMarkup(l, user)}</div>
         </article>`;
 }
 
