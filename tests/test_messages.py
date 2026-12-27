@@ -4,9 +4,10 @@ from datetime import timedelta
 import pytest
 
 from app import db
-from app.models import AuditLog, Conversation, Listing, Message, Notification
+from app.models import AuditLog, BlockedMessage, Conversation, Listing, Message, Notification
 from app.models.report import utc_now
-from app.services.messages import decide_report, has_contact_info
+from app.services.message_filter import check
+from app.services.messages import decide_report
 from app.services.report_service import purge_expired_reports
 from tests.test_shipping import ADDRESS, PHONE, _buy, _own, _step, env  # noqa: F401 (env bir pytest fikstürüdür)
 
@@ -123,7 +124,7 @@ def test_shop_buyer_can_ask_before_paying(env):  # noqa: F811
     "Umut Mah. 5. Sok. No: 3 Konak", "Lale Caddesi numara 12 daire 4",
 ])
 def test_contact_info_is_refused(env, text):  # noqa: F811
-    assert has_contact_info(text)
+    assert check(text) == "private"
     _own(env)
     response = _send(env, "donor", text)
     assert response.status_code == 400 and "adres yazmayın" in response.get_json()["error"]
@@ -133,10 +134,13 @@ def test_contact_info_is_refused(env, text):  # noqa: F811
 @pytest.mark.parametrize("text", [
     "Paketi yarın kargoya vereceğim, 2-3 güne gelir.", "Oturma genişliği 45 cm, 120 kilo taşıyor.",
     "Kargo kodu UB-7K4M9P2X, 24.12.2026 günü verdim.", "Pil numarası 312 mi 675 mi?", "Sokakta da kullanabilirsiniz.",
-    "Eşya temiz, kat yerlerinde 2 çizik var.", "Teşekkür ederim. Çok sevindim!",
+    "Eşya temiz, kat yerlerinde 2 çizik var.", "Paketi 27.12.2026 14:30'da verdim.", "Sık sık kullanıyorum.",
+    "Yarın götüreceğim, amcam için.", "vidalari siktim", "Seksen santim, seksek değil.", "Oğlum havale geçirdi, spastik.",
+    "Para göndermenize gerek yok, para istemiyorum.", "Parasız gönderiyorum.", "Kargo ücretini yatırdım.",
+    "Amina Hanım'a selam, amin.", "Rehber köpeğim var, görme engelliyim.", "Sizi pişman etmem.", "Teşekkür ederim. Çok sevindim!",
 ])
 def test_ordinary_messages_pass(text):
-    assert not has_contact_info(text)
+    assert check(text) is None
 
 
 def test_empty_and_long_messages_are_refused(env):  # noqa: F811
@@ -170,7 +174,7 @@ def test_either_side_can_close_and_only_the_closer_reopens(env):  # noqa: F811
 
 def test_admin_reads_only_reported_conversations_and_it_is_logged(env):  # noqa: F811
     _own(env)
-    _send(env, "donor", "Önce para gönder.")
+    _send(env, "donor", "Yarın konuşalım.")
     admin = env["c"]["admin"]
     conversation_id = Conversation.query.one().id
     detail = f"/api/messages/admin/reports/{conversation_id}"
@@ -183,9 +187,9 @@ def test_admin_reads_only_reported_conversations_and_it_is_logged(env):  # noqa:
     assert _state(env, "disabled", False).status_code == 409  # İnceleme sürerken açılmaz
     listed = admin.get("/api/messages/admin/reports")
     assert listed.get_json()["reports"][0]["reason"] == "Para istiyor"
-    assert "Önce para" not in listed.get_data(as_text=True)
+    assert "Yarın konuşalım" not in listed.get_data(as_text=True)
     assert AuditLog.query.filter_by(action="messages_viewed").count() == 0
-    assert admin.get(detail).get_json()["messages"][0]["body"] == "Önce para gönder."
+    assert admin.get(detail).get_json()["messages"][0]["body"] == "Yarın konuşalım."
     assert AuditLog.query.filter_by(action="messages_viewed").count() == 1
     for who in ("donor", "disabled"):
         assert env["c"][who].get(detail).status_code == 403
@@ -203,6 +207,100 @@ def test_admin_decision(env, reopen, expected):  # noqa: F811
     assert env["c"]["admin"].get(url).status_code == 404  # Karardan sonra yeniden okunamaz
     assert _send(env, "donor").status_code == expected
     assert _told(env, "disabled", "complaint_decided") == 1 and _told(env, "donor", "complaint_decided") == 0
+
+
+# --- Mesaj denetimi ---
+
+
+@pytest.mark.parametrize("kind,text", [
+    ("abuse", "siktir git"), ("abuse", "SIKTIR GIT"), ("abuse", "s i k t i r"), ("abuse", "a.m.k"), ("abuse", "0rospu"),
+    ("abuse", "şerefsiiiiz"), ("abuse", "PİÇ"), ("abuse", "çıplak foto at"),
+    ("threat", "Seni öldürürüm"), ("threat", "Evini biliyorum"),
+    ("private", "TC 12345678901"), ("private", "1 2 3 4 5 6 7 8 9 0 1"),
+    ("private", "bir iki üç dört beş altı yedi sekiz dokuz sıfır bir"),
+    ("money", "Önce para gönder"), ("money", "Parasını istiyorum"), ("money", "IBAN'ıma yatırın"),
+    ("money", "Havale yapın"), ("insult", "çok aptalsın"), ("insult", "geri zekalı"),
+])
+def test_bad_messages_are_recognised(kind, text):
+    assert check(text) == kind
+
+
+def test_a_person_in_distress_is_not_treated_as_a_threat():
+    assert check("Kendimi öldüreceğim") is None
+
+
+def _reports(env):  # noqa: F811
+    return env["c"]["admin"].get("/api/messages/admin/reports").get_json()["reports"]
+
+
+def test_abuse_stops_the_conversation_and_goes_to_admin(env):  # noqa: F811
+    _own(env)
+    _send(env, "disabled", "Merhaba")
+    response = _send(env, "donor", "siktir git")
+    assert response.status_code == 400 and "durduruldu" in response.get_json()["error"]
+    assert Message.query.count() == 1
+    for who in ("donor", "disabled"):
+        body = _read(env, who).get_json()
+        assert "siktir" not in str(body) and "durduruldu" in body["closed_text"]
+        assert not body["can_report"] and not body["can_reopen"]
+        assert _send(env, who).status_code == 409 and _state(env, who, False).status_code == 409
+        assert _report(env, who).status_code == 409
+    assert _told(env, "disabled", "conversation_update") == 1
+    assert "siktir" not in Notification.query.filter_by(kind="conversation_update").one().text
+    [row] = _reports(env)
+    assert row["reporter"] is None and row["reason"] == "Küfür veya cinsel içerik"
+    assert row["reported"] == db.session.get(Listing, env["need"]).matched_donor.name
+    shown = env["c"]["admin"].get(f"/api/messages/admin/reports/{row['id']}").get_json()["messages"]
+    assert [(m["body"], bool(m["blocked"])) for m in shown] == [("Merhaba", False), ("siktir git", True)]
+
+
+def test_third_blocked_message_stops_and_private_text_is_never_kept(env):  # noqa: F811
+    _own(env)
+    errors = [_send(env, "donor", "TC 12345678901").get_json()["error"] for _ in range(3)]
+    assert "Bir kez daha" not in errors[0] and "Bir kez daha" in errors[1] and "durduruldu" in errors[2]
+    assert [row.body for row in BlockedMessage.query] == [None] * 3
+    [row] = _reports(env)
+    assert "12345678901" not in env["c"]["admin"].get(f"/api/messages/admin/reports/{row['id']}").get_data(as_text=True)
+
+
+def test_private_text_inside_abuse_is_not_kept(env):  # noqa: F811
+    _own(env)
+    _send(env, "donor", "siktir git 0532 123 45 67")
+    row = BlockedMessage.query.one()
+    assert row.kind == "abuse" and row.body is None
+
+
+def test_warnings_are_counted_per_person(env):  # noqa: F811
+    _own(env)
+    for who in ("donor", "disabled", "donor", "disabled"):
+        assert _send(env, who, "çok aptalsın").status_code == 400
+    assert _send(env, "donor").status_code == 201 and _reports(env) == []
+
+
+def test_number_sent_in_pieces_is_caught(env):  # noqa: F811
+    _own(env)
+    assert [_send(env, "donor", part).status_code for part in ("0532", "123", "45", "67")] == [201, 201, 201, 400]
+
+
+@pytest.mark.parametrize("reopen,expected", [(True, 201), (False, 409)])
+def test_admin_decision_on_a_stopped_conversation(env, reopen, expected):  # noqa: F811
+    _own(env)
+    _send(env, "donor", "siktir git")
+    url = f"/api/messages/admin/reports/{Conversation.query.one().id}/decide"
+    assert env["c"]["admin"].post(url, json={"reopen": reopen}).status_code == 200
+    assert BlockedMessage.query.count() == 0
+    assert _send(env, "donor").status_code == expected and _send(env, "disabled").status_code == expected
+    assert _told(env, "donor", "conversation_update") == 1 and _told(env, "disabled", "conversation_update") == 2
+    if not reopen:  # Kapatıp açarak veya şikâyet ederek yöneticinin kararı aşılamaz
+        _state(env, "donor", True)
+        assert _state(env, "donor", False).status_code == 409 and _report(env, "donor").status_code == 409
+
+
+def test_blocked_messages_are_deleted_in_time(env):  # noqa: F811
+    _own(env)
+    _send(env, "donor", "çok aptalsın")
+    purge_expired_reports(utc_now() + timedelta(days=31))
+    assert BlockedMessage.query.count() == 0
 
 
 # --- Silme ---

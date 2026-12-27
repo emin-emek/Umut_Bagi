@@ -1,7 +1,7 @@
 from app.models.user import User
 from app.models.listing import Listing
 from app.models.complaint import Complaint
-from app.models.message import Conversation, Message
+from app.models.message import BlockedMessage, Conversation, Message
 from app.models.notification import Notification
 from app.models.shipment import Shipment
 from app.models.user_session import UserSession
@@ -22,6 +22,7 @@ __all__ = [
     'Listing',
     'Complaint',
     'Conversation',
+    'BlockedMessage',
     'Message',
     'Notification',
     'Shipment',

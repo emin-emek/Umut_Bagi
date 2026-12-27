@@ -1,18 +1,15 @@
 """Eşleşen bağışçı ile ihtiyaç sahibinin, telefon ve adres paylaşmadan site içinde yazışması."""
-import re
 from datetime import timedelta
 
 from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models.listing import Listing
-from app.models.message import Conversation, Message
+from app.models.message import BlockedMessage, Conversation, Message
 from app.models.report import utc_iso, utc_now
+from app.services import message_filter
 from app.services.masking import mask_name
-from app.services.matching import _fold
 from app.services.notifications import notify
-from app.services.phone import normalize_mobile
-from app.services.voice_assistant import normalize_spoken_phone
 
 MAX_LENGTH = 500
 RETENTION_DAYS = 30
@@ -22,35 +19,26 @@ REASONS = {
     'offensive': "Uygunsuz veya rahatsız edici yazıyor",
     'other': "Başka bir neden",
 }
-CONTACT_ERROR = (
-    "Mesaj gönderilmedi. Güvenliğiniz için telefon, e-posta, bağlantı veya açık adres yazmayın. "
-    "Adresi yalnızca yönetici görür, paket kargo koduyla gelir."
-)
+# Bu kadar engellenen mesajdan sonra konuşma durur; tehdit, küfür ve cinsel içerikte ilk mesajda durur
+BLOCK_LIMIT = 3
+STOP_AT_ONCE = (message_filter.ABUSE, message_filter.THREAT)
+BLOCK_TEXTS = {
+    message_filter.PRIVATE: "Güvenliğiniz için T.C. kimlik numarası, telefon, kart, e-posta, bağlantı veya açık adres yazmayın. "
+                            "Adresi yalnızca yönetici görür, paket kargo koduyla gelir.",
+    message_filter.MONEY: "Para, IBAN veya ücret istemek yasaktır. Eşyalar ücretsiz bağışlanır.",
+    message_filter.INSULT: "Mesajınızda kırıcı bir söz var. Değiştirip yeniden gönderin.",
+}
+# Yöneticinin gördüğü neden
+BLOCK_LABELS = {
+    message_filter.PRIVATE: "Kişisel bilgi", message_filter.MONEY: "Para isteme", message_filter.INSULT: "Hakaret",
+    message_filter.ABUSE: "Küfür veya cinsel içerik", message_filter.THREAT: "Tehdit",
+}
 
 # Hazır cümleler kutuya yazılır, kişi isterse değiştirip gönderir
 READY_TEXTS = {
     'donor': ("Merhaba, eşyayı hazırlıyorum.", "Paketi kargoya verdim.", "Eşya hakkında sormak istediğiniz bir şey var mı?"),
     'disabled': ("Merhaba, çok teşekkür ederim.", "Eşya sorunsuz çalışıyor mu?", "Paketi ne zaman kargoya verirsiniz?"),
 }
-
-# Telefon, T.C. kimlik, IBAN ve kart numaraları: araya boşluk veya işaret konsa da uzun rakam dizisi
-_LONG_NUMBER = re.compile(r"(?:\d[\s().,/_\-]*){10,}")
-_EMAIL_OR_LINK = re.compile(
-    r"@|https?:|www\.|\b[\w-]+\.(?:com|net|org|tr|me|io)\b|\b(?:gmail|hotmail|outlook|icloud|yahoo)\b"
-)
-_STREET = re.compile(r"\b(?:mah|mahalle\w*|sok|sk|sokak\w*|sokag\w*|cad|cd|cadde\w*|bulvar\w*|apt|apartman\w*|site\w*)\b")
-_DOOR = re.compile(r"\b(?:no|numara\w*|daire|kat|kapi)\b[\s:.]*\d")
-
-
-def has_contact_info(text):
-    """Mesajda iletişim bilgisi olup olmadığına bakar. Her yazımı yakalayamaz; asıl koruma uyarı ve şikâyettir."""
-    folded = _fold(text)
-    return bool(
-        _LONG_NUMBER.search(folded)
-        or _EMAIL_OR_LINK.search(folded)
-        or (_STREET.search(folded) and _DOOR.search(folded))
-        or normalize_mobile(normalize_spoken_phone(text) or "")
-    )
 
 
 def can_read(listing, user):
@@ -87,10 +75,21 @@ def other_person(listing, user):
     return listing.matched_donor if user.id == listing.created_by else listing.creator
 
 
+def stopped_by_filter(conversation):
+    """Konuşmayı kişi değil denetim durdurduysa (inceleniyor veya yönetici kapalı bıraktı) True."""
+    return bool(
+        conversation and conversation.reported_by_id is None and conversation.report_status in ('open', 'upheld')
+    )
+
+
 def closed_text(listing, conversation, user):
     """Yazılamıyorsa nedenini, yazılabiliyorsa None döndürür."""
     if listing.status != 'matched':
         return "Teslimat tamamlandı, bu konuşmaya yeni mesaj yazılamaz."
+    if stopped_by_filter(conversation):
+        if conversation.report_status == 'open':
+            return "Bu konuşma güvenlik için durduruldu. Yönetici inceliyor, sonucu size bildireceğiz."
+        return "Yönetici bu konuşmayı kapattı, yeni mesaj yazılamaz."
     if conversation is None or conversation.closed_by_id is None:
         return None
     if conversation.report_status == 'open' and conversation.reported_by_id == user.id:
@@ -103,8 +102,62 @@ def closed_text(listing, conversation, user):
 def can_reopen(listing, conversation, user):
     return bool(
         conversation and listing.status == 'matched' and conversation.closed_by_id == user.id
-        and conversation.report_status != 'open'
+        and conversation.report_status != 'open' and not stopped_by_filter(conversation)
     )
+
+
+def can_report(conversation):
+    return bool(conversation and conversation.report_status != 'open' and not stopped_by_filter(conversation))
+
+
+def check_body(listing, sender, body):
+    """Mesajın engellenme nedenini, sorun yoksa None döndürür."""
+    conversation = find_conversation(listing)
+    earlier = [] if conversation is None else [row.body for row in Message.query.filter(
+        Message.conversation_id == conversation.id, Message.sender_id == sender.id,
+        Message.created_at >= utc_now() - timedelta(minutes=10),
+    ).order_by(Message.id.desc()).limit(10)]
+    return message_filter.check(body, earlier)
+
+
+def block(listing, sender, body, kind):
+    """
+    Engellenen mesajı kaydeder ve kişiye söylenecek metni döndürür (commit çağıran işleme aittir).
+    Gerekirse konuşmayı durdurup yöneticinin incelemesine açar.
+    """
+    conversation = get_or_create_conversation(listing)
+    private = kind == message_filter.PRIVATE or message_filter.has_private_info(body)
+    db.session.add(BlockedMessage(
+        conversation_id=conversation.id, sender_id=sender.id, kind=kind, body=None if private else body
+    ))
+    db.session.flush()
+    count = BlockedMessage.query.filter_by(conversation_id=conversation.id, sender_id=sender.id).count()
+    if kind not in STOP_AT_ONCE and count < BLOCK_LIMIT:
+        warning = " Bir kez daha olursa konuşma durur ve yönetici inceler." if count == BLOCK_LIMIT - 1 else ""
+        return f"Mesaj gönderilmedi. {BLOCK_TEXTS[kind]}{warning}"
+    conversation.report_status, conversation.report_reason = 'open', kind
+    conversation.reported_by_id = None
+    notify(other_person(listing, sender).id, 'conversation_update',
+           f"{listing.title}: Konuşmanız güvenlik için durduruldu. Yönetici inceliyor. Sizin bir şey yapmanız gerekmiyor.")
+    return "Mesaj gönderilmedi. Konuşma durduruldu, yönetici inceleyecek."
+
+
+def blocked_sender(conversation):
+    """Denetimin durdurduğu konuşmada son engellenen mesajın sahibi."""
+    row = BlockedMessage.query.filter_by(conversation_id=conversation.id).order_by(BlockedMessage.id.desc()).first()
+    return row.sender_id if row else None
+
+
+def messages_for_review(conversation):
+    """Yönetici için gönderilen ve engellenen mesajlar, yazılma sırasıyla."""
+    names = {conversation.creator_id: conversation.creator.name, conversation.partner_id: conversation.partner.name}
+    rows = [(m.created_at, 0, m.id, {"sender": names[m.sender_id], "body": m.body, "blocked": None})
+            for m in Message.query.filter_by(conversation_id=conversation.id)]
+    rows += [(m.created_at, 1, m.id, {
+        "sender": names[m.sender_id], "blocked": BLOCK_LABELS[m.kind],
+        "body": m.body or "Kişisel bilgi içerdiği için metin saklanmadı.",
+    }) for m in BlockedMessage.query.filter_by(conversation_id=conversation.id)]
+    return [{**row[3], "created_at": utc_iso(row[0])} for row in sorted(rows, key=lambda row: row[:3])]
 
 
 def send(listing, sender, body):
@@ -189,7 +242,15 @@ def report(conversation, user, reason):
 
 
 def decide_report(conversation, reopen):
+    """Kararı ilgililere bildirir. Engellenen mesajlar karardan sonra gerekmediği için silinir."""
     title = conversation.listing.title
+    BlockedMessage.query.filter_by(conversation_id=conversation.id).delete(synchronize_session='fetch')
+    if stopped_by_filter(conversation):
+        conversation.report_status = 'dismissed' if reopen else 'upheld'
+        text = "yeniden açıldı, yazışabilirsiniz." if reopen else "kapatıldı. Kargo işlemleriniz bundan etkilenmez."
+        for user_id in (conversation.creator_id, conversation.partner_id):
+            notify(user_id, 'conversation_update', f"{title}: Yönetici konuşmanızı inceledi. Konuşma {text}")
+        return
     if reopen:
         conversation.report_status, conversation.closed_by_id = 'dismissed', None
         text = "Şikâyetinizi inceledik, sorun bulmadık. Konuşma yeniden açıldı; isterseniz kendiniz kapatabilirsiniz."
@@ -201,6 +262,7 @@ def decide_report(conversation, reopen):
 
 def _delete(conversation_ids):
     if conversation_ids:
+        BlockedMessage.query.filter(BlockedMessage.conversation_id.in_(conversation_ids)).delete(synchronize_session='fetch')
         Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session='fetch')
         Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session='fetch')
 
@@ -222,11 +284,15 @@ def purge_old_messages(now):
     removed = Message.query.filter(
         Message.created_at <= limit, Message.conversation_id.notin_(kept)
     ).delete(synchronize_session=False)
+    removed += BlockedMessage.query.filter(
+        BlockedMessage.created_at <= limit, BlockedMessage.conversation_id.notin_(kept)
+    ).delete(synchronize_session=False)
     # Eşleşme sürüyorsa kapatılmış konuşma kapalı kalmalı; bu yüzden yalnızca bitenler kaldırılır
     Conversation.query.filter(
         Conversation.created_at <= limit,
         Conversation.report_status != 'open',
         Conversation.id.notin_(db.select(Message.conversation_id)),
+        Conversation.id.notin_(db.select(BlockedMessage.conversation_id)),
         Conversation.listing_id.notin_(db.select(Listing.id).where(Listing.status == 'matched')),
     ).delete(synchronize_session=False)
     return removed

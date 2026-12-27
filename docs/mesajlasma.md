@@ -6,10 +6,24 @@ Eşleşen bağışçı ile ihtiyaç sahibi **Mesajlar** sayfasından yazışır.
 
 - Yalnızca o ilanda eşleşen iki kişi yazabilir. Eşleşme bozulunca konuşma ikisine de kapanır; teslimattan sonra yalnızca okunur.
 - Taraflar birbirinin adını kısaltılmış görür ("Ayşe Ö."). Telefon ve adres hiç gönderilmez.
-- Telefon, e-posta, bağlantı, uzun numara veya açık adres içeren mesaj reddedilir. Denetim her yazımı yakalayamaz; sayfadaki uyarı ve şikâyet bunu tamamlar.
+- Her mesaj gönderilmeden önce denetlenir (aşağıda).
 - Kişi konuşmayı istediği an kapatabilir. Şikâyet ederse konuşma hemen kapanır.
-- Yönetici yalnızca şikâyet edilen konuşmayı, karar verene kadar açabilir. Her açılış denetim kaydına yazılır.
+- Yönetici yalnızca şikâyet edilen veya denetimin durdurduğu konuşmayı, karar verene kadar açabilir. Her açılış denetim kaydına yazılır.
 - Mesajlar 30 gün sonra silinir. Okunmamış mesajı olan kişiye yeniden bildirim gitmez. SMS'te mesajın içeriği yazmaz.
+
+## Mesaj denetimi
+
+Kurallar `app/services/message_filter.py` içindedir. Denetim bu sunucuda yapılır, mesaj yapay zekâ servisine gönderilmez. Engellenen mesaj karşı tarafa hiç gitmez.
+
+| Ne yazıldı? | Ne olur? |
+| :--- | :--- |
+| Tehdit, küfür, cinsel içerik | Konuşma hemen durur, yönetici inceler |
+| T.C. kimlik no, telefon, kart, IBAN, e-posta, bağlantı, açık adres | Kişi uyarılır, üçüncüde konuşma durur |
+| Para isteme, hakaret | Kişi uyarılır, üçüncüde konuşma durur |
+
+- Kişisel bilgi içeren mesajın metni saklanmaz, yönetici de göremez. Diğer engellenen mesajlar karar verilince silinir.
+- Kelimelere bakan bir denetimdir: her yazımı, alayı veya imayı yakalayamaz, seyrek de olsa iyi niyetli bir sözü engelleyebilir. Bu yüzden son kararı yönetici verir, şikâyet düğmesi de durur.
+- Numara parça parça yazılırsa ilk parçalar gider, numarayı tamamlayan parça engellenir.
 
 ## Neden BiP kullanılmadı?
 

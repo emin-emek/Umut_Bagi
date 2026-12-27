@@ -1103,7 +1103,10 @@ function setupConversation() {
         button.disabled = true;
         const sent = await post("", { body: body.value });
         button.disabled = false;
-        if (!sent) return body.focus();
+        if (!sent) {
+            await load();  // Denetim konuşmayı durdurmuş olabilir
+            return (form.hidden ? byId("conversation-closed") : body).focus();
+        }
         body.value = "";
         status.textContent = "Mesajınız gönderildi.";
         await load();

@@ -90,6 +90,18 @@ CREATE TABLE IF NOT EXISTS messages (
     FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE
 );
 
+-- Denetime takılan mesajlar; kişisel bilgi içeriyorsa body boştur
+CREATE TABLE IF NOT EXISTS blocked_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL,
+    sender_id INTEGER NOT NULL,
+    kind VARCHAR(10) NOT NULL,
+    body VARCHAR(500),
+    created_at DATETIME NOT NULL,
+    FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE,
+    FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
 -- Sunucuda iptal edilebilen oturumlar (yalnızca belirtecin özeti tutulur)
 CREATE TABLE IF NOT EXISTS user_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,6 +311,8 @@ CREATE INDEX IF NOT EXISTS ix_conversations_creator_id ON conversations (creator
 CREATE INDEX IF NOT EXISTS ix_conversations_partner_id ON conversations (partner_id);
 CREATE INDEX IF NOT EXISTS ix_messages_conversation_id ON messages (conversation_id);
 CREATE INDEX IF NOT EXISTS ix_messages_created_at ON messages (created_at);
+CREATE INDEX IF NOT EXISTS ix_blocked_messages_conversation_id ON blocked_messages (conversation_id);
+CREATE INDEX IF NOT EXISTS ix_blocked_messages_created_at ON blocked_messages (created_at);
 CREATE INDEX IF NOT EXISTS ix_consent_records_user_id ON consent_records (user_id);
 CREATE INDEX IF NOT EXISTS ix_listings_created_by ON listings (created_by);
 CREATE INDEX IF NOT EXISTS ix_listings_fulfilled_by_id ON listings (fulfilled_by_id);

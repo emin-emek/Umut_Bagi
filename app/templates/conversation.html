@@ -7,11 +7,11 @@
     <p><a href="{{ url_for('pages.messages_view') }}">Bütün mesajlar</a></p>
     <h1>{{ person }}</h1>
     <p>{{ listing.title }}</p>
-    <p class="note"><strong>Telefonunuzu, adresinizi veya kart bilgilerinizi yazmayın, para göndermeyin.</strong> Paket kargo koduyla gelir. Para isteyen olursa konuşmayı şikâyet edin.</p>
+    <p class="note"><strong>T.C. kimlik numaranızı, telefonunuzu, adresinizi veya kart bilgilerinizi yazmayın, para göndermeyin.</strong> Paket kargo koduyla gelir. Mesajlar otomatik denetlenir; küfür ve tehditte konuşma durur, yönetici inceler. Para isteyen olursa konuşmayı şikâyet edin.</p>
 
     <ol id="message-list" class="messages" role="log" aria-label="Mesajlar" tabindex="0"></ol>
     <p id="message-empty" class="muted" hidden>Henüz mesaj yok.</p>
-    <p id="conversation-closed" class="note note--warn" role="status" hidden></p>
+    <p id="conversation-closed" class="note note--warn" role="status" tabindex="-1" hidden></p>
 
     <form id="form-message" class="form" hidden>
         {% if ready_texts %}

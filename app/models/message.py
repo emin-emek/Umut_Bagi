@@ -31,6 +31,22 @@ class Conversation(db.Model):
     partner = db.relationship('User', foreign_keys=[partner_id])
 
 
+class BlockedMessage(db.Model):
+    """Denetime takılan, karşı tarafa hiç gösterilmeyen mesaj. Yönetici karar verince silinir."""
+
+    __tablename__ = 'blocked_messages'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    conversation_id = db.Column(
+        db.Integer, db.ForeignKey('conversations.id', ondelete='CASCADE'), nullable=False, index=True
+    )
+    sender_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    kind = db.Column(db.String(10), nullable=False)
+    # Kişisel bilgi (T.C. kimlik, telefon, kart, adres) içeriyorsa metin hiç saklanmaz
+    body = db.Column(db.String(500), nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+
 class Message(db.Model):
     __tablename__ = 'messages'
 

@@ -4,7 +4,6 @@ from flask import Blueprint, g, jsonify, request
 from app import db
 from app.models.listing import Listing
 from app.models.message import Conversation, Message
-from app.models.report import utc_iso
 from app.privacy import is_accepted
 from app.security import admin_required, clean_text, get_json_dict, login_required, rate_limit
 from app.services import messages
@@ -31,7 +30,7 @@ def _state(listing, conversation):
     return {
         "closed_text": messages.closed_text(listing, conversation, g.current_user),
         "can_reopen": messages.can_reopen(listing, conversation, g.current_user),
-        "can_report": conversation is not None and conversation.report_status != 'open',
+        "can_report": messages.can_report(conversation),
     }
 
 
@@ -72,8 +71,11 @@ def send_message(listing_id):
         return jsonify({"error": "Önce mesajınızı yazın."}), 400
     if len(body) > messages.MAX_LENGTH:
         return jsonify({"error": f"Mesaj en fazla {messages.MAX_LENGTH} karakter olabilir."}), 400
-    if messages.has_contact_info(body):
-        return jsonify({"error": messages.CONTACT_ERROR}), 400
+    blocked = messages.check_body(listing, g.current_user, body)
+    if blocked:
+        error = messages.block(listing, g.current_user, body, blocked)
+        db.session.commit()
+        return _no_store({"error": error}, 400)
     message = messages.send(listing, g.current_user, body)
     db.session.commit()
     return _no_store({"message": messages.serialize(message, g.current_user.id)}, 201)
@@ -109,14 +111,14 @@ def report_conversation(listing_id):
     reason = clean_text(get_json_dict().get('reason'))
     if reason not in messages.REASONS:
         return jsonify({"error": "Şikâyetinizin nedenini seçin."}), 400
-    if conversation.report_status == 'open':
-        return jsonify({"error": "Bu konuşma zaten inceleniyor."}), 409
+    if not messages.can_report(conversation):
+        return jsonify({"error": "Bu konuşma zaten incelendi veya inceleniyor."}), 409
     messages.report(conversation, g.current_user, reason)
     db.session.commit()
     return _no_store(_state(listing, conversation))
 
 
-# --- Yönetici: yalnızca şikâyet edilen konuşmalar ---
+# --- Yönetici: yalnızca şikâyet edilen veya denetimin durdurduğu konuşmalar ---
 
 
 def _reported(conversation_id):
@@ -129,13 +131,21 @@ def _reported(conversation_id):
 def list_reports():
     """İncelenecek konuşmaları içeriği olmadan listeler."""
     rows = Conversation.query.filter_by(report_status='open').order_by(Conversation.id).all()
-    return _no_store({"reports": [{
-        "id": row.id,
-        "title": row.listing.title,
-        "reason": messages.REASONS.get(row.report_reason, row.report_reason),
-        "reporter": (row.creator if row.reported_by_id == row.creator_id else row.partner).name,
-        "reported": (row.partner if row.reported_by_id == row.creator_id else row.creator).name,
-    } for row in rows]})
+    reports = []
+    for row in rows:
+        by_filter = messages.stopped_by_filter(row)
+        reported_id = messages.blocked_sender(row) if by_filter else (
+            row.partner_id if row.reported_by_id == row.creator_id else row.creator_id
+        )
+        reported, other = (row.creator, row.partner) if reported_id == row.creator_id else (row.partner, row.creator)
+        reports.append({
+            "id": row.id,
+            "title": row.listing.title,
+            "reason": (messages.BLOCK_LABELS if by_filter else messages.REASONS).get(row.report_reason, row.report_reason),
+            "reporter": None if by_filter else other.name,
+            "reported": reported.name,
+        })
+    return _no_store({"reports": reports})
 
 
 @messages_bp.route('/admin/reports/<int:conversation_id>', methods=['GET'])
@@ -148,14 +158,10 @@ def view_report(conversation_id):
         return jsonify({"error": NOT_FOUND}), 404
     record_audit_log(
         actor_user_id=g.current_user.id, actor_role=g.current_user.role, action='messages_viewed',
-        listing_id=row.listing_id, details=f"Şikâyet edilen konuşma #{row.id} açıldı.",
+        listing_id=row.listing_id, details=f"İncelenen konuşma #{row.id} açıldı.",
     )
     db.session.commit()
-    names = {row.creator_id: row.creator.name, row.partner_id: row.partner.name}
-    rows = Message.query.filter_by(conversation_id=row.id).order_by(Message.id)
-    return _no_store({"messages": [
-        {"sender": names[m.sender_id], "body": m.body, "created_at": utc_iso(m.created_at)} for m in rows
-    ]})
+    return _no_store({"messages": messages.messages_for_review(row)})
 
 
 @messages_bp.route('/admin/reports/<int:conversation_id>/decide', methods=['POST'])

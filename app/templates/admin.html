@@ -72,8 +72,8 @@
         <div class="section-head"><h2>Şikâyetler</h2></div>
         <p class="note">Şikâyet gelince ilan kendiliğinden kalkmaz, kararı siz verirsiniz. Sonuç şikâyet edene bildirilir. İlan sahibine kimin şikâyet ettiğini söylemeyin.</p>
         {{ table("complaints-tbody", "Şikâyetler", ["İlan", "Şikâyetler", "İşlem"]) }}
-        <div class="section-head"><h2>Şikâyet edilen konuşmalar</h2></div>
-        <p class="note">Konuşma, siz karar verene kadar kapalıdır. Mesajları açmanız denetim kaydına yazılır.</p>
+        <div class="section-head"><h2>İncelenecek konuşmalar</h2></div>
+        <p class="note">Şikâyet edilen veya otomatik denetimin durdurduğu konuşmalar. Siz karar verene kadar kapalı kalır. Mesajları açmanız denetim kaydına yazılır.</p>
         <ul id="message-reports" class="records"></ul>
     </section>
 
@@ -846,14 +846,14 @@ async function loadMessageReports() {
         list.innerHTML = data.reports.length ? data.reports.map(r => `
             <li class="record">
                 <p><strong>${esc(r.title)}</strong>: ${esc(r.reason)}</p>
-                <p class="muted">Şikâyet eden: ${esc(r.reporter)}, şikâyet edilen: ${esc(r.reported)}</p>
+                <p class="muted">${r.reporter ? `Şikâyet eden: ${esc(r.reporter)}, şikâyet edilen: ${esc(r.reported)}` : `Otomatik durduruldu. Mesajı yazan: ${esc(r.reported)}`}</p>
                 <div class="row-actions">
                     <button type="button" class="btn btn--sm" onclick="viewMessageReport(${Number(r.id)})" aria-label="Mesajları aç: ${esc(r.title)}">Mesajları aç</button>
                     <button type="button" class="btn btn--sm" onclick="decideMessageReport(${Number(r.id)}, true)" aria-label="Sorun yok, konuşmayı aç: ${esc(r.title)}">Sorun yok, konuşmayı aç</button>
                     <button type="button" class="btn btn--sm btn--danger" onclick="decideMessageReport(${Number(r.id)}, false)" aria-label="Konuşma kapalı kalsın: ${esc(r.title)}">Kapalı kalsın</button>
                 </div>
                 <div id="message-report-${Number(r.id)}" role="status"></div>
-            </li>`).join('') : '<li class="record">Bekleyen konuşma şikâyeti yok.</li>';
+            </li>`).join('') : '<li class="record">İncelenecek konuşma yok.</li>';
     } catch (err) {
         list.innerHTML = `<li class="record">${esc(err.message)}</li>`;
     }
@@ -866,7 +866,7 @@ async function viewMessageReport(id) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         box.innerHTML = `<ul class="complaint-list">${data.messages.map(m => `
-            <li><strong>${esc(m.sender)}</strong> <span class="muted">${esc(formatDate(m.created_at))}</span><div>${esc(m.body)}</div></li>`).join('')}</ul>`;
+            <li><strong>${esc(m.sender)}</strong> <span class="muted">${esc(formatDate(m.created_at))}</span>${m.blocked ? ` <strong>Gönderilmedi: ${esc(m.blocked)}</strong>` : ''}<div>${esc(m.body)}</div></li>`).join('')}</ul>`;
         loadAuditLogs();
     } catch (err) {
         box.textContent = err.message || 'Sunucu hatası.';
