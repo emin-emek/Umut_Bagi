@@ -134,6 +134,9 @@ class User(db.Model):
             from app.services.notifications import unread_count
 
             data["unread_notifications"] = unread_count(self.id)
+            from app.services import messages
+
+            data["unread_messages"] = messages.unread_count(self)
         return data
 
     def __repr__(self):

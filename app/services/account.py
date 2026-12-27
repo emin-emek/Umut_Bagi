@@ -8,6 +8,7 @@ from app.models.report import AuditLog, ConsentRecord, HealthReport, ManualVerif
 from app.models.shipment import Shipment
 from app.models.user import User
 from app.models.user_session import UserSession
+from app.services import messages
 from app.services.listing_images import delete_uploaded_image
 from app.services.notifications import notify, notify_match_ended
 from app.services.phone import normalize_mobile
@@ -122,6 +123,7 @@ def delete_account(user, actor=None):
     db.session.flush()
 
     UserSession.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    messages.delete_for_user(user_id)
     Notification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     Complaint.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     db.session.delete(user)

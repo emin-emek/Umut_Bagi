@@ -476,6 +476,14 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .record-head { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; align-items: center; }
 
 .notification { display: grid; gap: 0.35rem; background: var(--paper); border: 1px solid var(--line); }
+.messages { display: grid; gap: 0.6rem; max-height: 60vh; margin: 0; padding: 0.25rem; overflow-y: auto; list-style: none; }
+.messages:empty { display: none; }
+.message { justify-self: start; max-width: 85%; padding: 0.65rem 0.95rem; border-radius: 16px 16px 16px 4px; background: var(--pavement); overflow-wrap: anywhere; white-space: pre-line; }
+.message--mine { justify-self: end; border-radius: 16px 16px 4px; background: var(--blue-pale); }
+.message .muted { display: block; font-size: 0.9rem; }
+.ready-texts, .conversation-tools { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-start; }
+.conversation-tools summary { padding: 0.4rem 0; cursor: pointer; }
+.conversation-last { overflow-wrap: anywhere; }
 .sms-preview { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.65rem 0.9rem; border-radius: 14px 14px 14px 4px; background: var(--blue-pale); }
 
 .home-notice { padding-block: 1rem; }
@@ -541,7 +549,7 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 }
 
 /* Üye menüsü bu genişliğin altında tek satıra sığmaz */
-@media (max-width: 74rem) {
+@media (max-width: 79rem) {
     .menu-toggle { display: inline-grid; }
     .site-header .wrap { gap: 0.5rem; }
     .nav-links { position: absolute; inset: 100% 0 auto; display: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 0.75rem var(--gutter) 1.25rem; border-bottom: 1px solid var(--line); background: var(--paper); box-shadow: 0 16px 24px rgb(16 27 77 / 0.14);
@@ -620,7 +628,7 @@ body.high-contrast :is(.site-header, .skip-link, .nav-links, .toast, .a11y-menu,
 body.high-contrast :is(.toast, .a11y-menu, .modal-panel) { border: 2px solid #ff0 !important; }
 body.high-contrast ::placeholder { color: #ddd !important; }
 body.high-contrast :is(h1, h2, h3, a) { color: #ff0 !important; }
-body.high-contrast :is(.tag, .badge:not(#nav-role-badge), .contact, .cargo, .record, .panel, .note) { border: 1px solid #ff0 !important; }
+body.high-contrast :is(.tag, .badge:not(#nav-role-badge), .message, .contact, .cargo, .record, .panel, .note) { border: 1px solid #ff0 !important; }
 body.high-contrast :is(button, .btn), body.high-contrast ::file-selector-button { background-color: #ff0 !important; color: #000 !important; border: 2px solid #ff0 !important; }
 body.high-contrast :is(.auth-tab:not(.active), .segment:not([aria-pressed="true"])) { background-color: #000 !important; color: #fff !important; }
 body.high-contrast .choice:has(:checked) { box-shadow: inset 0 0 0 3px #ff0; }

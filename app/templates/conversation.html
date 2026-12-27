@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ person }} ile mesajlar - Umut Bağı{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page" id="conversation" data-listing-id="{{ listing.id }}" data-person="{{ person }}">
+    <p><a href="{{ url_for('pages.messages_view') }}">Bütün mesajlar</a></p>
+    <h1>{{ person }}</h1>
+    <p>{{ listing.title }}</p>
+    <p class="note"><strong>T.C. kimlik numaranızı, telefonunuzu, adresinizi veya kart bilgilerinizi yazmayın, para göndermeyin.</strong> Paket kargo koduyla gelir. Mesajlar otomatik denetlenir; küfür ve tehditte konuşma durur, yönetici inceler. Para isteyen olursa konuşmayı şikâyet edin.</p>
+
+    <ol id="message-list" class="messages" role="log" aria-label="Mesajlar" tabindex="0"></ol>
+    <p id="message-empty" class="muted" hidden>Henüz mesaj yok.</p>
+    <p id="conversation-closed" class="note note--warn" role="status" tabindex="-1" hidden></p>
+
+    <form id="form-message" class="form" hidden>
+        {% if ready_texts %}
+        <div role="group" aria-label="Hazır cümleler" class="ready-texts">
+            {% for text in ready_texts %}<button type="button" class="btn btn--sm" data-ready-text>{{ text }}</button>{% endfor %}
+        </div>
+        {% endif %}
+        <div class="field">
+            <label for="message-body">Mesajınız</label>
+            <textarea id="message-body" rows="3" maxlength="{{ max_length }}" required aria-describedby="message-status"></textarea>
+        </div>
+        <p id="message-status" role="status" class="hint"></p>
+        <p id="message-error" class="note note--danger" role="alert" hidden></p>
+        <div class="modal-actions">
+            <button type="button" id="message-voice" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i> <span>Sesle yaz</span></button>
+            <button type="submit" class="btn btn--donate">Gönder</button>
+        </div>
+    </form>
+
+    <div class="conversation-tools">
+        <button type="button" id="conversation-toggle" class="btn btn--sm" hidden></button>
+        <details id="conversation-report" hidden>
+            <summary>Konuşmayı şikâyet et</summary>
+            <form id="form-message-report" class="form">
+                <p>Konuşma hemen kapanır. Yönetici bu konuşmadaki mesajları okuyup karar verir.</p>
+                <div class="field">
+                    <label for="message-report-reason">Neden</label>
+                    <select id="message-report-reason" required>
+                        <option value="">Seçin</option>
+                        {% for key, label in reasons.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="btn btn--danger">Şikâyet et</button>
+            </form>
+        </details>
+    </div>
+</div>
+{% endblock %}

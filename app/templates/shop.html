@@ -30,6 +30,7 @@
                 {% endfor %}
             </div>
         </fieldset>
+        {% if products|length > 1 %}<p>Hangisinin uyacağından emin değilseniz ödemeden önce <a href="{{ url_for('pages.conversation_view', listing_id=listing_id) }}">ihtiyaç sahibine yazın</a>.</p>{% endif %}
         <dl class="summary">
             <div><dt>Umut Bağı kodu</dt><dd><code>{{ code }}</code></dd></div>
             <div><dt>Teslimat adresi</dt><dd><i class="fa-solid fa-lock" aria-hidden="true"></i> Gizli. Yalnızca kargo için yetkili yönetici açar.</dd></div>

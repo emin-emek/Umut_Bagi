@@ -334,6 +334,8 @@ def create_app(test_config=None):
         EVREN_VISION_MODEL=os.environ.get("EVREN_VISION_MODEL") or "qwen3-vl-30b",
         COMPLAINT_RATE_LIMIT=int(os.environ.get("COMPLAINT_RATE_LIMIT", "20")),
         COMPLAINT_RATE_WINDOW_SECONDS=int(os.environ.get("COMPLAINT_RATE_WINDOW_SECONDS", "3600")),
+        MESSAGE_RATE_LIMIT=int(os.environ.get("MESSAGE_RATE_LIMIT", "30")),
+        MESSAGE_RATE_WINDOW_SECONDS=int(os.environ.get("MESSAGE_RATE_WINDOW_SECONDS", "300")),
         PHOTO_DRAFT_RATE_LIMIT=int(os.environ.get("PHOTO_DRAFT_RATE_LIMIT", "15")),
         PHOTO_DRAFT_RATE_WINDOW_SECONDS=int(os.environ.get("PHOTO_DRAFT_RATE_WINDOW_SECONDS", "3600")),
     )

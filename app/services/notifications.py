@@ -23,6 +23,8 @@ SMS_TEXTS = {
     'package_received': "Gönderdiğiniz paket alıcısına ulaştı. Teşekkür ederiz.",
     'match_ended': "İlanınızda bir değişiklik oldu. Ayrıntılar hesabınızda.",
     'listing_removed': "İlanınız hakkında bir karar verildi. Ayrıntılar hesabınızda.",
+    'message_received': "Yeni bir mesajınız var. Hesabınızdan okuyabilirsiniz.",
+    'conversation_update': "Bir konuşmanızla ilgili haber var. Ayrıntılar hesabınızda.",
     'phone_released': "Hesabınızdaki telefon numarasını kontrol edin.",
     'complaint_decided': "Bildiriminiz incelendi. Sonucu hesabınızda görebilirsiniz.",
 }

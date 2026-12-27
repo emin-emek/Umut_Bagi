@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+
+{% block title %}Mesajlar - Umut Bağı{% endblock %}
+
+{% block content %}
+<div class="wrap page order-page">
+    <h1>Mesajlar</h1>
+    {% if rows %}
+    <ul class="records">
+        {% for row in rows %}
+        <li class="record conversation-row">
+            <p>{% if row.is_new %}<span class="tag tag--need">Yeni</span> {% endif %}<a href="{{ url_for('pages.conversation_view', listing_id=row.listing_id) }}"><strong>{{ row.person }}</strong>, {{ row.title }}</a></p>
+            <p class="conversation-last">{% if row.last %}{% if row.mine %}Siz: {% endif %}{{ row.last }}{% else %}Henüz mesaj yok. İlk mesajı siz yazabilirsiniz.{% endif %}</p>
+            {% if row.at %}<p class="muted"><time datetime="{{ row.at }}" data-local-time></time></p>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty"><p>Henüz konuşmanız yok. Bir ilanda eşleşince karşı tarafla buradan yazışabilirsiniz.</p></div>
+    {% endif %}
+</div>
+{% endblock %}
