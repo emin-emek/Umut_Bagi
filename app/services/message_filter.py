@@ -39,17 +39,21 @@ _CONTACT_ME = re.compile(
     r"\b(?:yaz(?:in|iniz|alim|isalim|sana|ar misin\w*|abilir\w*)?|ara(?:yin|yiniz|sana|r misin\w*)?|ekle\w*|ulas\w*|konusalim|"
     r"mesaj\s+at\w*|gecelim|hesab\w*|kullanici|adim|adresim|takip|bul(?:un|abilir\w*|ursun\w*)?)\b"
 )
-# "sokakta", "caddede" ve "siteye" adres değildir; "sok" yalnızca kısaltma olarak yazıldıysa sayılır
+# "sokakta", "caddede" ve "siteye" adres değildir; "sok" yalnızca kısaltma olarak yazıldıysa sayılır.
+# Tek başına "apartman" binayı anlatır ("apartman 4 katlı"); adreste "Gül Apartmanı" veya "apt" yazılır
 _STREET_NAME = (
     r"(?:mah|mahalle|mahallesi\w*|mahallem\w*|sok(?=\.|\s+no\b)|sk|sokak|sokagi\w*|cad|cd|cadde|caddesi\w*|bulvar|bulvari\w*|"
-    r"apt|apartman|apartmani\w*|sitesi\w*)"
+    r"apt|apartmani\w*|sitesi\w*)"
 )
 _STREET = re.compile(rf"\b{_STREET_NAME}\b")
 _DOOR = re.compile(
     rf"\b(?:no|numara\w*|daire|kat|kapi)\b[\s:.]*\d|\b(?:\d{{1,4}}|{_NUMBER_WORD})\s*(?:numara\w*|nolu|no)\b"
     r"|\b\d{1,4}\s*/\s*\d{1,4}\b"
 )
-_STREET_AND_NUMBER = re.compile(rf"\b{_STREET_NAME}\b[\s.,]*\d{{1,4}}\b(?!{_UNIT.pattern})")
+_BUILDING_FEATURE = r"\s*(?:katli|basamakli|asansorlu|daireli|bloklu|seritli)\b"
+_STREET_AND_NUMBER = re.compile(
+    rf"\b{_STREET_NAME}\b[\s.,]*\d{{1,4}}\b(?!{_UNIT.pattern})(?!{_BUILDING_FEATURE})"
+)
 
 # --- Para isteme --- ("para göndermeyin", "para istemiyorum" gibi olumsuz cümleler serbesttir)
 _MONEY = re.compile(

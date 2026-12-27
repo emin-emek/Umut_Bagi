@@ -123,7 +123,7 @@ def test_shop_buyer_can_ask_before_paying(env):  # noqa: F811
     "numaram sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi", "ayse@ornek.com", "ayse gmail com",
     "https://ornek.com/odeme", "www.ornek.net", "ornek.com adresine bak",
     "Umut Mah. 5. Sok. No: 3 Konak", "Lale Caddesi numara 12 daire 4",
-    "Dayanışma mahallesi umut sokak 5 numara", "Umut sokak 12/3 Muratpaşa", "Lale Caddesi 12", "Umut sokak beş numara",
+    "Gül Apartmanı 3. kat", "Lale Caddesi 12 Denizli", "Dayanışma mahallesi umut sokak 5 numara", "Umut sokak 12/3 Muratpaşa", "Lale Caddesi 12", "Umut sokak beş numara",
     "sıfır beşyüzotuziki yüzyirmiüç kırkbeş altmışyedi", "0532 sonra 123 sonra 45 67", "O532 l23 45 67",
     "ayse[at]ornek nokta com", "WhatsApp'tan yaz", "Instagram hesabım ayse_ornek",
 ])
@@ -142,6 +142,7 @@ def test_contact_info_is_refused(env, text):  # noqa: F811
     "Yarın götüreceğim, amcam için.", "vidalari siktim", "Seksen santim, seksek değil.", "Oğlum havale geçirdi, spastik.",
     "Para göndermenize gerek yok, para istemiyorum.", "Parasız gönderiyorum.", "Kargo ücretini yatırdım.",
     "Aptalca bir soru olabilir ama nasıl katlanıyor?", "Siteye fotoğraf yükledim, kat 2 yerinden.",
+    "Apartman 4 katlı, asansörlü bina.", "Apartmanımız 3 basamaklı, rampa yok.", "Apartmanın girişinde 5 basamak var.",
     "Sokakta 2 kez kullandım.", "Pilleri sok, 2 dakika bekle.", "Pil 312, 675 ve 13 numara var mı?",
     "500 liraya almıştım.", "Kargo 150 TL tuttu, sorun değil.", "100 lira vermenize gerek yok.", "Ücret istemiyorum.",
     "Kargo ücretini siz ödemeyin.", "İlanı Facebook'ta gördüm.", "Yarın size mesaj atarım.",
