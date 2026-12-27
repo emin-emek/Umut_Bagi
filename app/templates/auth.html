@@ -15,9 +15,29 @@
 
 {% block content %}
 <div class="wrap page auth">
-    <div{% if fast_login_result in ('tamam', 'parola') %} id="fast-login-done"{% endif %}>
-        {% if fast_login_message %}<p class="note {{ 'note--ok' if fast_login_result in ('tamam', 'parola', 'kayit') else 'note--warn' }}" id="fast-login-message" role="status">{{ fast_login_message }}</p>{% endif %}
-        <div id="fast-login-start"{% if verified_phone or fast_login_result in ('tamam', 'parola') %} hidden{% endif %}>{{ fast_login_button() }}</div>
+    <div{% if fast_login_result == 'tamam' %} id="fast-login-done"{% endif %}>
+        {% if fast_login_message %}<p class="note {{ 'note--ok' if fast_login_result in ('tamam', 'kayit', 'hesap') else 'note--warn' }}" id="fast-login-message" role="status">{{ fast_login_message }}</p>{% endif %}
+        <div id="fast-login-start"{% if verified_phone or asks_for_account or fast_login_result == 'tamam' %} hidden{% endif %}>{{ fast_login_button() }}</div>
+        {% if asks_for_account %}
+        <!-- Numara doğrulandı ama hesap elle yazılmış numarayla açılmış; kime ait olduğu parolayla anlaşılır -->
+        <section aria-labelledby="claim-title" class="auth-form form">
+            <h1 id="claim-title">Bu hesap sizin mi?</h1>
+            <form method="post" action="{{ url_for('fast_login.confirm_account') }}" class="form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="field">
+                    <label for="claim-password">Hesabın parolası</label>
+                    <input type="password" id="claim-password" name="password" required autocomplete="current-password">
+                    <span class="hint">Bir kez sorulur. Sonra yalnızca Hızlı Giriş ile de girebilirsiniz.</span>
+                </div>
+                <button type="submit" class="btn btn--donate btn--lg btn--block">Evet, hesabıma gir</button>
+            </form>
+            <form method="post" action="{{ url_for('fast_login.release_number') }}" class="form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <p class="hint">Bu hesabı siz açmadıysanız biri numarasını yanlış yazmış olabilir. Numaranızı o hesaptan kaldırırız, siz kendi hesabınızı açarsınız.</p>
+                <button type="submit" class="btn btn--block">Hayır, bana yeni hesap aç</button>
+            </form>
+        </section>
+        {% else %}
         <div class="auth-tabs" id="auth-tabs">
             <button type="button" class="auth-tab active" id="tab-login" aria-pressed="true">Giriş yap</button>
             <button type="button" class="auth-tab" id="tab-register" aria-pressed="false">Kaydol</button>
@@ -120,6 +140,7 @@
                 <button type="button" id="twofa-back" class="btn btn--block">Başka hesapla gir</button>
             </div>
         </form>
+        {% endif %}
     </div>
 
     <div class="auth-side">

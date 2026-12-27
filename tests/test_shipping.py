@@ -12,14 +12,15 @@ from app.models import Listing, Shipment, User
 from app.models.report import AuditLog, utc_now
 from app.security import create_user_session
 from app.services import paycell
-from app.services.device_specs import parse_specs
+from app.services.device_specs import form_schema, parse_specs
+from app.services.matching import DEVICE_TYPES
 from app.services.report_service import purge_expired_reports
 from app.services.shipping import normalize_code, products_for
 
 PHONE = "05321112233"
 ADDRESS = "Gizli Sokak 1"
 NAME = "Ayşe Gizlisoyad"
-WANTED = {"power": "manuel", "size": "yetiskin", "width": 45, "capacity": 87, "folding": "evet"}
+WANTED = {"power": "manuel", "size": "yetiskin", "folding": "evet"}
 FITTING = {"power": "manuel", "size": "yetiskin", "width": "46", "capacity": "110", "folding": "evet"}
 CHAIR = "sandalye-manuel-45"
 
@@ -172,7 +173,7 @@ def test_buy_flow_hides_recipient_from_donor(env):
     code = _buy(env)
     shop = donor.get(f"/deneme-magaza/{code}").get_data(as_text=True)
     assert "Manuel tekerlekli sandalye, katlanır, 45 cm" in shop
-    assert "Akülü" not in shop and "41 cm" not in shop and "Çocuk" not in shop
+    assert "Akülü" not in shop and "Çocuk" not in shop
     checkout = donor.get(f"/deneme-magaza/{code}/odeme?product={CHAIR}").get_data(as_text=True)
     assert "8.500 TL" in checkout and not re.search(r'<input[^>]+type="(text|tel|number|password)"', checkout)
     _assert_no_secrets(shop + checkout)
@@ -216,34 +217,50 @@ def test_donation_request_also_gets_a_hidden_code(env):
 @pytest.mark.parametrize("change,message", [
     ({"power": "akulu"}, "akülü mü manuel mi"),
     ({"size": "cocuk"}, "boyu"),
-    ({"width": "40"}, "oturma genişliği"),
-    ({"capacity": "80"}, "taşıma sınırı"),
     ({"folding": "hayir"}, "katlanması"),
 ])
-def test_unfit_own_item_is_refused_without_telling_private_answers(env, change, message):
+def test_unfit_own_item_is_refused(env, change, message):
     resp = _claim(env, method="own", specs={**FITTING, **change})
     text = resp.get_json()["error"]
     assert resp.status_code == 409 and message in text
-    assert "87" not in text and "45" not in text
     assert _view(env, "donor")["status"] == "open"
 
 
 def test_own_item_questions_must_be_answered(env):
-    resp = _claim(env, method="own", specs={**FITTING, "width": ""})
-    assert resp.status_code == 400 and "Oturma genişliği kaç cm?" in resp.get_json()["error"]
+    resp = _claim(env, method="own", specs={**FITTING, "folding": ""})
+    assert resp.status_code == 400 and "Katlanıyor mu?" in resp.get_json()["error"]
     assert _claim(env, method="own", specs={**FITTING, "width": "abc"}).status_code == 400
     assert _claim(env, method="ucakla").status_code == 400
     assert _claim(env, method="own", specs="[]").status_code == 400
     assert Shipment.query.count() == 0
 
 
-def test_private_answers_are_only_shown_to_the_owner_and_admin(env):
-    seen = _view(env, "donor")
-    assert seen["specs"] == ["Manuel", "Yetişkin boyu", "Katlanır olmalı"]
-    assert seen["own_questions"] == ["power", "size", "width", "capacity", "folding"]
-    assert "87" not in json.dumps(seen)
-    for who in ("disabled", "admin"):
-        assert "En az 87 kg taşımalı" in _view(env, who)["specs"]
+def test_need_owner_is_never_asked_for_weight_or_width(env):
+    schema = form_schema(DEVICE_TYPES)
+    for device in schema.values():
+        for field in device["fields"]:
+            assert field["donor_only"] == (field["key"] in ("width", "capacity")) == (field["need"] == "")
+    # Eski bir istemci gönderse de saklanmaz
+    created = env["c"]["disabled"].post("/api/listings", data={
+        "title": "Sandalye", "description": "d", "category": "Medikal", "listing_type": "need", "city": "Ankara",
+        "device": "wheelchair", "specs": json.dumps({"power": "manuel", "width": 45, "capacity": 87})}).get_json()
+    assert db.session.get(Listing, created["listing"]["id"]).spec_values == {"power": "manuel"}
+
+
+def test_measurements_in_old_needs_are_deleted_on_upgrade(env):
+    need = db.session.get(Listing, env["need"])
+    need.specs = json.dumps({**WANTED, "width": 45, "capacity": 87})
+    db.session.commit()
+    ensure_schema_columns(env["app"])
+    db.session.expire_all()
+    assert db.session.get(Listing, env["need"]).spec_values == WANTED
+
+
+def test_donor_describes_measurements_and_recipient_sees_them(env):
+    assert _view(env, "donor")["own_questions"] == ["power", "size", "width", "capacity", "folding"]
+    assert _claim(env, method="own", specs={**FITTING, "capacity": ""}).status_code == 200
+    item = _view(env, "disabled")["shipment"]["item"]
+    assert "Oturma genişliği 46 cm" in item and "taşıma sınırı bilinmiyor" in item
 
 
 def test_listings_are_created_with_device_answers(env):
@@ -259,14 +276,14 @@ def test_listings_are_created_with_device_answers(env):
 
     for bad in ({"device": "roket"}, {"specs": "{"}, {"specs": '{"width": "5"}'}, {"specs": '{"power": "buharli"}'}):
         assert donor.post("/api/listings", data={**form, **bad}).status_code == 400
-    # Dar sandalye önerilmez
-    small = donor.post("/api/listings", data={**form, "specs": json.dumps({**FITTING, "width": 38})}).get_json()
-    assert small["matching_need_count"] == 0
+    # Akülü sandalye, manuel isteyene önerilmez
+    powered = donor.post("/api/listings", data={**form, "specs": json.dumps({**FITTING, "power": "akulu"})}).get_json()
+    assert powered["matching_need_count"] == 0
 
 
 def test_need_without_matching_product_cannot_be_bought(env):
     need = db.session.get(Listing, env["need"])
-    need.specs = json.dumps({**WANTED, "capacity": 200})
+    need.specs = json.dumps({**WANTED, "power": "akulu", "size": "cocuk"})
     db.session.commit()
     assert _view(env, "donor")["can_buy"] is False
     assert _claim(env, method="buy").status_code == 409

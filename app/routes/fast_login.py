@@ -5,10 +5,18 @@ from sqlalchemy.exc import IntegrityError
 from app import db
 from app.models.report import utc_now
 from app.models.user import User
-from app.models.user_session import UserSession
-from app.security import get_current_user, login_required, login_user_session, rate_limit
+from app.security import (
+    get_current_user,
+    login_required,
+    login_user_session,
+    rate_limit,
+    release_login_attempt,
+    reserve_login_attempt,
+)
 from app.services import fast_login
 from app.services.account import update_delivery_contact
+from app.services.notifications import notify
+from app.services.phone import normalize_mobile
 from app.services.report_service import record_audit_log
 
 fast_login_bp = Blueprint('fast_login', __name__, url_prefix='/hizli-giris')
@@ -110,20 +118,66 @@ def callback():
         # Yönetici hesabı sağlık verisine eriştiği için parola ve ikinci adımı atlayamaz
         return _back_to_sign_in('yonetici')
 
-    result = 'tamam'
     if user.phone_verified_at is None:
-        # Numara daha önce doğrulanmamıştı; hesabı numaranın sahibi olmayan biri açmış olabilir.
-        # Onun bildiği parola ve açık oturumları kapatılır, hesap numaranın gerçek sahibine geçer.
-        had_password = bool(user.password_hash)
-        user.phone_verified_at = utc_now()
-        user.password_hash = None
-        UserSession.query.filter_by(user_id=user.id).delete(synchronize_session=False)
-        record_audit_log(
-            actor_user_id=user.id, actor_role=user.role, action='phone_verified',
-            details=f"Kullanıcı #{user.id} telefonunu Hızlı Giriş ile doğruladı.",
-        )
-        db.session.commit()
-        if had_password:
-            result = 'parola'
+        # Numara kayıtta elle yazılmıştı: yanlış yazılmış veya başkası yazmış olabilir. Hesapta ad, adres ve
+        # engel bilgisi bulunabileceği için numaranın sahibine açılmaz; önce hesabın parolası istenir.
+        fast_login.remember_claim(phone)
+        return _back_to_sign_in('hesap')
     login_user_session(user)
-    return _back_to_sign_in(result)
+    return _back_to_sign_in('tamam')
+
+
+def _claimed_account():
+    """Oturumdaki doğrulanmış numaranın yazılı olduğu, henüz doğrulanmamış hesap; yoksa None."""
+    phone = fast_login.claimed_phone()
+    if fast_login.mode() is None or phone is None:
+        return None
+    user = User.query.filter_by(login_phone=phone).first()
+    return user if user and user.role != 'admin' and user.phone_verified_at is None else None
+
+
+@fast_login_bp.route('/hesabim-var', methods=['POST'])
+def confirm_account():
+    """Numaranın sahibi hesabın parolasını da biliyorsa numara doğrulanmış sayılır ve giriş yapılır."""
+    user = _claimed_account()
+    if user is None:
+        return _back_to_sign_in('hata')
+    limited = reserve_login_attempt(user.login_phone)
+    if limited is not None:
+        return limited
+    if not user.check_password(request.form.get('password')):
+        return _back_to_sign_in('yanlis')
+    release_login_attempt(user.login_phone)
+    user.phone_verified_at = utc_now()
+    record_audit_log(
+        actor_user_id=user.id, actor_role=user.role, action='phone_verified',
+        details=f"Kullanıcı #{user.id} telefonunu Hızlı Giriş ile doğruladı.",
+    )
+    db.session.commit()
+    fast_login.forget_claim()
+    login_user_session(user)
+    return _back_to_sign_in('tamam')
+
+
+@fast_login_bp.route('/hesap-benim-degil', methods=['POST'])
+def release_number():
+    """Numarayı, yanlışlıkla yazıldığı hesaptan ayırır; numaranın sahibi kendi hesabını açabilir."""
+    user = _claimed_account()
+    if user is None:
+        return _back_to_sign_in('hata')
+    phone, old_phone = user.login_phone, user.phone
+    user.login_phone = None
+    if normalize_mobile(old_phone) == phone:
+        user.phone = None
+        # Kargo görevlisi teslimat için başkasını aramasın
+        update_delivery_contact(user, old_phone, user.address)
+    notify(user.id, 'phone_released',
+           "Hesabınızdaki telefon numarası başkasına ait çıktı ve kaldırıldı. Hesabım sayfasından doğru numaranızı yazın.")
+    record_audit_log(
+        actor_user_id=None, actor_role='system', action='phone_released',
+        details=f"Kullanıcı #{user.id} hesabındaki numara başkasına ait çıktığı için kaldırıldı.",
+    )
+    db.session.commit()
+    fast_login.forget_claim()
+    fast_login.remember_phone(phone)
+    return _back_to_sign_in('kayit')

@@ -158,6 +158,25 @@ def _request(url, authorization, form=None):
     return body
 
 
+# --- Doğrulanan numaranın başka bir hesapta yazılı olması ---
+
+
+def remember_claim(phone):
+    """Numara, hiç doğrulanmamış bir hesapta yazılı; hesabın sahibi olduğu anlaşılana kadar oturumda tutulur."""
+    session["fast_login_claim"] = {"phone": phone, "at": int(time.time())}
+
+
+def claimed_phone():
+    claim = session.get("fast_login_claim")
+    if not isinstance(claim, dict) or time.time() - claim.get("at", 0) > _LOGIN_SECONDS:
+        return None
+    return claim.get("phone")
+
+
+def forget_claim():
+    session.pop("fast_login_claim", None)
+
+
 # --- Doğrulanan numarayla kayıt ---
 
 

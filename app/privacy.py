@@ -14,7 +14,7 @@ from app.models.report import ConsentRecord
 from app.services import fast_login, sms
 from app.services.report_service import DELIVERY_CONTACT_RETENTION_DAYS
 
-NOTICE_VERSION = "aydinlatma-v13"
+NOTICE_VERSION = "aydinlatma-v14"
 ACCOUNT_CONSENT_VERSION = "riza-hesap-v1"
 REPORT_CONSENT_VERSION = "riza-rapor-v2"
 
@@ -93,7 +93,7 @@ def notice_sections():
             "Engelli birey olduğunuz bilgisi ve sağlık kurulu raporunuz: ihtiyaç ilanı açma ve bağış talep etme "
             "hakkınızı doğrulamak için. Hukuki sebep: açık rızanız (m. 6/3-a).",
             "İlan metinleriniz ve cihaz sorularına verdiğiniz cevaplar: ihtiyacınıza uyan bağışları size önermek için otomatik karşılaştırılır; sırayı bekleme süreniz belirler. "
-            "Kilo ve genişlik cevaplarınız ilanda gösterilmez. Raporunuzdaki bilgiler kullanılmaz ve siz \"Evet\" demeden bağış ayrılmaz. Hukuki sebep: m. 5/2-c.",
+            "Kilonuzu ve beden ölçünüzü sormuyoruz. Raporunuzdaki bilgiler kullanılmaz ve siz \"Evet\" demeden bağış ayrılmaz. Hukuki sebep: m. 5/2-c.",
             "İşlem kayıtları: güvenlik ve denetim için. Hukuki sebep: meşru menfaat (m. 5/2-f).",
             "Kimlik kartı görüntüsü istemiyoruz.",
         ]),

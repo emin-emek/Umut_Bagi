@@ -7,9 +7,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from app import create_app, db, ensure_schema_columns
-from app.models import User
+from app.models import Listing, User
 from app.models.report import AuditLog
-from app.models.user_session import UserSession
 from app.services import fast_login
 
 PASSWORD = "GucluParola123!"
@@ -109,23 +108,83 @@ def test_registration_rules_still_apply(app):
     assert _register(app.test_client(), phone=PHONE, fast_login=False).status_code == 400
 
 
-def test_first_verification_locks_out_whoever_opened_the_account(app):
-    """Biri başkasının numarasıyla hesap açtıysa, numaranın sahibi doğruladığında o kişi artık giremez."""
-    user_id = _add_user(phone=DEMO)
-    intruder = app.test_client()
-    assert intruder.post("/api/auth/login", json={"identifier": DEMO, "password": PASSWORD}).status_code == 200
+def test_mistyped_number_does_not_open_the_account_to_its_real_owner(app):
+    """Kişi kayıtta numarasını yanlış yazdıysa numaranın gerçek sahibi adını, adresini ve hesabını göremez."""
+    writer = app.test_client()
+    assert _register(writer, phone=DEMO, password=PASSWORD, fast_login=False).status_code == 201
+    user_id = User.query.one().id
 
     owner = app.test_client()
-    assert _demo_login(owner) == "parola"
-    assert owner.get("/api/auth/me").get_json()["user"]["id"] == user_id
-    assert intruder.get("/api/auth/me").status_code == 401
-    assert intruder.post("/api/auth/login", json={"identifier": DEMO, "password": PASSWORD}).status_code == 401
-    assert AuditLog.query.filter_by(action="phone_verified").count() == 1
+    assert _demo_login(owner) == "hesap"
+    assert owner.get("/api/auth/me").status_code == 401
+    page = owner.get("/auth/view?hizli=hesap")
+    html = page.get_data(as_text=True)
+    assert "Bu hesap sizin mi?" in html and page.headers["Cache-Control"] == "no-store"
+    assert "Ayşe" not in html and "Umut Mah" not in html
+    assert _result(owner.post("/hizli-giris/hesabim-var", data={"password": "yanlis-parola"})) == "yanlis"
+    assert owner.get("/api/auth/me").status_code == 401
 
-    # Sonraki girişler hesabı değiştirmez
+    # Numaranın sahibi kendi hesabını açar; diğer hesap ve oturumu durur, sahibine haber verilir
+    assert _result(owner.post("/hizli-giris/hesap-benim-degil")) == "kayit"
+    assert _register(owner, name="Zeynep Kaya", role="donor").status_code == 201
+    assert User.query.filter_by(login_phone=DEMO).one().name == "Zeynep Kaya"
+    me = writer.get("/api/auth/me").get_json()["user"]
+    assert me["id"] == user_id and me["phone"] is None and me["unread_notifications"] == 1
+    assert AuditLog.query.filter_by(action="phone_released").count() == 1
+
+    # Hesabın sahibi parolasıyla doğru numarasını yazınca o numarayla yeniden girebilir
+    assert writer.put("/api/auth/profile", json={"phone": PHONE}).status_code == 403
+    assert writer.put("/api/auth/profile", json={"phone": PHONE, "current_password": PASSWORD}).status_code == 200
+    again = app.test_client().post("/api/auth/login", json={"identifier": PHONE, "password": PASSWORD})
+    assert again.status_code == 200
+
+
+def test_released_number_is_removed_from_waiting_listings(app):
+    user_id = _add_user(phone=DEMO, role="disabled")
+    listing = Listing(title="Baston", description="d", category="Medikal", listing_type="need", created_by=user_id,
+                      contact_phone=DEMO, contact_address=ADDRESS)
+    db.session.add(listing)
+    db.session.commit()
+    owner = app.test_client()
+    _demo_login(owner)
+    owner.post("/hizli-giris/hesap-benim-degil")
+    assert db.session.get(Listing, listing.id).contact_phone is None
+    assert db.session.get(Listing, listing.id).contact_address == ADDRESS
+
+
+def test_account_owner_verifies_the_number_with_the_password_once(app):
+    user_id = _add_user(phone=DEMO)
+    client = app.test_client()
+    assert _demo_login(client) == "hesap"
+    assert _result(client.post("/hizli-giris/hesabim-var", data={"password": PASSWORD})) == "tamam"
+    assert client.get("/api/auth/me").get_json()["user"]["id"] == user_id
+    assert AuditLog.query.filter_by(action="phone_verified").count() == 1
+    # Sonraki girişte parola sorulmaz; parola da çalışmaya devam eder
     assert _demo_login(app.test_client()) == "tamam"
-    assert owner.get("/api/auth/me").status_code == 200
-    assert UserSession.query.filter_by(user_id=user_id).count() == 2
+    assert app.test_client().post("/api/auth/login", json={"identifier": DEMO, "password": PASSWORD}).status_code == 200
+
+
+def test_claim_steps_need_a_verified_number(app, monkeypatch):
+    _add_user(phone=DEMO)
+    stranger = app.test_client()
+    for step in ("hesabim-var", "hesap-benim-degil"):
+        assert _result(stranger.post(f"/hizli-giris/{step}", data={"password": PASSWORD})) == "hata"
+    assert "Bu hesap sizin mi?" not in stranger.get("/auth/view?hizli=hesap").get_data(as_text=True)
+    client = app.test_client()
+    _demo_login(client)
+    real_time = time.time
+    monkeypatch.setattr("app.services.fast_login.time.time", lambda: real_time() + 601)
+    assert _result(client.post("/hizli-giris/hesap-benim-degil")) == "hata"
+    assert User.query.one().login_phone == DEMO
+
+
+def test_claim_password_guesses_are_limited(app):
+    app.config["LOGIN_RATE_LIMIT"] = 3
+    _add_user(phone=DEMO)
+    client = app.test_client()
+    _demo_login(client)
+    codes = [client.post("/hizli-giris/hesabim-var", data={"password": "yanlis"}).status_code for _ in range(4)]
+    assert codes == [302, 302, 302, 429]
 
 
 def test_number_without_a_password_only_changes_through_verification(app):
@@ -269,7 +328,8 @@ def turkcell(app, monkeypatch):
 def test_real_service_flow(app, turkcell):
     user_id = _add_user()
     client = app.test_client()
-    assert turkcell["login"](client) == "parola"
+    assert turkcell["login"](client) == "hesap"
+    client.post("/hizli-giris/hesabim-var", data={"password": PASSWORD})
     assert client.get("/api/auth/me").get_json()["user"]["id"] == user_id
     assert turkcell["host"] == "hizligiris.com.tr"
     # Yalnızca telefon numarası istenir
