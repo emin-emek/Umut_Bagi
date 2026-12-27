@@ -53,7 +53,9 @@ def list_messages(listing_id):
         rows = [messages.serialize(row, g.current_user.id) for row in rows]
         if messages.mark_read(conversation, g.current_user):
             db.session.commit()
-    return _no_store({"messages": rows, **_state(listing, conversation)})
+    return _no_store({
+        "messages": rows, "unread": messages.unread_count(g.current_user), **_state(listing, conversation),
+    })
 
 
 @messages_bp.route('/<int:listing_id>', methods=['POST'])
@@ -63,14 +65,16 @@ def send_message(listing_id):
     listing = _own_listing(listing_id)
     if listing is None:
         return jsonify({"error": NOT_FOUND}), 404
-    closed = messages.closed_text(listing, messages.find_conversation(listing), g.current_user)
-    if closed:
-        return jsonify({"error": closed}), 409
     body = clean_text(get_json_dict().get('body'))
     if not body:
         return jsonify({"error": "Önce mesajınızı yazın."}), 400
     if len(body) > messages.MAX_LENGTH:
         return jsonify({"error": f"Mesaj en fazla {messages.MAX_LENGTH} karakter olabilir."}), 400
+    # Durum kilit altında okunur; tam o anda kapatılan konuşmaya mesaj düşmez
+    conversation = messages.lock(messages.get_or_create_conversation(listing))
+    closed = messages.closed_text(listing, conversation, g.current_user)
+    if closed:
+        return jsonify({"error": closed}), 409
     blocked = messages.check_body(listing, g.current_user, body)
     if blocked:
         error = messages.block(listing, g.current_user, body, blocked)
@@ -88,7 +92,7 @@ def set_state(listing_id):
     listing = _own_listing(listing_id)
     if listing is None or listing.status != 'matched':
         return jsonify({"error": NOT_FOUND}), 404
-    conversation = messages.get_or_create_conversation(listing)
+    conversation = messages.lock(messages.get_or_create_conversation(listing))
     if is_accepted(get_json_dict().get('closed')):
         if conversation.closed_by_id is None:
             conversation.closed_by_id = g.current_user.id
@@ -111,6 +115,7 @@ def report_conversation(listing_id):
     reason = clean_text(get_json_dict().get('reason'))
     if reason not in messages.REASONS:
         return jsonify({"error": "Şikâyetinizin nedenini seçin."}), 400
+    messages.lock(conversation)
     if not messages.can_report(conversation):
         return jsonify({"error": "Bu konuşma zaten incelendi veya inceleniyor."}), 409
     messages.report(conversation, g.current_user, reason)
@@ -169,14 +174,20 @@ def view_report(conversation_id):
 @admin_required
 def decide_report(conversation_id):
     row = _reported(conversation_id)
-    if row is None:
+    if row is None or messages.lock(row).report_status != 'open':
         return jsonify({"error": "Bu şikâyet zaten sonuçlanmış."}), 409
     reopen = is_accepted(get_json_dict().get('reopen'))
+    if not reopen:
+        result = "Konuşma kapalı kalacak."
+    elif row.closed_by_id is not None:
+        result = "Sorun yok olarak kaydedildi. Taraflardan biri kapattığı için konuşma kapalı kalıyor."
+    else:
+        result = "Konuşma yeniden açıldı."
     messages.decide_report(row, reopen)
     record_audit_log(
         actor_user_id=g.current_user.id, actor_role=g.current_user.role, action='message_report_decided',
         listing_id=row.listing_id,
-        details=f"Konuşma #{row.id} incelendi, {'yeniden açıldı' if reopen else 'kapalı bırakıldı'}.",
+        details=f"Konuşma #{row.id} incelendi, {'sorun bulunmadı' if reopen else 'kapalı bırakıldı'}.",
     )
     db.session.commit()
-    return jsonify({"message": "Konuşma yeniden açıldı." if reopen else "Konuşma kapalı kalacak."}), 200
+    return jsonify({"message": result}), 200

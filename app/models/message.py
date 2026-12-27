@@ -11,11 +11,11 @@ class Conversation(db.Model):
     listing_id = db.Column(db.Integer, db.ForeignKey('listings.id', ondelete='CASCADE'), nullable=False)
     creator_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
     partner_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
-    # Konuşmayı kapatan kişi; doluyken iki taraf da yazamaz
+    # Konuşmayı kapatan kişi; doluyken iki taraf da yazamaz. Şikâyet ve yönetici kararı bunu değiştirmez
     closed_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
     reported_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
     report_reason = db.Column(db.String(20), nullable=True)
-    # none -> open -> upheld (kapalı kaldı) veya dismissed (sorun bulunmadı, yeniden açıldı)
+    # none -> open -> upheld (yönetici kapattı, kimse açamaz) veya dismissed (sorun bulunmadı)
     report_status = db.Column(db.String(10), default='none', nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 

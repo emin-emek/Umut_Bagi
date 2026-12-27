@@ -6,6 +6,7 @@ import pytest
 from app import db
 from app.models import AuditLog, BlockedMessage, Conversation, Listing, Message, Notification
 from app.models.report import utc_now
+from app.services import messages
 from app.services.message_filter import check
 from app.services.messages import decide_report
 from app.services.report_service import purge_expired_reports
@@ -122,6 +123,9 @@ def test_shop_buyer_can_ask_before_paying(env):  # noqa: F811
     "numaram sıfır beş yüz otuz iki yüz yirmi üç kırk beş altmış yedi", "ayse@ornek.com", "ayse gmail com",
     "https://ornek.com/odeme", "www.ornek.net", "ornek.com adresine bak",
     "Umut Mah. 5. Sok. No: 3 Konak", "Lale Caddesi numara 12 daire 4",
+    "Dayanışma mahallesi umut sokak 5 numara", "Umut sokak 12/3 Muratpaşa", "Lale Caddesi 12", "Umut sokak beş numara",
+    "sıfır beşyüzotuziki yüzyirmiüç kırkbeş altmışyedi", "0532 sonra 123 sonra 45 67", "O532 l23 45 67",
+    "ayse[at]ornek nokta com", "WhatsApp'tan yaz", "Instagram hesabım ayse_ornek",
 ])
 def test_contact_info_is_refused(env, text):  # noqa: F811
     assert check(text) == "private"
@@ -137,6 +141,10 @@ def test_contact_info_is_refused(env, text):  # noqa: F811
     "Eşya temiz, kat yerlerinde 2 çizik var.", "Paketi 27.12.2026 14:30'da verdim.", "Sık sık kullanıyorum.",
     "Yarın götüreceğim, amcam için.", "vidalari siktim", "Seksen santim, seksek değil.", "Oğlum havale geçirdi, spastik.",
     "Para göndermenize gerek yok, para istemiyorum.", "Parasız gönderiyorum.", "Kargo ücretini yatırdım.",
+    "Aptalca bir soru olabilir ama nasıl katlanıyor?", "Siteye fotoğraf yükledim, kat 2 yerinden.",
+    "Sokakta 2 kez kullandım.", "Pilleri sok, 2 dakika bekle.", "Pil 312, 675 ve 13 numara var mı?",
+    "500 liraya almıştım.", "Kargo 150 TL tuttu, sorun değil.", "100 lira vermenize gerek yok.", "Ücret istemiyorum.",
+    "Kargo ücretini siz ödemeyin.", "İlanı Facebook'ta gördüm.", "Yarın size mesaj atarım.",
     "Amina Hanım'a selam, amin.", "Rehber köpeğim var, görme engelliyim.", "Sizi pişman etmem.", "Teşekkür ederim. Çok sevindim!",
 ])
 def test_ordinary_messages_pass(text):
@@ -209,6 +217,79 @@ def test_admin_decision(env, reopen, expected):  # noqa: F811
     assert _told(env, "disabled", "complaint_decided") == 1 and _told(env, "donor", "complaint_decided") == 0
 
 
+def _decide(env, reopen):  # noqa: F811
+    url = f"/api/messages/admin/reports/{Conversation.query.one().id}/decide"
+    return env["c"]["admin"].post(url, json={"reopen": reopen})
+
+
+@pytest.mark.parametrize("reopen", [True, False])
+def test_counter_report_cannot_reopen_a_closed_conversation(env, reopen):  # noqa: F811
+    """Kapatılan kişi karşı şikâyetle konuşmayı açamaz, açma hakkını da ele geçiremez."""
+    _own(env)
+    _send(env, "donor")
+    _state(env, "disabled", True)
+    assert _report(env, "donor", "other").status_code == 200
+    decision = _decide(env, reopen)
+    assert decision.status_code == 200 and "yeniden açıldı" not in decision.get_json()["message"]
+    assert "yeniden açıldı" not in Notification.query.filter_by(kind="complaint_decided").one().text
+    assert _send(env, "donor").status_code == 409
+    assert _state(env, "donor", False).status_code == 409 and _send(env, "donor").status_code == 409
+    # Sorun bulunmadıysa kapatan kişi isterse kendisi açar; yönetici kapattıysa kimse açamaz
+    assert _state(env, "disabled", False).status_code == (200 if reopen else 409)
+    assert _send(env, "donor").status_code == (201 if reopen else 409)
+
+
+def test_upheld_decision_is_final_for_both_sides(env):  # noqa: F811
+    _own(env)
+    _send(env, "donor")
+    _report(env, "disabled", "offensive")
+    _decide(env, False)
+    for who in ("donor", "disabled"):
+        body = _read(env, who).get_json()
+        assert not body["can_report"] and not body["can_reopen"]
+        assert _report(env, who).status_code == 409
+        _state(env, who, True)
+        assert _state(env, who, False).status_code == 409 and _send(env, who).status_code == 409
+    # Şikâyet edilen kişiye şikâyet edildiği söylenmez
+    assert "Yönetici" in _read(env, "disabled").get_json()["closed_text"]
+    assert "Yönetici" not in _read(env, "donor").get_json()["closed_text"]
+
+
+def test_own_closing_survives_a_dismissed_report(env):  # noqa: F811
+    """Kişi önce kapatıp sonra şikâyet ettiyse, sorun bulunmaması konuşmayı onun yerine açmaz."""
+    _own(env)
+    _send(env, "donor")
+    _state(env, "disabled", True)
+    _report(env, "disabled")
+    _decide(env, True)
+    assert _send(env, "donor").status_code == 409
+    assert _state(env, "disabled", False).status_code == 200 and _send(env, "donor").status_code == 201
+
+
+def test_message_does_not_slip_into_a_conversation_closed_at_that_moment(env, monkeypatch):  # noqa: F811
+    _own(env)
+    _send(env, "donor")
+    real_lock, closer = messages.lock, env["ids"]["disabled"]
+
+    def closed_just_before_the_lock(conversation):
+        with db.engine.begin() as other_request:
+            other_request.execute(db.update(Conversation).values(closed_by_id=closer))
+        return real_lock(conversation)
+
+    monkeypatch.setattr(messages, "lock", closed_just_before_the_lock)
+    assert _send(env, "donor", "Son mesaj").status_code == 409
+    db.session.expire_all()
+    assert Message.query.count() == 1
+
+
+def test_reading_returns_the_remaining_unread_count(env):  # noqa: F811
+    """Üst menüdeki sayı sayfa değişmeden düzelir."""
+    _own(env)
+    _send(env, "donor")
+    assert _unread(env, "disabled") == 1
+    assert _read(env, "disabled").get_json()["unread"] == 0
+
+
 # --- Mesaj denetimi ---
 
 
@@ -219,7 +300,8 @@ def test_admin_decision(env, reopen, expected):  # noqa: F811
     ("private", "TC 12345678901"), ("private", "1 2 3 4 5 6 7 8 9 0 1"),
     ("private", "bir iki üç dört beş altı yedi sekiz dokuz sıfır bir"),
     ("money", "Önce para gönder"), ("money", "Parasını istiyorum"), ("money", "IBAN'ıma yatırın"),
-    ("money", "Havale yapın"), ("insult", "çok aptalsın"), ("insult", "geri zekalı"),
+    ("money", "Bana 500 lira atar mısın"), ("money", "500 TL gönder"), ("money", "Hesabıma 200 lira at"),
+    ("money", "Kargo ücretini siz ödeyin"), ("money", "Havale yapın"), ("insult", "çok aptalsın"), ("insult", "geri zekalı"),
 ])
 def test_bad_messages_are_recognised(kind, text):
     assert check(text) == kind
@@ -277,9 +359,12 @@ def test_warnings_are_counted_per_person(env):  # noqa: F811
     assert _send(env, "donor").status_code == 201 and _reports(env) == []
 
 
-def test_number_sent_in_pieces_is_caught(env):  # noqa: F811
+@pytest.mark.parametrize("parts", [
+    ("0532", "123", "45", "67"), ("Numaram 0532", "123 45 67"), ("0532", "tamam", "123 45 67"), ("0532 12", "ve 345 67"),
+])
+def test_number_sent_in_pieces_is_caught(env, parts):  # noqa: F811
     _own(env)
-    assert [_send(env, "donor", part).status_code for part in ("0532", "123", "45", "67")] == [201, 201, 201, 400]
+    assert [_send(env, "donor", part).status_code for part in parts] == [201] * (len(parts) - 1) + [400]
 
 
 @pytest.mark.parametrize("reopen,expected", [(True, 201), (False, 409)])

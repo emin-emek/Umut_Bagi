@@ -1023,7 +1023,9 @@ function setupConversation() {
     const list = byId("message-list"), form = byId("form-message"), body = byId("message-body");
     const errorBox = byId("message-error"), status = byId("message-status"), toggle = byId("conversation-toggle");
     let lastId = 0;
-    let loading = false;
+    let lastLoad = Promise.resolve();
+    let waitingLoads = 0;
+    let actions = 0; // Kişinin işlemleri; işlemden önce başlamış yoklama eski durumu getirir, ekrana yazılmaz
     let voiceSession = null;
 
     function addMessage(message) {
@@ -1039,6 +1041,7 @@ function setupConversation() {
     }
 
     function showState(data) {
+        if (data.closed_text) errorBox.hidden = true; // Yeniden açılınca eski uyarı görünmesin
         byId("conversation-closed").hidden = !data.closed_text;
         // Aynı metin yeniden yazılırsa ekran okuyucu her yoklamada tekrar okur
         if (byId("conversation-closed").textContent !== (data.closed_text || "")) byId("conversation-closed").textContent = data.closed_text || "";
@@ -1049,9 +1052,15 @@ function setupConversation() {
         toggle.textContent = data.closed_text ? "Konuşmayı yeniden aç" : "Konuşmayı kapat";
     }
 
-    async function load() {
-        if (loading) return;
-        loading = true;
+    // Yoklamalar sırayla yapılır; işlemden sonra istenen yoklama süren yoklamayı bekler, atlanmaz
+    function load() {
+        waitingLoads += 1;
+        lastLoad = lastLoad.then(refresh).finally(() => { waitingLoads -= 1; });
+        return lastLoad;
+    }
+
+    async function refresh() {
+        const startedAt = actions;
         try {
             const response = await fetch(`${url}?after=${lastId}`);
             if (response.status === 401 || response.status === 404) {
@@ -1063,16 +1072,16 @@ function setupConversation() {
             if (!response.ok) throw new Error(data.error);
             data.messages.forEach(addMessage);
             byId("message-empty").hidden = lastId > 0;
-            showState(data);
+            updateNavCount("messages", getLoggedInUser(), data.unread);
+            if (startedAt === actions) showState(data);
         } catch (err) {
             status.textContent = "Bağlantı kurulamadı, yeniden denenecek.";
-        } finally {
-            loading = false;
         }
     }
 
     async function post(path, payload) {
         errorBox.hidden = true;
+        actions += 1;
         try {
             const response = await fetch(url + path, {
                 method: "POST",
@@ -1086,6 +1095,8 @@ function setupConversation() {
             errorBox.textContent = err.message || "Bağlantı kurulamadı. Tekrar deneyin.";
             errorBox.hidden = false;
             return null;
+        } finally {
+            actions += 1;
         }
     }
 
@@ -1154,7 +1165,7 @@ function setupConversation() {
         showToast("Şikâyetiniz yöneticiye iletildi.");
     });
     load();
-    setInterval(() => { if (!document.hidden) load(); }, MESSAGE_POLL_MS);
+    setInterval(() => { if (!document.hidden && !waitingLoads) load(); }, MESSAGE_POLL_MS);
 }
 
 document.addEventListener("DOMContentLoaded", setupConversation);
