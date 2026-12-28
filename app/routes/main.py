@@ -8,6 +8,7 @@ from app import db
 from app.models.listing import Listing
 from app.models.report import turkey_date, utc_iso
 from app.models.user import User
+from app.privacy import is_accepted
 from app.security import (
     admin_required,
     clean_text,
@@ -31,6 +32,7 @@ from app.services.matching import (
     listing_device,
     open_donations,
     open_needs,
+    recheck_offers,
     refresh_offers,
 )
 from app.services.notifications import notify, notify_match_ended
@@ -192,12 +194,9 @@ def _serialize_listing(listing, current_user):
     is_admin = bool(current_user and current_user.role == 'admin')
     can_view_health_detail = is_owner or is_admin
     is_party = is_owner or is_matched
-    is_recipient = bool(current_user) and current_user.id == listing.recipient_id
 
     # Herkes yalnızca kendi telefon ve adresini görür. Bağışçı alıcınınkini hiçbir durumda görmez, gönderi kodunu
     # alır; yönetici ayrı ve kayıtlı bir istekle açar.
-    # Eşyayı alacak kişinin tam adı da adresi gibi korunur
-    can_view_recipient_name = is_admin or is_recipient
 
     ldict = listing.to_dict(
         include_contact=is_owner,
@@ -209,6 +208,8 @@ def _serialize_listing(listing, current_user):
     ldict["is_held"] = held_for is not None and not (current_user and held_for.created_by == current_user.id)
     if is_owner or is_admin:
         ldict["fulfilled_by_id"] = listing.fulfilled_by_id
+    if is_owner:
+        ldict["spec_values"] = listing.spec_values  # Düzenleme formu bu cevaplarla dolar
     if is_party or is_admin:
         ldict.update({
             "needs_cargo_code": listing.needs_cargo_code,
@@ -247,9 +248,9 @@ def _serialize_listing(listing, current_user):
             f.key for f in device_specs.fields_for(device.key) if f.donor_only or device_specs.is_required(f, wanted)
         ] if device else []
         ldict["can_buy"] = shop_enabled() and bool(products_for(listing))
-    creator_is_recipient = listing.listing_type == 'need'
-    can_view_creator_name = can_view_recipient_name if creator_is_recipient else (is_admin or is_party)
-    can_view_partner_name = (is_admin or is_party) if creator_is_recipient else can_view_recipient_name
+    # Eşleşen iki kişi birbirinin adını kısaltılmış görür; tam adı yalnızca kendisi ve yönetici görür
+    can_view_creator_name = is_admin or is_owner
+    can_view_partner_name = is_admin or is_matched
     raw_creator_name = listing.creator.name if listing.creator else "Bilinmeyen Kullanıcı"
     ldict['creator_name'] = raw_creator_name if can_view_creator_name else mask_name(raw_creator_name)
     ldict['creator_is_verified'] = listing.creator.has_current_verification if listing.creator else False
@@ -320,113 +321,118 @@ _LISTING_TEXT_ERRORS = {
 }
 
 
+def _error(text, status=400):
+    return jsonify({"error": text}), status
+
+
+def _read_listing_fields(data, listing_type, device_key, user):
+    """İlan formunun ortak alanlarını denetler; (sütun değerleri, hata yanıtı) döndürür."""
+    is_need = listing_type == 'need'
+    title = clean_text(data.get('title'))[:255]
+    description = clean_text(data.get('description'))
+    category = clean_text(data.get('category'))[:100]
+    contact_phone = clean_text(data.get('contact_phone')) or None
+    contact_address = clean_text(data.get('contact_address')) or None
+
+    specs, specs_error = device_specs.parse_specs(device_key, data.get('specs') or {}, is_need)
+    if specs_error:
+        return None, _error(specs_error)
+
+    raw_max_weight = clean_text(data.get('max_weight_kg'))
+    max_weight_kg = None
+    if not is_need and raw_max_weight:
+        if not re.fullmatch(r"[0-9]{1,3}", raw_max_weight) or int(raw_max_weight) == 0:
+            return None, _error("Taşıma sınırını kilo olarak, yalnızca rakamla yazın (örneğin 120).")
+        max_weight_kg = int(raw_max_weight)
+    if not is_need and 'capacity' in specs:
+        max_weight_kg = specs['capacity']
+
+    if not title or not description or not category:
+        return None, _error("Eksik parametre. 'title', 'description' ve 'category' zorunludur.")
+    # İlan metnini bütün üyeler, başlığını ziyaretçiler de görür; mesajlardaki kurallar burada da geçerlidir
+    blocked = message_filter.check(title) or message_filter.check(description)
+    if blocked:
+        return None, _error(_LISTING_TEXT_ERRORS.get(blocked, _LISTING_TEXT_ERRORS[message_filter.INSULT]))
+
+    if is_need and user.role == 'disabled':
+        contact_phone = contact_phone or user.phone
+        contact_address = contact_address or user.address
+        if not normalize_mobile(contact_phone or ""):
+            return None, _error("Geçerli bir cep telefonu numarası yazın. Kargo görevlisi gerekirse sizi arar.")
+        if not contact_address:
+            return None, _error("Eşyanın geleceği adresi yazın.")
+
+    return {
+        "title": title,
+        "description": description,
+        "category": category,
+        "city": clean_text(data.get('city'))[:100] or None,
+        "district": clean_text(data.get('district'))[:100] or None,
+        "contact_phone": contact_phone[:20] if contact_phone else None,
+        "contact_address": contact_address,
+        "max_weight_kg": max_weight_kg,
+        "specs": json.dumps(specs) if specs else None,
+    }, None
+
+
+def _save_listing_image():
+    """İstekteki fotoğrafı temizleyip kaydeder; (adres veya None, hata yanıtı) döndürür."""
+    file = request.files.get('image')
+    if not file or not file.filename:
+        return None, None
+    clean_image_bytes, ext, image_error = _read_clean_image(file)
+    if image_error:
+        return None, image_error
+    unique_filename = random_filename(ext)
+    upload_folder = listing_upload_dir()
+    os.makedirs(upload_folder, exist_ok=True)
+    with open(os.path.join(upload_folder, unique_filename), 'wb') as img_handle:
+        img_handle.write(clean_image_bytes)
+    return f"uploads/listings/{unique_filename}", None
+
+
 @listings_bp.route('', methods=['POST'])
 @login_required
 def create_listing():
     """Yeni bir ilan oluşturur. İhtiyaç ilanları rapor doğrulaması tamamlanana kadar beklemeye alınır."""
-    if request.is_json:
-        data = get_json_dict()
-    else:
-        data = request.form
-
-    title = clean_text(data.get('title'))[:255]
-    description = clean_text(data.get('description'))
-    category = clean_text(data.get('category'))[:100]
+    data = get_json_dict() if request.is_json else request.form
+    user = g.current_user
     listing_type = clean_text(data.get('listing_type')) or 'donation'
-    city = clean_text(data.get('city'))[:100] or None
-    district = clean_text(data.get('district'))[:100] or None
-    contact_phone = clean_text(data.get('contact_phone')) or None
-    contact_address = clean_text(data.get('contact_address')) or None
-
     device_key = clean_text(data.get('device')) or None
     if device_key not in (None, device_specs.OTHER_DEVICE, *(device.key for device in DEVICE_TYPES)):
-        return jsonify({"error": "Geçersiz cihaz türü."}), 400
-    specs, specs_error = device_specs.parse_specs(device_key, data.get('specs') or {}, listing_type == 'need')
-    if specs_error:
-        return jsonify({"error": specs_error}), 400
-
-    raw_max_weight = clean_text(data.get('max_weight_kg'))
-    max_weight_kg = None
-    if listing_type == 'donation' and raw_max_weight:
-        if not re.fullmatch(r"[0-9]{1,3}", raw_max_weight) or int(raw_max_weight) == 0:
-            return jsonify({"error": "Taşıma sınırını kilo olarak, yalnızca rakamla yazın (örneğin 120)."}), 400
-        max_weight_kg = int(raw_max_weight)
-    if listing_type == 'donation' and 'capacity' in specs:
-        max_weight_kg = specs['capacity']
-
-    if not title or not description or not category:
-        return jsonify({"error": "Eksik parametre. 'title', 'description' ve 'category' zorunludur."}), 400
-    # İlan metnini bütün üyeler, başlığını ziyaretçiler de görür; mesajlardaki kurallar burada da geçerlidir
-    blocked = message_filter.check(title) or message_filter.check(description)
-    if blocked:
-        return jsonify({"error": _LISTING_TEXT_ERRORS.get(blocked, _LISTING_TEXT_ERRORS[message_filter.INSULT])}), 400
-
-    user = g.current_user
-
-    if listing_type == 'need' and user.role == 'disabled':
-        if not normalize_mobile(contact_phone or user.phone or ""):
-            return jsonify({"error": "Geçerli bir cep telefonu numarası yazın. Kargo görevlisi gerekirse sizi arar."}), 400
-        if not (contact_address or user.address):
-            return jsonify({"error": "Eşyanın geleceği adresi yazın."}), 400
-
-    if listing_type == 'need':
-        contact_phone = contact_phone or user.phone
-        contact_address = contact_address or user.address
-        # Kullanıcının profilinde telefon/adres eksikse ilk ilanda otomatik kaydet
-        if contact_phone and not user.phone:
-            user.phone = contact_phone[:20]
-        if contact_address and not user.address:
-            user.address = contact_address
-
-    if contact_phone:
-        contact_phone = contact_phone[:20]
+        return _error("Geçersiz cihaz türü.")
+    fields, error = _read_listing_fields(data, listing_type, device_key, user)
+    if error:
+        return error
 
     if listing_type == 'donation':
         if user.role != 'donor':
-            return jsonify({"error": "Sadece bağışçılar 'Bağış' ilanı oluşturabilir."}), 403
+            return _error("Sadece bağışçılar 'Bağış' ilanı oluşturabilir.", 403)
         initial_approval_status = 'approved'
     elif listing_type == 'need':
         if user.role != 'disabled':
-            return jsonify({"error": "Sadece engelli bireyler 'İhtiyaç' ilanı oluşturabilir."}), 403
+            return _error("Sadece engelli bireyler 'İhtiyaç' ilanı oluşturabilir.", 403)
         # Rapor kişiye aittir; geçerli onayı olan kişinin yeni ilanı ayrıca bekletilmez
         initial_approval_status = 'approved' if user.has_current_verification else 'pending_verification'
+        # Kullanıcının profilinde telefon/adres eksikse ilk ilanda otomatik kaydet
+        user.phone = user.phone or fields["contact_phone"]
+        user.address = user.address or fields["contact_address"]
     else:
-        return jsonify({"error": "Geçersiz ilan türü."}), 400
+        return _error("Geçersiz ilan türü.")
 
-    image_url = None
-    if 'image' in request.files:
-        file = request.files['image']
-        if file and file.filename != '':
-            clean_image_bytes, ext, image_error = _read_clean_image(file)
-            if image_error:
-                return image_error
-
-            unique_filename = random_filename(ext)
-            upload_folder = listing_upload_dir()
-            os.makedirs(upload_folder, exist_ok=True)
-
-            file_path = os.path.join(upload_folder, unique_filename)
-            with open(file_path, 'wb') as img_handle:
-                img_handle.write(clean_image_bytes)
-            image_url = f"uploads/listings/{unique_filename}"
+    image_url, image_error = _save_listing_image()
+    if image_error:
+        return image_error
 
     try:
         new_listing = Listing(
-            title=title,
-            description=description,
-            category=category,
+            **fields,
             status='open',
             approval_status=initial_approval_status,
             listing_type=listing_type,
-            city=city,
-            district=district,
-            contact_phone=contact_phone,
-            contact_address=contact_address,
             created_by=user.id,
             image_url=image_url,
-            max_weight_kg=max_weight_kg,
             device=device_key,
-            specs=json.dumps(specs) if specs else None,
         )
         db.session.add(new_listing)
         db.session.commit()
@@ -463,6 +469,62 @@ def create_listing():
         if image_url:
             delete_uploaded_image(image_url)
         return jsonify({"error": "İlan oluşturulurken bir sunucu hatası oluştu."}), 500
+
+
+_EDIT_CLOSED = "Bu ilan eşleştiği için artık düzenlenemez."
+
+
+@listings_bp.route('/<int:listing_id>', methods=['PUT'])
+@login_required
+def update_listing(listing_id):
+    """
+    İlan sahibi, eşleşme olmadan ilanını düzeltir. Eşyanın türü değişmez: ilanlar bekleme sırasına göre sorulduğu için
+    başka bir eşyaya çevrilen eski ilan yeni eşyanın sırasında haksız yere öne geçerdi.
+    """
+    user = g.current_user
+    listing = db.session.get(Listing, listing_id)
+    if listing is None or (listing.created_by != user.id and not is_visible_to(listing, user)):
+        return _error("İlan bulunamadı.", 404)
+    if listing.created_by != user.id:
+        return _error("Yalnızca kendi ilanınızı düzenleyebilirsiniz.", 403)
+    if listing.status != 'open' or listing.fulfilled_by_id is not None:
+        return _error(_EDIT_CLOSED, 409)
+
+    data = get_json_dict() if request.is_json else request.form
+    device = listing_device(listing)
+    device_key = device.key if device else device_specs.OTHER_DEVICE
+    fields, error = _read_listing_fields(data, listing.listing_type, device_key, user)
+    if error:
+        return error
+    new_image, image_error = _save_listing_image()
+    if image_error:
+        return image_error
+    old_image = listing.image_url
+    remove_image = bool(new_image) or is_accepted(data.get('remove_image'))
+    image_url = new_image if remove_image else old_image
+
+    try:
+        # O sırada biri ilanı üstlendiyse düzenleme kaydedilmez
+        updated = Listing.query.filter_by(id=listing.id, status='open', fulfilled_by_id=None).update(
+            {**fields, "device": device_key, "image_url": image_url}, synchronize_session=False
+        )
+        if not updated:
+            db.session.rollback()
+            delete_uploaded_image(new_image)
+            return _error(_EDIT_CLOSED, 409)
+        db.session.expire_all()
+        recheck_offers(listing)
+        refresh_offers()
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        delete_uploaded_image(new_image)
+        current_app.logger.exception("İlan düzenlenemedi")
+        return _error("İlan kaydedilirken bir sunucu hatası oluştu.", 500)
+
+    if remove_image and old_image:
+        delete_uploaded_image(old_image)
+    return jsonify({"message": "Değişiklikler kaydedildi.", "listing": _serialize_listing(listing, user)}), 200
 
 
 @listings_bp.route('/photo-draft', methods=['POST'])

@@ -316,7 +316,7 @@ def test_claimed_need_goes_by_cargo_and_never_opens_contact(env):
     for key in ("donor", "donor2"):
         seen = _view(env, listing, key)
         assert "contact_phone" not in seen and seen["creator_name"] == "Disabled K."
-    assert _view(env, listing, "disabled")["matched_donor_name"] == "Donor Kisi"
+    assert _view(env, listing, "disabled")["matched_donor_name"] == "Donor K."  # Eşleşenler birbirini kısaltılmış görür
     db.session.expire_all()
     assert (listing.status, listing.delivery_method) == ("matched", "cargo")
 

@@ -20,6 +20,7 @@
         {% for key, device in device_schema.items() %}<option value="{{ key }}">{{ device.label[0].replace('i', 'İ')|upper }}{{ device.label[1:] }}</option>
         {% endfor %}
     </select>
+    <p id="{{ prefix }}-device-locked" class="hint" hidden>Eşyanın türü değiştirilemez. Başka bir eşya için bu ilanı kaldırıp yenisini açın.</p>
 </div>
 <div class="field" id="{{ prefix }}-item-field" hidden>
     <label for="{{ prefix }}-item-name">Eşyanın adını yazın</label>

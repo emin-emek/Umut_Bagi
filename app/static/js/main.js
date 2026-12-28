@@ -977,6 +977,75 @@ function setupDeviceQuestions(prefix, side) {
     });
 }
 
+// --- İLAN DÜZENLEME: aynı form ilanın bilgileriyle açılır, eşyanın türü değişmez ---
+function setEditMode(prefix, listing) {
+    const form = document.getElementById(`${prefix}-device`).form;
+    const isNeed = prefix === "need";
+    form.dataset.listingId = listing ? listing.id : "";
+    form.dataset.removeImage = "";
+    document.getElementById(isNeed ? "new-need-modal-title" : "new-listing-modal-title").textContent = listing
+        ? "İlanı düzenle" : (isNeed ? "İhtiyaç ilanı aç" : "Bağış ilanı aç");
+    form.querySelector('[type="submit"]').textContent = listing ? "Kaydet" : (isNeed ? "İlanı gönder" : "İlanı yayınla");
+    document.getElementById(`${prefix}-device`).disabled = Boolean(listing);
+    document.getElementById(`${prefix}-device-locked`).hidden = !listing;
+    document.getElementById(isNeed ? "btn-need-voice-switch" : "btn-listing-voice-switch").hidden = Boolean(listing);
+}
+
+function editListing(listingId) {
+    const listing = allListings.find(l => l.id === listingId);
+    if (!listing) return;
+    const isNeed = listing.listing_type === "need";
+    const prefix = isNeed ? "need" : "listing";
+    const set = (id, value) => { document.getElementById(`${prefix}-${id}`).value = value ?? ""; };
+    setEditMode(prefix, listing);
+    set("device", listing.device || "other");
+    renderDeviceQuestions(document.getElementById(`${prefix}-specs`), listing.device, isNeed ? "need" : "offer", prefix);
+    // Taşıma sınırı eski ilanlarda ayrı tutuluyordu
+    const specs = { capacity: listing.max_weight_kg, ...listing.spec_values };
+    Object.entries(specs).forEach(([key, value]) => {
+        const field = document.getElementById(`${prefix}-spec-${key}`);
+        if (field) field.value = value ?? "";
+    });
+    ["title", "description", "city", "district"].forEach(key => set(key, listing[key]));
+    const category = document.getElementById(`${prefix}-category`);
+    category.value = listing.category;
+    if (!category.value) category.value = "Diğer"; // Listede olmayan eski kategori
+    if (isNeed) {
+        set("phone", listing.contact_phone);
+        set("address", listing.contact_address);
+    } else if (listing.image_url) {
+        document.getElementById("image-preview-img").src = listing.image_url.startsWith("http") ? listing.image_url : `/static/${listing.image_url}`;
+        document.getElementById("image-upload-box").classList.add("hidden");
+        document.getElementById("image-preview-box").classList.remove("hidden");
+        const photoButton = document.getElementById("btn-photo-draft");
+        if (photoButton) photoButton.hidden = true; // Yalnızca yeni seçilen fotoğraf okunabilir
+    }
+    document.getElementById(isNeed ? "btn-new-need" : "btn-new-listing").click();
+}
+
+// Yeni ilanı açar veya düzenlenen ilanı kaydeder; başarılıysa sunucunun cevabını döndürür
+async function sendListingForm(form, formData) {
+    const listingId = Number(form.dataset.listingId);
+    if (listingId && form.dataset.removeImage) formData.append("remove_image", "1");
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+        const response = await fetch(listingId ? `/api/listings/${listingId}` : "/api/listings", {
+            method: listingId ? "PUT" : "POST",
+            headers: { "X-CSRF-Token": getCsrfToken() },
+            body: formData
+        });
+        const data = await response.json();
+        showToast(data.message || data.error || "İlan kaydedilemedi.", response.ok ? "success" : "danger");
+        return response.ok ? data : null;
+    } catch (err) {
+        showToast("Sunucu ile bağlantı hatası.", "danger");
+        return null;
+    } finally {
+        button.disabled = false;
+    }
+}
+
 function appendDevice(formData, prefix) {
     formData.append("device", document.getElementById(`${prefix}-device`).value);
     formData.append("specs", JSON.stringify(readDeviceAnswers(document.getElementById(`${prefix}-specs`))));
@@ -1017,7 +1086,7 @@ function listingActionsMarkup(l, user) {
             ? "Raporunuz onaylanınca ilanınız yayınlanır."
             : (isNeed ? "İlanınız yayında. Bir bağışçı bekleniyor." : (l.is_held ? "İlanınız yayında. Uygun birine soruldu, cevabı bekleniyor." : "İlanınız yayında. Bir talep bekleniyor."));
         const reason = l.rejection_reason ? `<p class="note note--warn">${escapeHtml(l.rejection_reason)}</p>` : "";
-        return `${reason}<p>${waiting}</p>${button(`deleteListing(${id})`, "İlanı kaldır", "btn--danger btn--sm")}`;
+        return `${reason}<p>${waiting}</p>${button(`editListing(${id})`, "Düzenle", "btn--sm")}${button(`deleteListing(${id})`, "İlanı kaldır", "btn--danger btn--sm")}`;
     }
 
     if (!user) {
@@ -1807,6 +1876,7 @@ function setupListingForm() {
             if (form) form.reset();
             document.getElementById("listing-specs").replaceChildren();
             if (removeImgBtn) removeImgBtn.click();
+            setEditMode("listing", null);
         }, 300);
     };
 
@@ -1877,7 +1947,12 @@ function setupListingForm() {
         });
 
         setupPhotoDraft(imageInput);
+        imageInput.addEventListener("change", () => {
+            const photoButton = document.getElementById("btn-photo-draft");
+            if (photoButton) photoButton.hidden = false;
+        });
         removeImgBtn.addEventListener("click", () => {
+            form.dataset.removeImage = "1";
             showPhotoDraftStatus("");
             imageInput.value = "";
             previewImg.removeAttribute("src");
@@ -1914,27 +1989,11 @@ function setupListingForm() {
                 formData.append("image", imageInput.files[0]);
             }
 
-            showToast("İlan oluşturuluyor, lütfen bekleyin...", "warning");
-
-            try {
-                const response = await fetch("/api/listings", {
-                    method: "POST",
-                    headers: { "X-CSRF-Token": getCsrfToken() },
-                    body: formData
-                });
-
-                const data = await response.json();
-
-                if (response.ok) {
-                    showToast(data.message || "Bağış ilanınız başarıyla oluşturuldu.");
-                    closeModal();
-                    loadListings();
-                } else {
-                    showToast(data.error || "İlan oluşturulamadı.", "danger");
-                }
-            } catch (err) {
-                showToast("Sunucu ile bağlantı hatası.", "danger");
-            }
+            const saved = await sendListingForm(e.target, formData);
+            if (!saved) return;
+            closeModal();
+            await loadListings();
+            showOwnListing(saved.listing.id);
         });
     }
 
@@ -1969,6 +2028,7 @@ function setupListingForm() {
             needModalBackdrop.style.display = "none";
             if (needForm) needForm.reset();
             document.getElementById("need-specs").replaceChildren();
+            setEditMode("need", null);
         }, 300);
     };
 
@@ -2012,27 +2072,11 @@ function setupListingForm() {
             formData.append("contact_phone", phone);
             formData.append("contact_address", address);
 
-            showToast("İhtiyaç talebiniz kaydediliyor...", "warning");
-
-            try {
-                const response = await fetch("/api/listings", {
-                    method: "POST",
-                    headers: { "X-CSRF-Token": getCsrfToken() },
-                    body: formData
-                });
-
-                const data = await response.json();
-
-                if (response.ok) {
-                    showToast(data.message || "İhtiyaç talebiniz oluşturuldu.");
-                    closeNeedModalFunc();
-                    loadListings();
-                } else {
-                    showToast(data.error || "İlan oluşturulamadı.", "danger");
-                }
-            } catch (err) {
-                showToast("Sunucu ile bağlantı hatası.", "danger");
-            }
+            const saved = await sendListingForm(e.target, formData);
+            if (!saved) return;
+            closeNeedModalFunc();
+            await loadListings();
+            showOwnListing(saved.listing.id);
         });
     }
 
