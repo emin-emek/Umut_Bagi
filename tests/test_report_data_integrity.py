@@ -426,7 +426,7 @@ def test_purge_expired_reports_script_returns_exit_code(client, integrity_env):
 # --- GÖREV 4: Eşleşme validasyonu, atomik eşleştirme ve VARCHAR(20) sınırları ---
 
 
-def test_create_listing_truncates_contact_phone_to_20_chars(client, integrity_env):
+def test_create_listing_rejects_invalid_need_phone_and_truncates_donor_phone(client, integrity_env):
     long_phone = "05551234567890123456789012345"
     csrf_user = login_as(client, "zeynep@example.com")
     resp = client.post(
@@ -441,10 +441,8 @@ def test_create_listing_truncates_contact_phone_to_20_chars(client, integrity_en
         },
         headers={"X-CSRF-Token": csrf_user},
     )
-    assert resp.status_code == 201
-    listing_data = resp.get_json()["listing"]
-    assert len(listing_data["contact_phone"]) == 20
-    assert listing_data["contact_phone"] == long_phone[:20]
+    # Kargo görevlisi arayabilsin diye ihtiyaç ilanında geçersiz numara kısaltılmaz, kabul edilmez
+    assert resp.status_code == 400 and "telefon" in resp.get_json()["error"]
 
     csrf_donor = login_as(client, "can@example.com")
     resp_donor = client.post(

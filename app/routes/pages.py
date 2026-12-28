@@ -7,6 +7,7 @@ from app.models.report import utc_now
 from app.privacy import ACCOUNT_CONSENT_TEXT, REPORT_CONSENT_TEXT, notice_sections
 from app.security import admin_required, get_current_user, login_required
 from app.routes.auth import is_demo_account
+from app.routes.main import is_visible_to
 from app.routes.shipments import branch_is_open
 from app.services import fast_login, messages, sms
 from app.services.masking import mask_name
@@ -14,6 +15,7 @@ from app.services.account import has_package_on_the_way
 from app.services.complaints import REASONS
 from app.services.device_specs import form_schema
 from app.services.matching import DEVICE_TYPES
+from app.services.photo_assistant import CATEGORIES
 from app.services.notifications import can_receive_sms, sms_text
 from app.services.shipping import codes_enabled
 
@@ -56,7 +58,7 @@ def listings_view():
         'listings.html',
         report_consent_text=REPORT_CONSENT_TEXT,
         offer_expire_hours=current_app.config['MATCH_OFFER_EXPIRE_HOURS'],
-        device_schema=form_schema(DEVICE_TYPES),
+        device_schema=form_schema(DEVICE_TYPES, CATEGORIES),
         complaint_reasons=REASONS,
         photo_draft_enabled=bool(current_app.config.get('EVREN_API_KEY')),
     )
@@ -90,6 +92,39 @@ def privacy_notice_view():
     return render_template('privacy.html', sections=notice_sections())
 
 
+# Bildirime tıklayınca açılan ilan kartının düğme yazısı
+_LISTING_LINK_LABELS = {
+    'donation_requested': "Ne yapacağımı gör",
+    'cargo_code_ready': "Kargo kodunu gör",
+    'package_shipped': "Paketi gör",
+    'package_arrived': "Teslim aldığımı bildir",
+}
+
+
+def _notification_link(item, user):
+    """Bildirimin anlattığı işin yapıldığı (adres, düğme yazısı); gidilecek yer yoksa (None, None)."""
+    listings_url = url_for('pages.listings_view')
+    if item.kind == 'listing_removed':
+        return None, None
+    if item.kind == 'phone_released':
+        return url_for('pages.account_view'), "Numaramı düzelt"
+    if item.kind == 'application_decided':
+        return f"{listings_url}#verification-banner", "Başvurumu gör"
+    if item.kind == 'donation_offered':
+        return f"{listings_url}#suggestion-box", "Öneriye cevap ver"
+    listing = db.session.get(Listing, item.listing_id) if item.listing_id else None
+    if item.kind in ('message_received', 'conversation_update', 'complaint_decided'):
+        if messages.can_read(listing, user) and messages.find_conversation(listing):
+            label = "Mesajı oku" if item.kind == 'message_received' else "Konuşmayı aç"
+            return url_for('pages.conversation_view', listing_id=listing.id), label
+        if item.kind != 'complaint_decided':
+            return url_for('pages.messages_view'), "Mesajları aç"
+    # Kapanan veya başkasına geçen ilanın kartı açılamaz; o zaman yalnızca İlanlar sayfasına gidilir
+    if listing is not None and is_visible_to(listing, user):
+        return f"{listings_url}#listing-{listing.id}", _LISTING_LINK_LABELS.get(item.kind, "İlanı aç")
+    return listings_url, "İlanlara git"
+
+
 @pages_bp.route('/bildirimler')
 @login_required
 def notifications_view():
@@ -101,6 +136,7 @@ def notifications_view():
     rows = [
         {
             "text": item.text,
+            "link": _notification_link(item, user),
             "created_at": item.created_at.isoformat() + "Z",
             "is_new": item.read_at is None,
             "sms_status": item.sms_status,

@@ -254,7 +254,7 @@ def refresh_offers(now=None):
         donation.offered_at = now
         notify(need.created_by, 'donation_offered',
                f"\"{need.title}\" ihtiyacınıza uygun olabilecek bir bağış bulundu. "
-               f"{current_app.config['SUGGESTION_HOLD_HOURS']} saat sizin için ayırdık; İlanlar sayfasından cevaplayın.")
+               f"{current_app.config['SUGGESTION_HOLD_HOURS']} saat sizin için ayırdık; İlanlar sayfasından cevaplayın.", need.id)
     return len(offers)
 
 

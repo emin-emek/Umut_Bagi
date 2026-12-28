@@ -470,7 +470,8 @@ def test_report_decision_covers_all_needs_and_later_needs_are_published(env):
     assert {need.approval_status for need in needs} == {"approved"}
     # Raporu onaylı kişinin sonraki ilanı takılı kalmaz
     later = env["client"]("disabled").post("/api/listings", data={
-        "title": "Baston", "description": "d", "category": "Medikal", "listing_type": "need", "city": "İzmir"})
+        "title": "Baston", "description": "d", "category": "Medikal", "listing_type": "need", "city": "İzmir",
+        "contact_phone": "0532 123 45 67", "contact_address": "Deneme Sokak 1"})
     assert later.status_code == 201, later.get_json()
     assert later.get_json()["listing"]["approval_status"] == "approved"
 

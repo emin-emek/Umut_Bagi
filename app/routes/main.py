@@ -16,7 +16,7 @@ from app.security import (
     login_required,
     rate_limit,
 )
-from app.services import device_specs
+from app.services import device_specs, message_filter
 from app.services.account import delete_account, has_package_on_the_way
 from app.services.complaints import REASONS, announce_removal, complained_listing_ids
 from app.services.listing_images import delete_uploaded_image, listing_upload_dir, random_filename, sanitize_image
@@ -34,6 +34,7 @@ from app.services.matching import (
     refresh_offers,
 )
 from app.services.notifications import notify, notify_match_ended
+from app.services.phone import normalize_mobile
 from app.services.photo_assistant import PhotoServiceError, draft_from_photo
 from app.services.report_service import (
     detach_listing_references,
@@ -311,6 +312,14 @@ def get_listings():
     return jsonify(result), 200
 
 
+_LISTING_TEXT_ERRORS = {
+    message_filter.PRIVATE: "Güvenliğiniz için ilan metnine telefon, T.C. kimlik numarası, e-posta, bağlantı veya açık "
+                            "adres yazmayın. Üyeler bu metni görür.",
+    message_filter.MONEY: "İlan metninde para veya ücret istenemez. Eşyalar ücretsiz bağışlanır.",
+    message_filter.INSULT: "İlan metninde uygunsuz bir söz var. Değiştirip yeniden gönderin.",
+}
+
+
 @listings_bp.route('', methods=['POST'])
 @login_required
 def create_listing():
@@ -347,8 +356,18 @@ def create_listing():
 
     if not title or not description or not category:
         return jsonify({"error": "Eksik parametre. 'title', 'description' ve 'category' zorunludur."}), 400
+    # İlan metnini bütün üyeler, başlığını ziyaretçiler de görür; mesajlardaki kurallar burada da geçerlidir
+    blocked = message_filter.check(title) or message_filter.check(description)
+    if blocked:
+        return jsonify({"error": _LISTING_TEXT_ERRORS.get(blocked, _LISTING_TEXT_ERRORS[message_filter.INSULT])}), 400
 
     user = g.current_user
+
+    if listing_type == 'need' and user.role == 'disabled':
+        if not normalize_mobile(contact_phone or user.phone or ""):
+            return jsonify({"error": "Geçerli bir cep telefonu numarası yazın. Kargo görevlisi gerekirse sizi arar."}), 400
+        if not (contact_address or user.address):
+            return jsonify({"error": "Eşyanın geleceği adresi yazın."}), 400
 
     if listing_type == 'need':
         contact_phone = contact_phone or user.phone
@@ -703,7 +722,7 @@ def admin_set_cargo_code(listing_id):
             listing_id=listing.id,
             details=f"Kargo kodu girildi ({company}).",
         )
-        notify(listing.sender_id, 'cargo_code_ready', f"{listing.title}: Kargo kodunuz hazır. Kod İlanlar sayfasında.")
+        notify(listing.sender_id, 'cargo_code_ready', f"{listing.title}: Kargo kodunuz hazır. Kod İlanlar sayfasında.", listing.id)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -919,9 +938,9 @@ def match_listing(listing_id):
             else:
                 shipment = create_shipment(listing_id, 'donor')
         if listing.listing_type == 'need':
-            notify(listing.created_by, 'need_claimed', f"{listing.title}: Bir bağışçı ihtiyacınızı üstlendi.")
+            notify(listing.created_by, 'need_claimed', f"{listing.title}: Bir bağışçı ihtiyacınızı üstlendi.", listing.id)
         else:
-            notify(listing.created_by, 'donation_requested', _requested_text(listing))
+            notify(listing.created_by, 'donation_requested', _requested_text(listing), listing.id)
         db.session.commit()
         db.session.refresh(listing)
 
@@ -1088,7 +1107,7 @@ def answer_suggestion(need_id):
             return jsonify({"error": "Bu bağış az önce başkasına ayrıldı. Yenisi çıkınca size soracağız."}), 409
         if codes_enabled():
             create_shipment(donation_id, 'donor')
-        notify(donation.created_by, 'donation_requested', _requested_text(donation))
+        notify(donation.created_by, 'donation_requested', _requested_text(donation), donation.id)
         record_audit_log(
             actor_user_id=user.id,
             actor_role=user.role,
@@ -1211,7 +1230,8 @@ def close_listing(listing_id):
         return jsonify({"error": "Paket henüz kargoya verilmedi."}), 409
 
     try:
-        notify(listing.sender_id, 'package_received', f"{listing.title}: Gönderdiğiniz eşya alıcısına ulaştı. Teşekkür ederiz.")
+        notify(listing.sender_id, 'package_received', f"{listing.title}: Gönderdiğiniz eşya alıcısına ulaştı. Teşekkür ederiz.",
+               listing.id)
         listing.close_delivery()
         db.session.commit()
         return jsonify({

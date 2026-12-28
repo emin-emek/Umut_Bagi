@@ -214,6 +214,10 @@ def ensure_schema_columns(app):
                 "WHERE listing_type = 'need' AND status = 'matched' AND match_confirmed_at IS NULL"
             )
         )
+        if "listing_id" not in {col["name"] for col in inspector.get_columns("notifications")}:
+            db.session.execute(text(
+                "ALTER TABLE notifications ADD COLUMN listing_id INTEGER REFERENCES listings (id) ON DELETE SET NULL"
+            ))
         db.session.commit()
         if "users" in inspector.get_table_names():
             _update_user_rules(inspect(db.engine))
@@ -303,6 +307,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=False,
+        VOICE_LISTING_RATE_LIMIT=int(os.environ.get("VOICE_LISTING_RATE_LIMIT", "60")),
+        VOICE_LISTING_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_LISTING_RATE_WINDOW_SECONDS", "300")),
         VOICE_REGISTER_RATE_LIMIT=int(os.environ.get("VOICE_REGISTER_RATE_LIMIT", "30")),
         VOICE_REGISTER_RATE_WINDOW_SECONDS=int(os.environ.get("VOICE_REGISTER_RATE_WINDOW_SECONDS", "60")),
         LOGIN_RATE_LIMIT=int(os.environ.get("LOGIN_RATE_LIMIT", "10")),

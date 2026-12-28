@@ -72,7 +72,7 @@ def _tell_the_other_side(user):
             text = "Bağışçının hesabı kapandı, bu bağış gelmeyecek."
             if listing.linked_needs():
                 text += " İhtiyaç ilanınız yeniden yayında."
-        notify(listing.matched_donor_id, 'match_ended', f"{listing.title}: {text}")
+        notify(listing.matched_donor_id, 'match_ended', f"{listing.title}: {text}", listing.id)
     for listing in Listing.query.filter_by(matched_donor_id=user.id, status='matched'):
         text = "Eşleştiğiniz kişinin hesabı kapandı, ilanınız yeniden yayında."
         if listing.listing_type == 'donation':

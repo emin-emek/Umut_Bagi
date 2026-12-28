@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_voice_wizard.html' import voice_wizard %}
 
 {% block title %}İlanlar - Umut Bağı{% endblock %}
 
@@ -15,9 +16,15 @@
     <label for="{{ prefix }}-device">{{ label }}</label>
     <select id="{{ prefix }}-device" required>
         <option value="" disabled selected>Seçin</option>
+        <option value="other">Listede yok, kendim yazacağım</option>
         {% for key, device in device_schema.items() %}<option value="{{ key }}">{{ device.label[0].replace('i', 'İ')|upper }}{{ device.label[1:] }}</option>
-        {% endfor %}<option value="other">Listede yok, başka bir şey</option>
+        {% endfor %}
     </select>
+</div>
+<div class="field" id="{{ prefix }}-item-field" hidden>
+    <label for="{{ prefix }}-item-name">Eşyanın adını yazın</label>
+    <input type="text" id="{{ prefix }}-item-name" maxlength="80" placeholder="Örn: Şarj aleti">
+    <div id="{{ prefix }}-item-found" aria-live="polite"></div>
 </div>
 <div id="{{ prefix }}-specs" class="specs" aria-live="polite"></div>
 {% endmacro %}
@@ -244,7 +251,7 @@
                 <label for="need-address">Teslimat adresi</label>
                 <textarea id="need-address" rows="2" placeholder="Mahalle, sokak, numara, daire" required></textarea>
             </div>
-            <p class="note">Raporunuz onaylıysa ilanınız hemen yayınlanır, değilse onaylanınca yayınlanır. Adınız kısaltılarak görünür. Telefonunuzu, adresinizi, kilo ve genişlik cevaplarınızı bağışçı görmez. Bir bağışçı üstlenince ürün kargoyla adresinize gelir.</p>
+            <p class="note">Raporunuz onaylıysa ilanınız hemen yayınlanır, değilse onaylanınca yayınlanır. Adınız kısaltılarak görünür. Telefonunuzu ve adresinizi bağışçı görmez. Bir bağışçı üstlenince ürün kargoyla adresinize gelir.</p>
             <div class="modal-actions">
                 <button type="button" id="btn-cancel-need-modal" class="btn">Vazgeç</button>
                 <button type="submit" class="btn btn--need">İlanı gönder</button>
@@ -342,81 +349,12 @@
 <div class="modal" id="voice-assistant-modal" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title" style="display: none; opacity: 0; pointer-events: none;">
     <div class="modal-panel modal-panel--wide scale-95 opacity-0" id="voice-assistant-modal-content">
         <div class="modal-head">
-            <div>
-                <h2 id="voice-modal-title">Sesle ilan açın</h2>
-                <p id="voice-modal-subtitle">Mikrofona basın ve ihtiyacınızı veya bağışınızı anlatın.</p>
-            </div>
-            <button type="button" id="btn-close-voice-modal" data-modal-close class="icon-btn" aria-label="Sesli asistan penceresini kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <h2 id="voice-modal-title">Sesle ilan açın</h2>
+            <button type="button" id="btn-close-voice-modal" data-modal-close class="icon-btn" aria-label="Sesli ilan penceresini kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body voice">
-            <div class="voice-stage">
-                <button type="button" id="btn-voice-mic" data-modal-focus class="voice-mic-btn" aria-label="Konuşmayı başlat veya durdur"><i id="voice-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
-                <div aria-live="polite">
-                    <strong id="voice-status-text">Konuşmak için mikrofona dokunun</strong>
-                    <p id="voice-browser-hint" class="hint">Ses tanıma en iyi Chrome ve Edge'de çalışır. Çalışmazsa aşağıya yazabilirsiniz.</p>
-                </div>
-            </div>
-
-            <div class="field">
-                <label for="voice-transcript-input">Söyledikleriniz</label>
-                <textarea id="voice-transcript-input" rows="2" placeholder="Konuşmanız burada görünür. Buraya yazabilirsiniz de."></textarea>
-                <div><button type="button" id="btn-voice-analyze" class="btn btn--donate btn--sm">İlanı hazırla</button></div>
-            </div>
-
-            <div>
-                <span class="hint">Örnek bir cümleyle deneyin:</span>
-                <div id="voice-sample-chips" class="chips"></div>
-            </div>
-
-            <div id="voice-followup-box" style="display: none;" class="note note--warn">
-                <div>
-                    <strong>Eksik bir bilgi var</strong>
-                    <p id="voice-followup-text"></p>
-                    <button type="button" id="btn-voice-answer-mic" class="btn btn--sm" style="margin-top: 0.6rem;"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Sesle yanıtla</button>
-                </div>
-            </div>
-
-            <div id="voice-draft-box" style="display: none;">
-                <div class="draft" style="width: 100%;">
-                    <div class="draft-head">
-                        <h3>İlan taslağınız</h3>
-                        <span id="voice-engine-badge" class="hint"></span>
-                        <button type="button" id="btn-voice-replay-tts" class="btn btn--sm"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Dinle</button>
-                    </div>
-                    <div class="facts">
-                        <div><strong>Başlık:</strong> <span id="voice-preview-title"></span></div>
-                        <div><strong>Kategori:</strong> <span id="voice-preview-category"></span></div>
-                        <div><strong>Konum:</strong> <span id="voice-preview-location">Belirtilmedi</span></div>
-                        <div id="voice-preview-extra-wrap" style="display: none;"><strong id="voice-preview-extra-label">Detay:</strong> <span id="voice-preview-extra"></span></div>
-                        <div><strong>Açıklama:</strong> <span id="voice-preview-description"></span></div>
-                    </div>
-
-                    <div id="voice-need-contact-fields" style="display: none;">
-                        <div class="form">
-                            <p id="voice-contact-prefill-note" class="hint"></p>
-                            <div class="field">
-                                <label for="voice-need-phone">Telefon</label>
-                                <div class="with-mic">
-                                    <input type="tel" id="voice-need-phone" placeholder="05xx xxx xx xx">
-                                    <button type="button" id="btn-voice-phone-mic" aria-label="Telefon numarasını sesle söyle" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
-                                </div>
-                            </div>
-                            <div class="field">
-                                <label for="voice-need-address">Teslimat adresi</label>
-                                <div class="with-mic">
-                                    <input type="text" id="voice-need-address" placeholder="Mahalle, sokak, numara, daire, ilçe, il">
-                                    <button type="button" id="btn-voice-address-mic" aria-label="Teslimat adresini sesle söyle" class="btn"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="modal-actions">
-                        <button type="button" id="btn-voice-to-form" class="btn">Formda düzenle</button>
-                        <button type="button" id="btn-voice-publish" class="btn btn--donate">Onayla ve gönder</button>
-                    </div>
-                </div>
-            </div>
+            {% call voice_wizard('vlist', 'Konuşmanız, tarayıcınızın ses tanıma hizmetiyle yazıya çevrilir; en iyi Chrome ve Edge ile çalışır.') %}{% endcall %}
+            <button type="button" id="btn-voice-to-form" class="btn btn--sm" hidden>Formda düzenle</button>
         </div>
     </div>
 </div>

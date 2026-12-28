@@ -38,11 +38,13 @@ CREATE TABLE IF NOT EXISTS notifications (
     user_id INTEGER NOT NULL,
     kind VARCHAR(32) NOT NULL,
     text VARCHAR(500) NOT NULL,
+    listing_id INTEGER,
     sms_status VARCHAR(10) DEFAULT 'none' NOT NULL
         CHECK (sms_status IN ('none', 'preview', 'pending', 'sending', 'sent', 'failed')),
     created_at DATETIME NOT NULL,
     read_at DATETIME,
-    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (listing_id) REFERENCES listings (id) ON DELETE SET NULL
 );
 
 -- Üyelerin ilanlar hakkındaki şikâyetleri; ilan sahibi kimin şikâyet ettiğini görmez
