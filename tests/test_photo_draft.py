@@ -54,7 +54,7 @@ def test_draft_is_filled_and_nothing_is_saved(env, donor):  # noqa: F811
     resp, call = _send_with(donor, GOOD)
     assert resp.status_code == 200
     draft = resp.get_json()
-    assert (draft["title"], draft["category"]) == ("Akülü tekerlekli sandalye", "Medikal")
+    assert (draft["title"], draft["category"], draft["device_type"]) == ("Akülü tekerlekli sandalye", "Medikal", "wheelchair")
     assert draft["description"] == "Fotoğrafta kullanılmış ama temiz görünüyor. Sol kolçağın kılıfı yırtık."
     assert "Katlanıyor mu?" in draft["questions"]
     assert Listing.query.count() == 0 and not env["img"].exists()
@@ -83,7 +83,7 @@ def test_every_title_is_understood_by_the_matching_rules():
 ])
 def test_unknown_products_are_not_guessed(reply):
     draft = build_draft(reply)
-    assert draft["recognized"] is False and draft["title"] == ""
+    assert draft["recognized"] is False and draft["title"] == "" and draft["device_type"] == ""
 
 
 def test_untrusted_model_text_is_limited():

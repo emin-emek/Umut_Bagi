@@ -254,8 +254,28 @@ def refresh_offers(now=None):
         donation.offered_at = now
         notify(need.created_by, 'donation_offered',
                f"\"{need.title}\" ihtiyacınıza uygun olabilecek bir bağış bulundu. "
-               f"{current_app.config['SUGGESTION_HOLD_HOURS']} saat sizin için ayırdık; İlanlar sayfasından cevaplayın.")
+               f"{current_app.config['SUGGESTION_HOLD_HOURS']} saat sizin için ayırdık; İlanlar sayfasından cevaplayın.", need.id)
     return len(offers)
+
+
+def recheck_offers(listing):
+    """
+    İlan düzenlenince süren sorular yeniden değerlendirilir (commit çağıran işleme aittir): artık uymayan bağış
+    ayrılmaz, hâlâ uyuyorsa sorulan kişiye değişiklik haber verilir.
+    """
+    donations = [listing] if listing.listing_type == "donation" else [
+        donation for donation in open_donations() if donation.offer_history[-1:] == [listing.id]
+    ]
+    for donation in donations:
+        need = holding_need(donation)
+        if need is None:
+            continue
+        if not check_suitability(need, donation):
+            donation.offered_at = None
+        elif donation is listing:
+            notify(need.created_by, 'donation_offered',
+                   f"\"{need.title}\" ihtiyacınız için ayırdığımız bağışın bilgileri değişti. "
+                   "Cevap vermeden önce yeniden bakın.", need.id)
 
 
 def find_suggestions(needs, donations, skip_already_offered=False):

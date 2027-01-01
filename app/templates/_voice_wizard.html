@@ -1,0 +1,39 @@
+{# Sesle sırayla soru soran pencerenin ortak parçaları; davranışı main.js içindeki createVoiceWizard yönetir #}
+{% macro voice_wizard(prefix, note, secret=False) %}
+<!-- Başlangıç -->
+<div id="{{ prefix }}-intro" class="form">
+    <p>Size sırayla kısa sorular soracağız ve her soruda cevabınızı bekleyeceğiz.</p>
+    <p class="hint">{{ note }} İstediğiniz soruyu yazarak da cevaplayabilirsiniz. Soruyu yeniden duymak için "tekrar", bir öncekine dönmek için "geri" deyin.</p>
+    <button type="button" id="btn-{{ prefix }}-start" data-modal-focus class="btn btn--donate btn--block"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Başla</button>
+</div>
+
+<!-- Tek soru, tek cevap -->
+<div id="{{ prefix }}-step" class="form" hidden>
+    <p class="muted" id="{{ prefix }}-progress"></p>
+    <h3 id="{{ prefix }}-question" tabindex="-1"></h3>
+    <p id="{{ prefix }}-detail" class="note" hidden></p>
+    {{ caller() }}
+
+    <div class="voice-stage">
+        <button type="button" id="btn-{{ prefix }}-mic" class="voice-mic-btn" aria-label="Konuşmayı başlat veya bitir"><i id="{{ prefix }}-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+        <div>
+            <strong id="{{ prefix }}-status-text"></strong>
+            <p id="{{ prefix }}-heard" class="hint"></p>
+        </div>
+    </div>
+
+    <div id="{{ prefix }}-confirm" class="modal-actions" hidden>
+        <button type="button" id="btn-{{ prefix }}-no" class="btn">Hayır</button>
+        <button type="button" id="btn-{{ prefix }}-yes" class="btn btn--donate">Evet</button>
+    </div>
+    <div id="{{ prefix }}-options" class="voice-options" role="group" aria-label="Seçenekler" hidden></div>
+
+    <form id="{{ prefix }}-typed" class="field">
+        <label for="{{ prefix }}-answer" id="{{ prefix }}-answer-label">Yazarak cevaplayın</label>
+        <input type="text" id="{{ prefix }}-answer" autocomplete="off">
+        {% if secret %}<input type="password" id="{{ prefix }}-password" autocomplete="new-password" aria-labelledby="{{ prefix }}-answer-label" hidden>{% endif %}
+        <button type="submit" class="btn">Devam</button>
+    </form>
+    <button type="button" id="btn-{{ prefix }}-back" class="btn btn--sm">Önceki soruya dön</button>
+</div>
+{% endmacro %}

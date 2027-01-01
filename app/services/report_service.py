@@ -303,7 +303,8 @@ def _close_arrived_shipments(now):
         Listing.status == "matched", Shipment.status == "arrived", Shipment.arrived_at <= limit
     ).all()
     for listing in arrived:
-        notify(listing.sender_id, 'package_received', f"{listing.title}: Gönderdiğiniz eşya alıcısına ulaştı. Teşekkür ederiz.")
+        notify(listing.sender_id, 'package_received', f"{listing.title}: Gönderdiğiniz eşya alıcısına ulaştı. Teşekkür ederiz.",
+               listing.id)
         listing.close_delivery()
     return len(arrived)
 

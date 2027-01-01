@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_voice_wizard.html' import voice_wizard %}
 
 {% block title %}Giriş ve kayıt - Umut Bağı{% endblock %}
 
@@ -173,41 +174,9 @@
             <button type="button" id="btn-close-vreg-modal" data-modal-close class="icon-btn" aria-label="Sesli kayıt penceresini kapat"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body voice">
-            <!-- Başlangıç -->
-            <div id="vreg-intro" class="form">
-                <p>Size sırayla kısa sorular soracağız. Her cevabınızı tekrar edip doğru mu diye soracağız.</p>
-                <p class="hint">Konuşmanız, tarayıcınızın ses tanıma hizmetiyle yazıya çevrilir. İstediğiniz soruyu yazarak da cevaplayabilirsiniz.</p>
-                <button type="button" id="btn-vreg-start" data-modal-focus class="btn btn--donate btn--block"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Başla</button>
-            </div>
-
-            <!-- Tek soru, tek cevap -->
-            <div id="vreg-step" class="form" hidden>
-                <p class="muted" id="vreg-progress"></p>
-                <h3 id="vreg-question" tabindex="-1"></h3>
-                <p id="vreg-consent-text" class="note" hidden></p>
-                <p id="vreg-notice-link" hidden><a href="{{ url_for('pages.privacy_notice_view') }}" target="_blank" rel="noopener">Aydınlatma metnini aç</a></p>
-
-                <div class="voice-stage">
-                    <button type="button" id="btn-vreg-mic" class="voice-mic-btn" aria-label="Konuşmayı başlat veya bitir"><i id="vreg-mic-icon" class="fa-solid fa-microphone" aria-hidden="true"></i></button>
-                    <div>
-                        <strong id="vreg-status-text"></strong>
-                        <p id="vreg-heard" class="hint"></p>
-                    </div>
-                </div>
-
-                <div id="vreg-confirm" class="modal-actions" hidden>
-                    <button type="button" id="btn-vreg-no" class="btn">Hayır</button>
-                    <button type="button" id="btn-vreg-yes" class="btn btn--donate">Evet</button>
-                </div>
-
-                <form id="vreg-typed" class="field">
-                    <label for="vreg-answer" id="vreg-answer-label">Yazarak cevaplayın</label>
-                    <input type="text" id="vreg-answer" autocomplete="off">
-                    <input type="password" id="vreg-password" autocomplete="new-password" aria-labelledby="vreg-answer-label" hidden>
-                    <button type="submit" class="btn">Devam</button>
-                </form>
-                <button type="button" id="btn-vreg-back" class="btn btn--sm">Önceki soruya dön</button>
-            </div>
+            {% call voice_wizard('vreg', 'Konuşmanız, tarayıcınızın ses tanıma hizmetiyle yazıya çevrilir.', secret=True) %}
+            <p id="vreg-notice-link" hidden><a href="{{ url_for('pages.privacy_notice_view') }}" target="_blank" rel="noopener">Aydınlatma metnini aç</a></p>
+            {% endcall %}
         </div>
     </div>
 </div>

@@ -243,6 +243,7 @@ def test_need_owner_is_never_asked_for_weight_or_width(env):
     # Eski bir istemci gönderse de saklanmaz
     created = env["c"]["disabled"].post("/api/listings", data={
         "title": "Sandalye", "description": "d", "category": "Medikal", "listing_type": "need", "city": "Ankara",
+        "contact_phone": PHONE, "contact_address": ADDRESS,
         "device": "wheelchair", "specs": json.dumps({"power": "manuel", "width": 45, "capacity": 87})}).get_json()
     assert db.session.get(Listing, created["listing"]["id"]).spec_values == {"power": "manuel"}
 

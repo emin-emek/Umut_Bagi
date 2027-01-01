@@ -86,5 +86,5 @@ def dismiss(listing, complaint_ids):
         row.status = 'dismissed'
         row.detail = None
         notify(row.user_id, 'complaint_decided',
-               f"{listing.title}: Şikâyetinizi inceledik, ilanda kaldırmayı gerektiren bir durum bulmadık.")
+               f"{listing.title}: Şikâyetinizi inceledik, ilanda kaldırmayı gerektiren bir durum bulmadık.", listing.id)
     return len(rows)

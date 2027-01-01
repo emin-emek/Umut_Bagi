@@ -145,11 +145,12 @@ def remove_measurements(specs_text):
     return json.dumps(kept) if kept != values else None
 
 
-def form_schema(device_types):
-    """Formların kullandığı soru listesi (JSON'a çevrilir)."""
+def form_schema(device_types, categories=None):
+    """Formların kullandığı soru listesi (JSON'a çevrilir); `categories` cihazın ilan kategorisidir."""
     return {
         device.key: {
             "label": device.label,
+            "category": (categories or {}).get(device.key, "Medikal"),
             "fields": [
                 {
                     "key": f.key, "need": f.need_question, "offer": f.offer_question, "options": f.options,

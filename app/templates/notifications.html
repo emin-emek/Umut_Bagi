@@ -6,6 +6,20 @@
 <div class="wrap page order-page">
     <h1>Bildirimler</h1>
 
+    {% if rows %}
+    <ul class="records">
+        {% for row in rows %}
+        <li class="record notification">
+            <p>{% if row.is_new %}<span class="tag tag--need">Yeni</span> {% endif %}{% if row.link[0] %}<a class="notification-link" href="{{ row.link[0] }}">{{ row.text }} <span class="notification-action">{{ row.link[1] }}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span></a>{% else %}{{ row.text }}{% endif %}</p>
+            <p class="muted"><time datetime="{{ row.created_at }}" data-local-time></time>{% if row.sms_status == 'sent' %}, SMS gönderildi{% elif row.sms_status in ('pending', 'sending') %}, SMS gönderilecek{% elif row.sms_status == 'failed' %}, SMS gönderilemedi{% endif %}</p>
+            {% if row.sms_status == 'preview' %}<p class="sms-preview"><i class="fa-solid fa-comment-sms" aria-hidden="true"></i> <span><strong>SMS (deneme):</strong> {{ row.sms_text }}</span></p>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty"><p>Henüz bildiriminiz yok. Rapor sonucu, uygun bağış ve paket haberleri burada görünür.</p></div>
+    {% endif %}
+
     {% if sms_mode %}
     <section class="order" aria-labelledby="sms-title">
         <h2 id="sms-title">SMS bildirimleri</h2>
@@ -20,20 +34,6 @@
         </form>
         {% endif %}
     </section>
-    {% endif %}
-
-    {% if rows %}
-    <ul class="records">
-        {% for row in rows %}
-        <li class="record notification">
-            <p>{% if row.is_new %}<span class="tag tag--need">Yeni</span> {% endif %}{{ row.text }}</p>
-            <p class="muted"><time datetime="{{ row.created_at }}" data-local-time></time>{% if row.sms_status == 'sent' %}, SMS gönderildi{% elif row.sms_status in ('pending', 'sending') %}, SMS gönderilecek{% elif row.sms_status == 'failed' %}, SMS gönderilemedi{% endif %}</p>
-            {% if row.sms_status == 'preview' %}<p class="sms-preview"><i class="fa-solid fa-comment-sms" aria-hidden="true"></i> <span><strong>SMS (deneme):</strong> {{ row.sms_text }}</span></p>{% endif %}
-        </li>
-        {% endfor %}
-    </ul>
-    {% else %}
-    <div class="empty"><p>Henüz bildiriminiz yok. Rapor sonucu, uygun bağış ve paket haberleri burada görünür.</p></div>
     {% endif %}
 </div>
 {% endblock %}

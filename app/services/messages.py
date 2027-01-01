@@ -158,7 +158,7 @@ def block(listing, sender, body, kind):
     conversation.report_status, conversation.report_reason = 'open', kind
     conversation.reported_by_id = None
     notify(other_person(listing, sender).id, 'conversation_update',
-           f"{listing.title}: Konuşmanız güvenlik için durduruldu. Yönetici inceliyor. Sizin bir şey yapmanız gerekmiyor.")
+           f"{listing.title}: Konuşmanız güvenlik için durduruldu. Yönetici inceliyor. Sizin bir şey yapmanız gerekmiyor.", listing.id)
     return "Mesaj gönderilmedi. Konuşma durduruldu, yönetici inceleyecek."
 
 
@@ -190,7 +190,7 @@ def send(listing, sender, body):
     db.session.add(message)
     if not already_told:
         notify(other_person(listing, sender).id, 'message_received',
-               f"{listing.title}: Yeni bir mesajınız var. Mesajlar sayfasından okuyun.")
+               f"{listing.title}: Yeni bir mesajınız var. Mesajlar sayfasından okuyun.", listing.id)
     return message
 
 
@@ -275,7 +275,8 @@ def decide_report(conversation, reopen):
         if reopen:
             text = "taraflardan biri kapattığı için kapalı kalıyor." if still_closed else "yeniden açıldı, yazışabilirsiniz."
         for user_id in (conversation.creator_id, conversation.partner_id):
-            notify(user_id, 'conversation_update', f"{title}: Yönetici konuşmanızı inceledi. Konuşma {text}")
+            notify(user_id, 'conversation_update', f"{title}: Yönetici konuşmanızı inceledi. Konuşma {text}",
+                   conversation.listing_id)
         return
     if reopen:
         conversation.report_status = 'dismissed'
@@ -286,7 +287,7 @@ def decide_report(conversation, reopen):
     else:
         conversation.report_status = 'upheld'
         text = "Şikâyetinizi inceledik, konuşma kapalı kalacak. Haber verdiğiniz için teşekkür ederiz."
-    notify(conversation.reported_by_id, 'complaint_decided', f"{title}: {text}")
+    notify(conversation.reported_by_id, 'complaint_decided', f"{title}: {text}", conversation.listing_id)
 
 
 def _delete(conversation_ids):

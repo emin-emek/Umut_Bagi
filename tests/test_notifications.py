@@ -281,3 +281,47 @@ def test_unknown_kind_is_a_programming_error(ctx):
     with pytest.raises(ValueError):
         notifications.notify(ctx["ids"]["donor"], "bilinmeyen", "x")
     assert json.dumps(SMS_TEXTS)
+
+
+# --- Bildirime tıklayınca doğru sayfa açılır ---
+
+
+def _links(ctx, who):
+    page = ctx["c"][who].get("/bildirimler").get_data(as_text=True)
+    return [part.split('"')[0] for part in page.split('notification-link" href="')[1:]]
+
+
+def test_notifications_open_the_related_page(ctx):
+    need = ctx["need"]
+    code = _own(ctx)
+    ctx["c"]["donor"].post(f"/api/messages/{need}", json={"body": "Merhaba"})
+    _step(ctx, code, "picked_up")
+    card = f"/listings-view#listing-{need}"
+    assert _links(ctx, "disabled") == [card, f"/mesajlar/{need}", card]
+    assert "Paketi gör" in ctx["c"]["disabled"].get("/bildirimler").get_data(as_text=True)
+
+
+def test_links_of_other_kinds_and_old_notifications(ctx):
+    user_id = ctx["ids"]["donor"]
+    for kind in ("application_decided", "donation_offered", "phone_released", "message_received", "need_claimed",
+                 "listing_removed"):
+        notify(user_id, kind, "x")  # İlanı yazılmamış eski bildirim
+    db.session.commit()
+    assert _links(ctx, "donor") == [
+        "/listings-view", "/mesajlar", "/hesabim", "/listings-view#suggestion-box", "/listings-view#verification-banner",
+    ]
+
+
+def test_link_never_leads_to_a_page_the_person_cannot_open(ctx):
+    _own(ctx)
+    ctx["c"]["donor"].post(f"/api/messages/{ctx['need']}", json={"body": "Merhaba"})
+    ctx["c"]["donor"].post(f"/api/listings/{ctx['need']}/cancel", json={})
+    assert f"/mesajlar/{ctx['need']}" not in _links(ctx, "disabled")
+    assert all(ctx["c"]["disabled"].get(link.split("#")[0]).status_code == 200 for link in _links(ctx, "disabled"))
+
+
+def test_notification_survives_when_its_listing_is_deleted(ctx):
+    notify(ctx["ids"]["donor2"], "match_ended", "x", ctx["need"])
+    db.session.commit()
+    ctx["c"]["disabled"].delete(f"/api/listings/{ctx['need']}")
+    assert _links(ctx, "donor2") == ["/listings-view"]

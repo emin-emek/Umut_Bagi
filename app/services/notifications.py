@@ -39,7 +39,7 @@ def can_receive_sms(user):
     return bool(user.sms_enabled and user.phone_verified_at and (user.login_phone or user.phone))
 
 
-def notify(user_id, kind, text):
+def notify(user_id, kind, text, listing_id=None):
     """Bildirimi ekler (commit çağıran işleme aittir); işlem geri alınırsa bildirim de SMS de oluşmaz."""
     if kind not in SMS_TEXTS:
         raise ValueError(f"Bilinmeyen bildirim: {kind}")
@@ -49,7 +49,9 @@ def notify(user_id, kind, text):
     status = 'none'
     if can_receive_sms(user):
         status = {'real': 'pending', 'demo': 'preview'}.get(sms.mode(), 'none')
-    notification = Notification(user_id=user.id, kind=kind, text=text[:500], sms_status=status)
+    notification = Notification(
+        user_id=user.id, kind=kind, text=text[:500], sms_status=status, listing_id=listing_id
+    )
     db.session.add(notification)
     return notification
 
@@ -57,7 +59,7 @@ def notify(user_id, kind, text):
 def notify_match_ended(listing, reason, except_user_id=None):
     """Eşleşme bozulmadan hemen önce çağrılır; kararı veren dışındaki tarafa haber verir."""
     for user_id in {listing.created_by, listing.matched_donor_id} - {except_user_id, None}:
-        notify(user_id, 'match_ended', f"{listing.title}: {reason}")
+        notify(user_id, 'match_ended', f"{listing.title}: {reason}", listing.id)
 
 
 def unread_count(user_id):

@@ -163,10 +163,10 @@ def mark_picked_up(shipment, announce=True):
         Listing.query.filter_by(id=shipment.listing_id).update({'cargo_code_at': now}, synchronize_session=False)
         if announce:
             listing = shipment.listing
-            notify(listing.recipient_id, 'package_shipped', f"{listing.title}: Paketiniz yola çıktı.")
+            notify(listing.recipient_id, 'package_shipped', f"{listing.title}: Paketiniz yola çıktı.", listing.id)
             if shipment.source == 'shop':
                 # Eşyayı firma gönderdiği için bağışçı yola çıktığını buradan öğrenir
-                notify(listing.sender_id, 'package_shipped', f"{listing.title}: Aldığınız ürün yola çıktı.")
+                notify(listing.sender_id, 'package_shipped', f"{listing.title}: Aldığınız ürün yola çıktı.", listing.id)
     return updated
 
 
@@ -175,7 +175,7 @@ def mark_arrived(shipment):
     if updated:
         listing = shipment.listing
         notify(listing.recipient_id, 'package_arrived',
-               f"{listing.title}: Paketiniz teslim edildi. Aldıysanız İlanlar sayfasından \"Teslim aldım\" deyin.")
+               f"{listing.title}: Paketiniz teslim edildi. Aldıysanız İlanlar sayfasından \"Teslim aldım\" deyin.", listing.id)
     return updated
 
 

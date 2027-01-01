@@ -150,7 +150,7 @@ def build_draft(reply):
     person_visible = reply.get("person_visible") is True
     if label is None:
         return {"recognized": False, "certain": False, "person_visible": person_visible,
-                "title": "", "category": "", "description": "", "questions": []}
+                "device_type": "", "title": "", "category": "", "description": "", "questions": []}
 
     title = label
     if key == "wheelchair":
@@ -161,6 +161,7 @@ def build_draft(reply):
         "recognized": True,
         "certain": reply.get("certain") is True,
         "person_visible": person_visible,
+        "device_type": key,
         "title": _capitalize(title),
         "category": CATEGORIES.get(key, "Medikal"),
         "description": " ".join(filter(None, notes)),

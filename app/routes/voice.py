@@ -8,12 +8,14 @@ from app.services.voice_assistant import (
     normalize_spoken_phone,
     parse_registration_answer,
 )
+from app.services.voice_listing import parse_listing_answer
 
 voice_bp = Blueprint("voice", __name__, url_prefix="/voice")
 
 
 @voice_bp.route("/parse", methods=["POST"])
 @login_required
+@rate_limit("voice_listing", "VOICE_LISTING_RATE_LIMIT", "VOICE_LISTING_RATE_WINDOW_SECONDS", 60, 300)
 def parse_voice_command():
     """Sesli komut metnini yapılandırılmış ilan/talep taslağına dönüştürür."""
     data = get_json_dict()
@@ -54,6 +56,37 @@ def parse_voice_command():
         base_url=current_app.config.get("EVREN_API_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1"),
     )
     return jsonify(result), 200
+
+
+def _evren_settings():
+    return {
+        "api_key": current_app.config.get("EVREN_API_KEY"),
+        "model": current_app.config.get("EVREN_MODEL", "auto"),
+        "base_url": current_app.config.get("EVREN_API_BASE_URL", "https://evren-llmapi.ssyz.org.tr/v1"),
+    }
+
+
+@voice_bp.route("/listing-answer", methods=["POST"])
+@login_required
+@rate_limit("voice_listing", "VOICE_LISTING_RATE_LIMIT", "VOICE_LISTING_RATE_WINDOW_SECONDS", 60, 300)
+def parse_listing_voice_answer():
+    """Sesle ilan açarken sorulan tek sorunun cevabını ayıklar. Cevap kaydedilmez."""
+    listing_type = {"disabled": "need", "donor": "donation"}.get(g.current_user.role)
+    if listing_type is None:
+        return jsonify({"error": "Sesli ilan yalnızca ihtiyaç sahibi veya bağışçı hesapları içindir."}), 403
+    data = get_json_dict()
+    transcript = clean_text(data.get("transcript"))
+    if not transcript:
+        return jsonify({"error": "Cevabınız boş olamaz."}), 400
+    if len(transcript) > 1000:
+        return jsonify({"error": "Cevap en fazla 1000 karakter olabilir."}), 400
+    try:
+        value, message = parse_listing_answer(
+            clean_text(data.get("field")), transcript, listing_type, **_evren_settings()
+        )
+    except ValueError:
+        return jsonify({"error": "Geçersiz soru."}), 400
+    return jsonify({"value": value, "message": message}), 200
 
 
 @voice_bp.route("/register-parse", methods=["POST"])

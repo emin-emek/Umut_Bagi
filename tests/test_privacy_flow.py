@@ -316,7 +316,7 @@ def test_claimed_need_goes_by_cargo_and_never_opens_contact(env):
     for key in ("donor", "donor2"):
         seen = _view(env, listing, key)
         assert "contact_phone" not in seen and seen["creator_name"] == "Disabled K."
-    assert _view(env, listing, "disabled")["matched_donor_name"] == "Donor Kisi"
+    assert _view(env, listing, "disabled")["matched_donor_name"] == "Donor K."  # Eşleşenler birbirini kısaltılmış görür
     db.session.expire_all()
     assert (listing.status, listing.delivery_method) == ("matched", "cargo")
 
@@ -470,7 +470,8 @@ def test_report_decision_covers_all_needs_and_later_needs_are_published(env):
     assert {need.approval_status for need in needs} == {"approved"}
     # Raporu onaylı kişinin sonraki ilanı takılı kalmaz
     later = env["client"]("disabled").post("/api/listings", data={
-        "title": "Baston", "description": "d", "category": "Medikal", "listing_type": "need", "city": "İzmir"})
+        "title": "Baston", "description": "d", "category": "Medikal", "listing_type": "need", "city": "İzmir",
+        "contact_phone": "0532 123 45 67", "contact_address": "Deneme Sokak 1"})
     assert later.status_code == 201, later.get_json()
     assert later.get_json()["listing"]["approval_status"] == "approved"
 
