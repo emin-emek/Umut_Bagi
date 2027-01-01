@@ -1805,11 +1805,18 @@ function setupPhotoDraft(imageInput) {
 function applyPhotoDraft(draft) {
     const messages = [];
     if (draft.recognized) {
-        const device = Object.entries(deviceSchema()).find(([, item]) => item.label.toLocaleLowerCase("tr") === draft.title.toLocaleLowerCase("tr"));
+        const schema = deviceSchema();
+        const matchedEntry = (draft.device_type && schema[draft.device_type])
+            ? [draft.device_type, schema[draft.device_type]]
+            : Object.entries(schema).find(([, item]) => item.label.toLocaleLowerCase("tr") === draft.title.toLocaleLowerCase("tr"));
         const select = document.getElementById("listing-device");
-        if (device && select && !select.value) {
-            select.value = device[0];
-            select.dispatchEvent(new Event("change"));
+        if (matchedEntry && select) {
+            if (!select.value) {
+                select.value = matchedEntry[0];
+                select.dispatchEvent(new Event("change"));
+            }
+            const deviceField = select.closest(".field");
+            if (deviceField) deviceField.hidden = true;
         }
         const values = { "listing-title": draft.title, "listing-description": draft.description, "listing-category": draft.category };
         Object.entries(values).forEach(([id, value]) => {
@@ -1954,6 +1961,8 @@ function setupListingForm() {
         removeImgBtn.addEventListener("click", () => {
             form.dataset.removeImage = "1";
             showPhotoDraftStatus("");
+            const deviceField = document.getElementById("listing-device")?.closest(".field");
+            if (deviceField) deviceField.hidden = false;
             imageInput.value = "";
             previewImg.removeAttribute("src");
             previewBox.classList.add("hidden");
