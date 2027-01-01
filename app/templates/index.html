@@ -5,7 +5,14 @@
 {% block content %}
 {% if account_deleted and not is_member %}<div class="wrap home-notice"><p class="note note--ok" role="status">Hesabınız ve bilgileriniz silindi. Bizimle olduğunuz için teşekkür ederiz.</p></div>{% endif %}
 
-<section class="band band--main">
+<section class="band band--main" aria-label="Hoş geldiniz">
+    <div class="hero-slides" id="hero-slides" aria-hidden="true">
+        <div class="hero-slide is-active" style="background-image: url('{{ url_for('static', filename='img/hero-banner.jpg') }}');"></div>
+        <div class="hero-slide" style="background-image: url('{{ url_for('static', filename='img/hero-banner-4.jpg') }}');"></div>
+        <div class="hero-slide" style="background-image: url('{{ url_for('static', filename='img/hero-banner-2.jpg') }}');"></div>
+        <div class="hero-slide" style="background-image: url('{{ url_for('static', filename='img/hero-banner-3.jpg') }}');"></div>
+    </div>
+    <div class="hero-scrim" aria-hidden="true"></div>
     <div class="wrap">
         <div class="hero-copy">
             <p class="hero-eyebrow">Engelsiz Dayanışma Ağı</p>
@@ -16,9 +23,14 @@
                 <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--donate btn--lg"><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağış yapmak istiyorum</a>
                 {% if not is_member %}<a href="{{ url_for('pages.listings_view') }}" class="intro-link">İlanlara göz at</a>{% endif %}
             </div>
+            <div class="hero-controls" aria-label="Kapak fotoğrafları">
+                <button type="button" class="hero-dot is-active" data-hero-slide="0" aria-label="1. fotoğraf" aria-pressed="true"></button>
+                <button type="button" class="hero-dot" data-hero-slide="1" aria-label="2. fotoğraf" aria-pressed="false"></button>
+                <button type="button" class="hero-dot" data-hero-slide="2" aria-label="3. fotoğraf" aria-pressed="false"></button>
+                <button type="button" class="hero-dot" data-hero-slide="3" aria-label="4. fotoğraf" aria-pressed="false"></button>
+                <button type="button" class="hero-pause" id="hero-pause" aria-label="Fotoğraf geçişini duraklat" aria-pressed="false"><i class="fa-solid fa-pause" aria-hidden="true"></i></button>
+            </div>
         </div>
-        <!-- Fotoğraflı en yeni bağış; yoksa gizli kalır (main.js) -->
-        <figure class="feature" id="home-feature" hidden></figure>
     </div>
 </section>
 
@@ -54,6 +66,29 @@
                 </div>
             </li>
         </ul>
+    </div>
+</section>
+
+<section class="band band--welcome" aria-labelledby="welcome-title">
+    <div class="wrap">
+        <div class="welcome-grid">
+            <div class="welcome-text">
+                <p class="section-kicker">Umut Bağı'na Hoş Geldiniz</p>
+                <h2 id="welcome-title">Küçük bir destek, bir insanın günlük hayatını değiştirir</h2>
+                <p>Bir evde köşede bekleyen sağlam bir tekerlekli sandalye, kullanılmayan bir Braille kitap seti ya da bir paket işitme cihazı pili; başka bir şehirde bir öğrencinin okuluna, bir bireyin özgürlüğüne dönüşebilir. Umut Bağı bu buluşmayı onurlu, sade ve gizlilik içinde sağlar.</p>
+            </div>
+            <blockquote class="welcome-quote">
+                <p>“Dayanışma bir lütuf değil, birbirimize açtığımız engelsiz bir yoldur. Adresiniz ve özel bilgileriniz güvende kalırken destek doğrudan doğru ellere ulaşır.”</p>
+                <footer>Umut Bağı Dayanışma İlkeleri</footer>
+            </blockquote>
+        </div>
+    </div>
+</section>
+
+<!-- Fotoğraflı en yeni bağış vitrini; yoksa bölüm gizli kalır (main.js) -->
+<section class="band band--spotlight" aria-label="Öne çıkan yeni bağış">
+    <div class="wrap">
+        <figure class="feature" id="home-feature" hidden></figure>
     </div>
 </section>
 
@@ -212,6 +247,22 @@
                 </dl>
             </div>
             <p class="home-note"><a href="{{ url_for('pages.privacy_notice_view') }}">Aydınlatma metninin tamamını okuyun</a></p>
+        </div>
+    </div>
+</section>
+
+<section class="band band--closing" aria-labelledby="closing-title">
+    <div class="wrap">
+        <div class="closing-box">
+            <div>
+                <p class="section-kicker">Dayanışmaya Katılın</p>
+                <h2 id="closing-title">Evinizde kullanılmayan bir eşya, bir başkasının özgürlüğü olabilir</h2>
+                <p>İster destek olun, ister ihtiyacınızı güvenle paylaşın; her adımda yanınızdayız.</p>
+            </div>
+            <div class="closing-actions">
+                <a href="{{ url_for('pages.auth_view') }}?rol=donor" class="btn btn--donate btn--lg"><i class="fa-solid fa-gift" aria-hidden="true"></i> Bağış yap</a>
+                <a href="{{ url_for('pages.listings_view') }}" class="btn btn--lg">İlanları gör</a>
+            </div>
         </div>
     </div>
 </section>

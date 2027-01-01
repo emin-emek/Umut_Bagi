@@ -44,6 +44,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     await syncServerSession();
     updateAuthUI();
     loadHomeListings();
+    setupHeroSlider();
 
     if (window.location.pathname === "/listings-view") {
         await loadListings();
@@ -3578,4 +3579,67 @@ async function demoLogin(role) {
         console.error("Demo giriş hatası:", err);
         showToast("Bağlantı hatası oluştu.", "danger");
     }
+}
+
+
+// --- ANA SAYFA KAPAK FOTOĞRAF SLAYTI (Erişilebilir, prefers-reduced-motion uyumlu) ---
+function setupHeroSlider() {
+    const container = document.getElementById("hero-slides");
+    if (!container) return;
+    const slides = Array.from(container.querySelectorAll(".hero-slide"));
+    const dots = Array.from(document.querySelectorAll("[data-hero-slide]"));
+    const pauseBtn = document.getElementById("hero-pause");
+    if (slides.length < 2) return;
+
+    let current = 0;
+    let paused = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let timer = null;
+
+    function showSlide(index) {
+        current = (index + slides.length) % slides.length;
+        slides.forEach((slide, i) => slide.classList.toggle("is-active", i === current));
+        dots.forEach((dot, i) => {
+            dot.classList.toggle("is-active", i === current);
+            dot.setAttribute("aria-pressed", String(i === current));
+        });
+    }
+
+    function updatePauseButton() {
+        if (!pauseBtn) return;
+        pauseBtn.setAttribute("aria-pressed", String(paused));
+        pauseBtn.setAttribute("aria-label", paused ? "Fotoğraf geçişini başlat" : "Fotoğraf geçişini duraklat");
+        pauseBtn.innerHTML = paused
+            ? '<i class="fa-solid fa-play" aria-hidden="true"></i>'
+            : '<i class="fa-solid fa-pause" aria-hidden="true"></i>';
+    }
+
+    function restartTimer() {
+        if (timer) clearInterval(timer);
+        if (!paused) {
+            timer = setInterval(() => {
+                if (document.visibilityState === "visible") showSlide(current + 1);
+            }, 4500);
+        }
+    }
+
+    dots.forEach((dot) => {
+        dot.addEventListener("click", () => {
+            const idx = Number(dot.getAttribute("data-hero-slide"));
+            if (!Number.isNaN(idx)) {
+                showSlide(idx);
+                restartTimer();
+            }
+        });
+    });
+
+    if (pauseBtn) {
+        updatePauseButton();
+        pauseBtn.addEventListener("click", () => {
+            paused = !paused;
+            updatePauseButton();
+            restartTimer();
+        });
+    }
+
+    restartTimer();
 }

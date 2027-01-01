@@ -261,9 +261,14 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 /* ---------- Ana sayfa ---------- */
 .band { padding-block: clamp(3rem, 7vw, 5.5rem); }
 .band h2 { margin-bottom: 1.75rem; font-size: clamp(1.6rem, 3.2vw, 2.1rem); }
-.band--main { position: relative; display: flex; align-items: center; min-height: clamp(27rem, 62vh, 39rem); padding-block: clamp(3rem, 7vw, 5.5rem) clamp(4.5rem, 8vw, 6.5rem); background: linear-gradient(96deg, rgba(11, 27, 48, 0.90) 0%, rgba(11, 27, 48, 0.72) 45%, rgba(11, 27, 48, 0.16) 82%, rgba(11, 27, 48, 0.05) 100%), url("../img/hero-banner.jpg") 68% center / cover no-repeat #0f243e; color: #ffffff; overflow-x: clip; }
+.band--main { position: relative; display: flex; align-items: center; min-height: clamp(28rem, 64vh, 40rem); padding-block: clamp(3rem, 7vw, 5.5rem) clamp(4.75rem, 8vw, 6.5rem); background: #0f243e; color: #ffffff; overflow: hidden; }
+.hero-slides { position: absolute; inset: 0; z-index: 0; }
+.hero-slide { position: absolute; inset: 0; background-position: 68% center; background-size: cover; background-repeat: no-repeat; opacity: 0; transition: opacity 0.85s ease; }
+.hero-slide.is-active { opacity: 1; }
+.hero-scrim { position: absolute; inset: 0; z-index: 1; background: linear-gradient(96deg, rgba(11, 27, 48, 0.90) 0%, rgba(11, 27, 48, 0.72) 45%, rgba(11, 27, 48, 0.16) 82%, rgba(11, 27, 48, 0.05) 100%); pointer-events: none; }
 .band--main :focus-visible { outline-color: var(--yellow); }
-.band--main .wrap { display: grid; grid-template-columns: minmax(0, 38rem) minmax(0, 1fr); gap: 2rem; align-items: end; }
+.band--main .wrap { position: relative; z-index: 2; }
+.hero-copy { max-width: 37rem; }
 .hero-eyebrow { display: inline-block; margin: 0 0 1rem; padding-left: 0.75rem; border-left: 3px solid #00aeef; color: #bde9ff; font-size: 0.88rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
 /* 10.5vw: yazı büyütülünce en uzun kelime dar ekrandan taşmaz */
 .band--main h1 { color: #ffffff; font-size: clamp(min(2.25rem, 10.5vw), 4.2vw, 3.45rem); line-height: 1.1; letter-spacing: -0.025em; }
@@ -276,11 +281,35 @@ fieldset { min-width: 0; padding: 0; border: 0; }
 .band--main .btn--need:hover { background: #0069ab; border-color: #0069ab; }
 .band--main .btn--donate { border-color: var(--warm); background: var(--warm); color: #fff; }
 .band--main .btn--donate:hover { background: var(--warm-dark); border-color: var(--warm-dark); }
+.hero-controls { display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 1.75rem; }
+.hero-dot { width: 2rem; height: 0.35rem; padding: 0; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.38); transition: background-color 0.25s, width 0.25s; }
+.hero-dot.is-active { width: 3rem; background: #ffffff; }
+.hero-dot:hover { background: rgba(255, 255, 255, 0.78); }
+.hero-pause { display: inline-grid; place-items: center; width: 2rem; height: 2rem; margin-left: 0.35rem; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 50%; background: rgba(11, 27, 48, 0.45); color: #ffffff; font-size: 0.78rem; }
+.hero-pause:hover { background: rgba(11, 27, 48, 0.75); }
 
-/* En yeni bağış kartı (oturum açan üyelerde görünür) */
-.feature { justify-self: end; width: 100%; max-width: 22rem; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: var(--radius-card); background: var(--paper); box-shadow: 0 14px 36px rgba(11, 27, 48, 0.35); }
-.feature img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
-.feature figcaption { padding: 0.75rem 1rem; background: var(--paper); color: var(--ink); font-size: 0.95rem; line-height: 1.4; }
+/* Sıcak "Hoş geldiniz" hikâye bandı */
+.band--welcome { background: #faf7f2; border-bottom: 1px solid #ebe4d8; padding-block: clamp(2.5rem, 5.5vw, 4.25rem); }
+.welcome-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: clamp(1.75rem, 4.5vw, 3.5rem); align-items: center; }
+.welcome-text h2 { margin-bottom: 0.9rem; font-size: clamp(1.5rem, 2.8vw, 2rem); }
+.welcome-text p:not(.section-kicker) { color: var(--muted); font-size: 1.0625rem; line-height: 1.7; max-width: 58ch; }
+.welcome-quote { margin: 0; padding: 1.6rem 1.75rem; border: 1px solid #e5dfd3; border-left: 4px solid var(--blue); border-radius: var(--radius-card); background: var(--paper); box-shadow: 0 4px 16px rgba(15, 36, 62, 0.04); }
+.welcome-quote p { color: var(--blue-dark); font-family: var(--display); font-size: 1.08rem; font-weight: 500; line-height: 1.6; }
+.welcome-quote footer { margin-top: 0.85rem; color: var(--muted); font-size: 0.9rem; font-weight: 650; }
+
+/* En yeni bağış vitrini (kapak fotoğrafından ayrı, yalnızca doluysa görünür) */
+.band--spotlight { padding-block: 1.5rem 0; }
+.band--spotlight:has(#home-feature[hidden]) { display: none; }
+.feature { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); align-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--paper); box-shadow: 0 4px 16px rgba(15, 36, 62, 0.06); }
+.feature img { width: 100%; height: 100%; min-height: 11rem; max-height: 14rem; object-fit: cover; }
+.feature figcaption { padding: 1.25rem 1.6rem; background: var(--paper); color: var(--blue-dark); font-family: var(--display); font-size: 1.15rem; font-weight: 600; line-height: 1.45; }
+
+/* Sıcak kapanış davet şeridi */
+.band--closing { background: linear-gradient(135deg, #eef6fc 0%, #faf5ef 100%); border-top: 1px solid var(--line); padding-block: clamp(2.5rem, 5vw, 4rem); }
+.closing-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem 2.5rem; }
+.closing-box h2 { margin-bottom: 0.45rem; max-width: 34ch; }
+.closing-box p:not(.section-kicker) { color: var(--muted); max-width: 50ch; }
+.closing-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 
 /* 4 sütunlu kurumsal güvence şeridi (Darüşşafaka / Tohum Otizm tarzı) */
 .trust-strip-wrap { position: relative; z-index: 2; margin-top: -2.75rem; padding-bottom: 1.5rem; }
@@ -600,14 +629,16 @@ fieldset { min-width: 0; padding: 0; border: 0; }
     /* Bölümler alt satıra iner, yana kaydırma gerekmez */
     .segments { flex-wrap: wrap; border-radius: 1.6rem; }
     .filters select { padding-inline: 0.7rem 0.4rem; }
-    .band--main { background: linear-gradient(180deg, rgba(11, 27, 48, 0.80) 0%, rgba(11, 27, 48, 0.86) 100%), url("../img/hero-banner.jpg") 72% center / cover no-repeat #0f243e; padding-block: 2.75rem 3rem; }
-    .band--main .wrap { grid-template-columns: minmax(0, 1fr); }
+    .band--main { padding-block: 2.75rem 3rem; }
+    .hero-scrim { background: linear-gradient(180deg, rgba(11, 27, 48, 0.78) 0%, rgba(11, 27, 48, 0.86) 100%); }
+    .hero-slide { background-position: 72% center; }
+    .welcome-grid { grid-template-columns: minmax(0, 1fr); }
     .trust-strip-wrap { margin-top: 1rem; }
     .trust-strip { grid-template-columns: minmax(0, 1fr); }
     .trust-strip li { border-right: 0; border-bottom: 1px solid var(--line); }
     .trust-strip li:last-child { border-bottom: 0; }
     .impact-grid { grid-template-columns: minmax(0, 1fr); }
-    .feature { width: 100%; max-width: 30rem; justify-self: start; }
+    .feature { grid-template-columns: minmax(0, 1fr); }
     .home-columns, .privacy { grid-template-columns: minmax(0, 1fr); }
     .filters { grid-template-columns: 1fr 1fr; }
     .filters .search { grid-column: 1 / -1; }
@@ -663,7 +694,8 @@ body.high-contrast :is(.home-group, .parcel, .listing, .home-item, .home-empty, 
 body.high-contrast .home-item { color: #fff !important; }
 body.high-contrast .btn { box-shadow: none; }
 body.high-contrast .band--main { background: #000 !important; background-image: none !important; }
-body.high-contrast .trust-strip, body.high-contrast .trust-strip li, body.high-contrast .impact-card, body.high-contrast .logo-img { border: 2px solid #ff0 !important; box-shadow: none !important; }
+body.high-contrast .hero-slides, body.high-contrast .hero-scrim { display: none !important; }
+body.high-contrast .welcome-quote, body.high-contrast .feature, body.high-contrast .trust-strip, body.high-contrast .trust-strip li, body.high-contrast .impact-card, body.high-contrast .logo-img { border: 2px solid #ff0 !important; box-shadow: none !important; }
 body.high-contrast :is(.journey li, .mini, .journey-switch) { border: 1px solid #ff0 !important; }
 body.high-contrast .journey-btn:not([aria-pressed="true"]) { background-color: #000 !important; color: #fff !important; }
 body.high-contrast .privacy-panel { border: 1px solid #ff0 !important; }
