@@ -95,3 +95,10 @@ def test_pages_load_nothing_from_other_sites():
     for file in [*root.glob("templates/*.html"), root / "static/css/style.css"]:
         text = file.read_text(encoding="utf-8")
         assert not re.search(r"""(?:\ssrc=|<link[^>]+href=|url\()["']?https?://""", text), file.name
+
+
+def test_listing_image_input_allows_gallery_selection(env):  # noqa: F811
+    html = env["c"]["donor"].get("/listings-view").get_data(as_text=True)
+    match = re.search(r'<input[^>]*id="listing-image"[^>]*>', html)
+    assert match is not None
+    assert "capture=" not in match.group(0)
